@@ -1,4 +1,4 @@
-import { makeWindow, okReport, errorReport, toEpoch, jsonLines } from "../lib/report.js";
+import { isPercent, makeWindow, okReport, errorReport, toEpoch, jsonLines } from "../lib/report.js";
 
 const RPC_SOURCE = "codex app-server";
 const DEFAULT_LIMIT = "codex";
@@ -10,7 +10,7 @@ function slotWindows(limitId, limitName, slots) {
   const prefix = limitId === "codex" ? null : (limitName || limitId);
   const out = [];
   for (const [slot, w] of slots) {
-    if (!w || w.usedPercent == null) continue;
+    if (!w || !isPercent(w.usedPercent)) continue;
     const mins = Number(w.windowDurationMins) || null;
     const short = SHORT[mins] ?? (mins ? `${Math.round(mins / 60)}h` : slot);
     const long = LONG[mins] ?? (mins ? `${Math.round(mins / 60)}-hour` : slot);

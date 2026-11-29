@@ -6,6 +6,8 @@ const STALE_AFTER_S = 15 * 60;
 const NO_READING = "—";
 const FAILED_MARK = "!";
 const LOADING_MARK = "…";
+// QUOTERM: a window its CLI reports as not begun (no use yet, no reset time).
+export const NOT_STARTED = "not started yet";
 
 export const DENSITY = { FULL: 0, NO_BARS: 1, NO_LABELS: 2, BRIEF: 3 };
 
@@ -58,7 +60,7 @@ function cardRow(w, now) {
     tick: p?.elapsed ?? null,
     hint: tickHint(w.percent, p),
     left: w.resetsAt != null ? timeLeft(w.resetsAt - now) : "",
-    detail: "",
+    detail: w.notStarted ? NOT_STARTED : "",
   };
 }
 

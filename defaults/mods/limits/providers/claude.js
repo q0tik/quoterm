@@ -1,4 +1,4 @@
-import { makeWindow, okReport, errorReport, unavailableReport, toEpoch, jsonLines } from "../lib/report.js";
+import { isPercent, makeWindow, okReport, errorReport, unavailableReport, toEpoch, jsonLines } from "../lib/report.js";
 
 const SOURCE = "claude CLI";
 const HOUR = 3600;
@@ -23,17 +23,26 @@ function windowFromLimit(l) {
 
 function legacyWindows(rl) {
   const out = [];
-  if (rl.five_hour?.utilization != null) {
+  if (isPercent(rl.five_hour?.utilization)) {
     out.push(makeWindow({ id: "session", short: "5h", long: "5-hour", percent: rl.five_hour.utilization, resetsAt: toEpoch(rl.five_hour.resets_at), durationSec: 5 * HOUR }));
   }
-  if (rl.seven_day?.utilization != null) {
+  if (isPercent(rl.seven_day?.utilization)) {
     out.push(makeWindow({ id: "weekly_all", short: "wk", long: "Weekly", percent: rl.seven_day.utilization, resetsAt: toEpoch(rl.seven_day.resets_at), durationSec: WEEK }));
   }
   const scoped = Array.isArray(rl.model_scoped) ? rl.model_scoped : [];
-  for (const m of scoped.filter((s) => s?.display_name && s.utilization != null)) {
+  for (const m of scoped.filter((s) => s?.display_name && isPercent(s.utilization))) {
     out.push(makeWindow({ id: `weekly_scoped:${m.display_name}`, short: m.display_name, long: `Weekly · ${m.display_name}`, percent: m.utilization, resetsAt: toEpoch(m.resets_at), durationSec: WEEK }));
   }
   return out;
+}
+
+const UNREADABLE = "claude CLI sent limits this mod can't read";
+const LEGACY_SLOTS = ["five_hour", "seven_day"];
+
+// Limits were sent, but none with a percent: an error, not "no limits".
+function sentUnreadable(rl) {
+  if (Array.isArray(rl.limits)) return rl.limits.some((l) => l && l.percent != null);
+  return LEGACY_SLOTS.some((k) => rl[k]?.utilization != null);
 }
 
 export function parse(text, now) {
@@ -44,8 +53,9 @@ export function parse(text, now) {
   const body = res.response ?? {};
   const rl = body.rate_limits ?? {};
   const windows = Array.isArray(rl.limits)
-    ? rl.limits.filter((l) => l && l.percent != null).map(windowFromLimit)
+    ? rl.limits.filter((l) => l && isPercent(l.percent)).map(windowFromLimit)
     : legacyWindows(rl);
+  if (windows.length === 0 && sentUnreadable(rl)) return errorReport(SOURCE, UNREADABLE, now);
   if (windows.length === 0) return unavailableReport(SOURCE, "No subscription limits", now);
   return okReport(SOURCE, now, windows, body.subscription_type ?? null);
 }
