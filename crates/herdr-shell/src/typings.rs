@@ -2092,6 +2092,11 @@ const SHELL_TYPES: &str = r#"  /** A path coordinate in pixels or as a percentag
     /** Delay in milliseconds. */
     delay?: number;
     easing?: MotionEasing;
+    /** Where the value starts when the element first appears (in the
+     * property's units), then it transitions to the set value: a panel that
+     * fades in with `{ duration: 160, from: 0 }` on `opacity`. Later changes
+     * start from the current value. Reduced motion shows the set value. */
+    from?: number;
   }
   export interface LoopPolicy {
     from: number;

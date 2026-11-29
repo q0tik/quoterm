@@ -6087,12 +6087,15 @@ globalThis.__gpui = (() => {
           JSON.stringify(easing),
       );
     }
-    __apply(this.__id, "transition", [
-      property,
-      duration,
-      delay,
-      easing,
-    ]);
+    // QUOTERM: `from` is where a newly mounted value starts (an entrance).
+    const args = [property, duration, delay, easing];
+    if (policy.from !== undefined) {
+      if (typeof policy.from !== "number" || !Number.isFinite(policy.from)) {
+        throw new TypeError("transition from must be a finite number");
+      }
+      args.push(policy.from);
+    }
+    __apply(this.__id, "transition", args);
     return this;
   };
 

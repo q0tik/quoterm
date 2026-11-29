@@ -123,7 +123,7 @@ use smallvec::SmallVec;
 use gpui::{
     AbsoluteLength, AnyElement, App, AppContext, Bounds, DefiniteLength, InteractiveElement, IntoElement,
     Length, MouseButton, NavigationDirection, ParentElement, Pixels, Refineable as _, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px,
 };
 use gpui_base::{
     Button, Checkbox, CheckboxState, ElementExt as _, Link, ScrollbarAxis, Switch, TextView,
@@ -131,7 +131,7 @@ use gpui_base::{
     animation::{ease_in_cubic, ease_in_out_cubic, ease_out_cubic},
     h_flex,
     input::{Input, InputBase},
-    motion::{Spring, Transition, spring, transition},
+    motion::{Spring, Transition, spring, transition_from},
     v_flex,
 };
 
@@ -670,6 +670,8 @@ enum MotionPolicy {
         duration: Duration,
         delay: Duration,
         easing: String,
+        // QUOTERM: where a newly mounted value starts (`transition(p, { from })`).
+        from: Option<f32>,
     },
     Spring {
         response: Duration,
@@ -2687,12 +2689,19 @@ pub(in crate::materialize) fn resolve_ops(
                 }
             }
             SpecOp::Method("transition", args) => {
+                // QUOTERM: an optional fifth argument is the entrance value.
+                let (args, from) = match args.as_slice() {
+                    [head @ .., Bridged::Number(from)] if head.len() == 4 => {
+                        (head, Some(*from as f32))
+                    }
+                    all => (all, None),
+                };
                 if let [
                     Bridged::Str(property),
                     Bridged::Number(duration),
                     Bridged::Number(delay),
                     Bridged::Str(easing),
-                ] = args.as_slice()
+                ] = args
                     && let Some(property) = MotionProperty::parse(property)
                 {
                     set_motion(
@@ -2705,6 +2714,7 @@ pub(in crate::materialize) fn resolve_ops(
                                 delay: checked_milliseconds(f64::from(*delay))
                                     .unwrap_or(Duration::ZERO),
                                 easing: easing.clone(),
+                                from,
                             },
                         },
                     );
@@ -3225,8 +3235,10 @@ fn sample_f32(
             duration,
             delay,
             easing,
-        } => transition(
+            from,
+        } => transition_from(
             (identity, channel),
+            *from,
             target,
             transition_policy(*duration, *delay, easing),
             window,
@@ -3261,8 +3273,10 @@ fn sample_pixels(
             duration,
             delay,
             easing,
-        } => transition(
+            from,
+        } => transition_from(
             (identity, channel),
+            from.map(px),
             target,
             transition_policy(*duration, *delay, easing),
             window,
@@ -3826,6 +3840,7 @@ mod motion_identity_tests {
                     duration: Duration::from_millis(100),
                     delay: Duration::ZERO,
                     easing: "linear".to_owned(),
+                    from: None,
                 },
             },
         );
