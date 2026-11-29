@@ -43,8 +43,13 @@ mod window;
 
 use gpui::*;
 
+/// The name people see: window titles, menus, notes. Identifiers that
+/// installs and settings depend on (the `herdr-app` binary and home,
+/// `HERDR_*`, `dev.herdr.app`) keep their names.
+pub const APP_NAME: &str = "Quoterm";
+
 const HELP: &str = "\
-herdr-app: the Herdr desktop app. With no arguments it opens the window.
+herdr-app: the Quoterm desktop app. With no arguments it opens the window.
 
 Usage:
   herdr-app                        open the window
@@ -241,7 +246,7 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 // macOS: always see-through, so a layout can draw its own title bar
                 // live; the app drags the window (window/titlebar.rs).
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Herdr".into()),
+                    title: Some(APP_NAME.into()),
                     // Windows: hidden for good (it can't change live); the app draws it.
                     appears_transparent: cfg!(any(target_os = "macos", windows)),
                     traffic_light_position: cfg!(target_os = "macos").then(|| point(px(12.0), px(7.0))),
@@ -256,6 +261,6 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 ..Default::default()
             };
             cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
-                .expect("cannot open the Herdr window");
+                .expect("cannot open the Quoterm window");
             cx.activate(true);
 }

@@ -407,6 +407,9 @@ pub struct Person {
     /// A draggable scroll position thumb at a terminal pane's right edge.
     #[serde(skip_serializing_if = "is_true")]
     pub pane_scrollbars: bool,
+    /// The Quoterm mark animating over a newly opened window (window/splash.rs).
+    #[serde(skip_serializing_if = "is_true")]
+    pub startup_animation: bool,
     /// Minimum terminal text contrast ratio; 1 leaves program colors unchanged.
     pub minimum_contrast: f32,
     /// macOS Option sends Alt shortcuts, or follows the keyboard layout.
@@ -476,6 +479,7 @@ impl Default for Person {
             clipboard_write: true,
             copy_on_select: true,
             pane_scrollbars: true,
+            startup_animation: true,
             minimum_contrast: 1.0,
             option_as_alt: OptionAsAlt::Auto,
             appearance: Appearance::System,
@@ -524,6 +528,7 @@ pub struct Settings {
     pub terminal_opacity: f32,
     pub clipboard_write: bool,
     pub copy_on_select: bool,
+    pub startup_animation: bool,
     pub minimum_contrast: f32,
     pub option_as_alt: OptionAsAlt,
     pub sounds: Sounds,
@@ -572,6 +577,7 @@ impl Default for Settings {
             terminal_opacity: 1.0,
             clipboard_write: true,
             copy_on_select: true,
+            startup_animation: true,
             minimum_contrast: 1.0,
             option_as_alt: OptionAsAlt::Auto,
             sounds: Sounds::default(),
@@ -617,6 +623,7 @@ impl Settings {
             sounds: person.sounds.clone(),
             clipboard_write: person.clipboard_write,
             copy_on_select: person.copy_on_select,
+            startup_animation: person.startup_animation,
             minimum_contrast: person.minimum_contrast,
             option_as_alt: person.option_as_alt,
         }
@@ -1073,6 +1080,18 @@ mod tests {
     }
 
     #[test]
+    fn startup_animation_defaults_on_and_can_be_turned_off() {
+        assert!(Person::default().startup_animation);
+        assert!(Settings::default().startup_animation);
+        let unset: Person = serde_json::from_str("{}").unwrap();
+        assert!(Settings::compose(&unset, &crate::layout::Look::default(), true).startup_animation);
+        assert!(serde_json::to_value(&unset).unwrap().get("startup_animation").is_none(), "on stays out of settings.json");
+        let off: Person = serde_json::from_str(r#"{"startup_animation":false}"#).unwrap();
+        assert!(!Settings::compose(&off, &crate::layout::Look::default(), true).startup_animation);
+        assert_eq!(serde_json::to_value(off).unwrap()["startup_animation"], false);
+    }
+
+    #[test]
     fn copy_on_select_defaults_on_and_can_be_disabled() {
         let default: Person = serde_json::from_str("{}").unwrap();
         assert!(default.copy_on_select);
@@ -1107,7 +1126,7 @@ mod tests {
     /// settings.json key.
     #[test]
     fn the_guide_explains_every_setting() {
-        let all = Person { core: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), ..Person::default() };
+        let all = Person { core: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, startup_animation: false, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), ..Person::default() };
         let keys: Vec<String> = serde_json::to_value(&all).unwrap().as_object().unwrap().keys().cloned().collect();
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();

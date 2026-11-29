@@ -9,6 +9,7 @@ mod floats;
 mod movable;
 mod pane_drag;
 mod pane_size;
+mod splash;
 mod titlebar;
 
 use crate::layout::{Axis, Background as Paint, Content, Divider, Fit, HeaderContent, Kind, Line, Node, PaneFrame, Size as Span};
@@ -403,6 +404,10 @@ pub struct AppWindow {
     /// A window (`kind: "window"` overlay) being pressed or dragged.
     win_drag: Option<movable::WinDrag>,
     float_anims: HashMap<String, floats::FloatAnim>,
+    /// The startup animation while it plays (window/splash.rs), and what
+    /// opens as it fades (Welcome, What's New).
+    splash: Option<splash::Splash>,
+    after_splash: Vec<Box<dyn FnOnce(&mut Self, &mut Window, &mut Context<Self>)>>,
     float_reveal: HashMap<String, floats::Reveal>,
     float_hover: HashSet<String>,
     /// Bumped on every hover change, so a delayed leave knows it's still current.
@@ -539,6 +544,8 @@ impl AppWindow {
             pane_grip_rows: RefCell::default(),
             win_drag: None,
             float_anims: HashMap::new(),
+            splash: None,
+            after_splash: Vec::new(),
             float_reveal: HashMap::new(),
             float_hover: HashSet::new(),
             float_leave: HashMap::new(),
@@ -658,7 +665,7 @@ impl AppWindow {
         w.apply_look(window, cx);
         w.show_layout_notes(window, cx);
         if let (Some(n), false) = (&name, gone.is_empty()) {
-            let note = json!({ "title": format!("{n} needs mods that aren't here"), "body": format!("Showing Herdr instead. Missing: {}. Your {n} layout file is still there.", gone.join(", ")), "level": "info", "timeout": 12000 });
+            let note = json!({ "title": format!("{n} needs mods that aren't here"), "body": format!("Showing Quoterm instead. Missing: {}. Your {n} layout file is still there.", gone.join(", ")), "level": "info", "timeout": 12000 });
             w.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": note }), window, cx);
         }
 
@@ -842,17 +849,32 @@ impl AppWindow {
         {
             mods::set_shared("space.colors".into(), c);
         }
+        // The startup animation plays over the first frames; Welcome and
+        // What's New open as it fades, so they show through it instead of popping up over it.
+        let win98 = w.layout_name == "win98" || w.visible().1.iter().any(|(_, i)| i.name == "win98");
+        if splash::wanted(settings::get().startup_animation, splash::reduce_motion(cx), win98, splash::first_window()) {
+            w.splash = Some(splash::Splash::default());
+        }
         let first_install = mods::shared("frame.welcomed").is_none();
         crate::update_notes::started(first_install);
         if first_install {
-            cx.defer_in(window, |this, window, cx| this.open_welcome(window, cx));
+            w.after_splash(window, cx, |this, window, cx| this.open_welcome(window, cx));
         } else if !crate::update_notes::spotlights().is_empty() {
-            cx.defer_in(window, |this, window, cx| this.open_whats_new(false, window, cx));
+            w.after_splash(window, cx, |this, window, cx| this.open_whats_new(false, window, cx));
         } else {
             w.update_success = crate::update_notes::changed();
         }
         crate::telemetry::window_open();
         w
+    }
+
+    /// Runs `f` once the startup animation starts fading (next frame if none plays).
+    fn after_splash(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        if self.splash.is_none() {
+            cx.defer_in(window, f);
+        } else {
+            self.after_splash.push(Box::new(f));
+        }
     }
 
     /// What telemetry.rs counts: how much is open, never what's in it.
@@ -1227,7 +1249,7 @@ impl AppWindow {
     /// What installing layouts kept of the person's own, as toasts.
     fn show_layout_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for clone in mods::take_sync_notes() {
-            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Herdr's own layouts and mods can't be changed: clone one to make it yours.", "level": "info", "timeout": 12000 });
+            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Quoterm's own layouts and mods can't be changed: clone one to make it yours.", "level": "info", "timeout": 12000 });
             self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": n }), window, cx);
         }
     }
@@ -2635,7 +2657,7 @@ impl AppWindow {
             Some(slot) if slot.available => Ok(()),
             Some(slot) => Err(slot.error.clone().unwrap_or_else(|| "This machine's layout is unavailable. Try again when it reconnects.".into())),
             None => Err(match machine {
-                Some(m) => format!("Herdr has no machine called {m}. See hc machine ls; machines added with --temp stay out of Herdr."),
+                Some(m) => format!("Quoterm has no machine called {m}. See hc machine ls; machines added with --temp stay out of Quoterm."),
                 None => "This machine's layout is unavailable. Try again when it reconnects.".into(),
             }),
         }
@@ -3598,7 +3620,7 @@ impl AppWindow {
                     Err(e) => return self.fail(format!("layout: {e}")),
                 };
                 if layout_sync::without_clicks(&self.chrome, &n) != self.chrome {
-                    return self.fail("Only supported click/look fields can change on Herdr's own layouts: clone one for other changes");
+                    return self.fail("Only supported click/look fields can change on Quoterm's own layouts: clone one for other changes");
                 }
                 let mut state = layout_sync::State::between(&self.file_chrome, &n);
                 if n.look.theme == self.chrome.look.theme {
@@ -3653,7 +3675,7 @@ impl AppWindow {
             "layout.reset" => {
                 let name = Self::owned(a, "name").unwrap_or_else(|| self.layout_name.clone());
                 let Some((_, text)) = LAYOUTS.iter().find(|(n, _)| *n == name) else {
-                    return self.fail(format!("{name:?} isn't a layout Herdr ships"));
+                    return self.fail(format!("{name:?} isn't a layout Quoterm ships"));
                 };
                 // Theirs is kept under a name nothing else has (never over an older one).
                 if layout_path(&name).exists() {
@@ -3786,8 +3808,8 @@ impl AppWindow {
                     Ok(true) => {}
                     Ok(false) => return self.fail("no update is ready yet"),
                     Err(error) => {
-                        let reason = format!("Couldn't replace Herdr's files: {error}.");
-                        return self.fail(if cfg!(windows) { format!("Close Herdr's terminals (or restart Windows) and try again. {reason}") } else { reason });
+                        let reason = format!("Couldn't replace Quoterm's files: {error}.");
+                        return self.fail(if cfg!(windows) { format!("Close Quoterm's terminals (or restart Windows) and try again. {reason}") } else { reason });
                     }
                 }
                 self.drain_documents(window, cx);
@@ -4187,7 +4209,7 @@ impl AppWindow {
             Request::Run { name, args } => self.run(&name, args, window, cx),
             Request::OpenOverlay { id, spec } => self.open_overlay(id, spec, window, cx),
             Request::CloseOverlay { id } => self.close_overlay(&id, window, cx),
-            Request::SetWindowTitle(title) => window.set_window_title(title.as_deref().unwrap_or("Herdr")),
+            Request::SetWindowTitle(title) => window.set_window_title(title.as_deref().unwrap_or(crate::APP_NAME)),
             Request::SetBadge(text) => crate::badge::set(text.as_deref()),
             Request::Refresh => self.refresh_mods(cx),
             Request::Control { cmd, reply } => {
@@ -4851,7 +4873,7 @@ impl AppWindow {
                 .text_xs()
                 .text_color(c("blocked"))
                 .overflow_y_scroll()
-                .child(format!("{} did not load:\n\n{}\n\nFix the files; Herdr retries on save.", inst.name, error.as_deref().unwrap_or("?")))
+                .child(format!("{} did not load:\n\n{}\n\nFix the files; Quoterm retries on save.", inst.name, error.as_deref().unwrap_or("?")))
                 .into_any_element(),
             None => div().into_any_element(),
         }
@@ -5226,8 +5248,8 @@ impl AppWindow {
         let core = crate::update::core();
         let core = core.ready.filter(|_| !core.updating && core.managed.is_none());
         match (crate::update::ready(), core) {
-            (Some(a), Some(c)) => Some(format!("Herdr {a} and herdr-core {c} are ready")),
-            (Some(a), None) => Some(format!("Herdr {a} is ready")),
+            (Some(a), Some(c)) => Some(format!("{} {a} and herdr-core {c} are ready", crate::APP_NAME)),
+            (Some(a), None) => Some(format!("{} {a} is ready", crate::APP_NAME)),
             (None, Some(c)) => Some(format!("herdr-core {c} is ready")),
             (None, None) => None,
         }
@@ -5794,6 +5816,16 @@ impl Render for AppWindow {
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);
+        // Over everything, without a hitbox: input goes to the window under it.
+        let splash = self.splash.as_mut().and_then(|s| s.element(window));
+        if splash.is_none() {
+            self.splash = None;
+        }
+        if self.splash.as_ref().is_none_or(|s| s.fading()) {
+            for f in std::mem::take(&mut self.after_splash) {
+                cx.defer_in(window, f);
+            }
+        }
         div()
             .id("herdr")
             .track_focus(&self.focus)
@@ -5875,6 +5907,7 @@ impl Render for AppWindow {
             .children(tracker)
             .children(win_tracker)
             .child(pane_drag)
+            .children(splash)
             .child(crate::bench::frame_end())
     }
 }
@@ -7997,7 +8030,7 @@ export default class Probe extends View {
             cx.window_title()
         };
         assert_eq!(title(json!("acorn"), cx).as_deref(), Some("acorn"));
-        assert_eq!(title(json!(null), cx).as_deref(), Some("Herdr"));
+        assert_eq!(title(json!(null), cx).as_deref(), Some("Quoterm"));
     }
 
     include!("window/pane_size_tests.rs");

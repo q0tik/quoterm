@@ -130,7 +130,7 @@ jobs:
         run: |
           archive="dist/herdr-app-${{ matrix.target }}.tar.gz"
           if [[ '${{ runner.os }}' == macOS ]]; then
-            prefix=Herdr.app/Contents/Resources
+            prefix=Quoterm.app/Contents/Resources
           else
             prefix=herdr-app
           fi
@@ -214,7 +214,7 @@ jobs:
           signing-account-name: herdrsigning
           certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
           files: ${{ github.workspace }}\dist\herdr-app\herdr-app.exe
-          description: Herdr
+          description: Quoterm
           description-url: https://herdr.dev
       - name: Check the signature
         shell: pwsh
@@ -258,7 +258,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           tar -xzf dist/herdr-app-macos-aarch64.tar.gz -C dist
-          scripts/mac-dmg dist/Herdr.app dist/Herdr.dmg
+          scripts/mac-dmg dist/Quoterm.app dist/Quoterm.dmg
       - name: Upload website download
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -268,8 +268,8 @@ jobs:
           BUCKET: ${{ vars.R2_BUCKET }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          aws s3 cp --endpoint-url "$ENDPOINT" dist/Herdr.dmg "s3://$BUCKET/app/$version/Herdr.dmg" --cache-control "public, max-age=31536000, immutable" --content-type application/x-apple-diskimage
-          aws s3 cp --endpoint-url "$ENDPOINT" dist/Herdr.dmg "s3://$BUCKET/app/Herdr.dmg" --cache-control "no-cache" --content-type application/x-apple-diskimage
+          aws s3 cp --endpoint-url "$ENDPOINT" dist/Quoterm.dmg "s3://$BUCKET/app/$version/Quoterm.dmg" --cache-control "public, max-age=31536000, immutable" --content-type application/x-apple-diskimage
+          aws s3 cp --endpoint-url "$ENDPOINT" dist/Quoterm.dmg "s3://$BUCKET/app/Quoterm.dmg" --cache-control "no-cache" --content-type application/x-apple-diskimage
 
   publish:
     needs: [build, sign-windows, ci-passed]
@@ -316,7 +316,7 @@ jobs:
               t = f.name.removeprefix("herdr-app-").removesuffix(".tar.gz")
               targets[t] = {"url": f"{base}/app/{version}/{f.name}", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
           # core_min: the oldest core this app works with.
-          doc = {"version": version, "core_min": core, "notes": f"Herdr {version}", "targets": targets}
+          doc = {"version": version, "core_min": core, "notes": f"Quoterm {version}", "targets": targets}
           pathlib.Path("dist/manifest.json").write_text(json.dumps(doc, indent=2) + "\n")
           print(json.dumps(doc, indent=2))
           PY
