@@ -8,6 +8,7 @@ mod control;
 mod core_bin;
 mod files;
 mod hc;
+mod home;
 mod keys;
 mod layout;
 mod layout_sync;
@@ -43,9 +44,10 @@ mod window;
 
 use gpui::*;
 
-/// The name people see: window titles, menus, notes. Identifiers that
-/// installs and settings depend on (the `herdr-app` binary and home,
-/// `HERDR_*`, `dev.herdr.app`) keep their names.
+/// The name people see: window titles, menus, notes. The home
+/// (`~/.config/quoterm`), the macOS bundle ID (`tech.quot.quoterm`) and the
+/// Linux app ID (`quoterm`) are Quoterm's own, so a Herdr installed beside it
+/// keeps its files. The `herdr-app` binary and `HERDR_*` keep their names.
 pub const APP_NAME: &str = "Quoterm";
 
 const HELP: &str = "\
@@ -67,8 +69,15 @@ The terminals run in herdr-core (`hc`), which keeps them alive when the
 window closes. `hc --help`: start, read, wait on and talk to terminals and
 agents. The app shows them and arranges them in spaces and tabs.
 
-Home: ~/.config/herdr-app (HERDR_APP_HOME picks another).
+Home: ~/.config/quoterm (QUOTERM_HOME, or HERDR_APP_HOME, picks another).
 ";
+
+/// The Linux app ID (Wayland app_id, X11 WM_CLASS): `quoterm`, matching the
+/// launcher entry, so the dock shows Quoterm's icon and not Herdr's.
+/// `HERDR_APP_ID` gives a side-by-side build its own.
+fn app_id() -> String {
+    std::env::var("HERDR_APP_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "quoterm".into())
+}
 
 /// The folder tests put their scratch data in: `HERDR_TEST_TMPDIR` if set, else /var/tmp.
 #[cfg(test)]
@@ -150,6 +159,8 @@ fn main() {
         )
         .init();
 
+    // Before anything writes to the home: its first start copies Herdr's.
+    home::migrate_on_first_start();
     update::leave_install_folder();
     if update::apply_on_startup() {
         return;
@@ -256,8 +267,8 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 // system's off on the first render, while KWin maps the window, shrinks
                 // it to 20x20; turning it on later (a "system" layout) is fine.
                 window_decorations: Some(WindowDecorations::Client),
-                // Herdr Dev and other side-by-side builds get their own dock icon.
-                app_id: Some(std::env::var("HERDR_APP_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "herdr-app".into())),
+                // Side-by-side builds get their own dock icon.
+                app_id: Some(app_id()),
                 ..Default::default()
             };
             cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))

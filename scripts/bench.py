@@ -85,6 +85,7 @@ while True:
 
 def env():
     e = dict(os.environ)
+    e.pop("QUOTERM_HOME", None)  # it would win over the scratch home
     e.update(
         HERDR_APP_HOME=f"{ROOT}/home",
         HC_SESSION=SESSION,  # Short name avoids macOS socket-path limits.

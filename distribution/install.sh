@@ -6,7 +6,7 @@
 # Quoterm has no release feed yet: HERDR_RELEASES_URL must name one (or a
 # test server). No default, since Herdr's feed would install Herdr.
 #
-# Linux: the app into ~/.local/share/herdr-app, `herdr-app` in ~/.local/bin,
+# Linux: the app into ~/.local/share/quoterm, `herdr-app` in ~/.local/bin,
 # a launcher entry and icon. macOS: Quoterm.app into ~/Applications, keeping
 # its release signature intact (ad hoc for unsigned/dev builds). The core, with its
 # own installer, into ~/.local/bin/herdr-core (and `hc`) only if none is
@@ -67,7 +67,7 @@ version=$(tr -d '\n ' < "$tmp/latest.json" | sed -n 's/^{"version":"\([^"]*\)".*
 # use are marked: one with a query or fragment (a mirror's signed URL) is
 # fetched exactly as the manifest gives it.
 src=install
-for have in "${XDG_DATA_HOME:-$HOME/.local/share}/herdr-app" "$HOME/Applications/Quoterm.app" /Applications/Quoterm.app; do
+for have in "${XDG_DATA_HOME:-$HOME/.local/share}/quoterm" "$HOME/Applications/Quoterm.app" /Applications/Quoterm.app; do
   if [ -e "$have" ]; then src=reinstall; fi
 done
 case $url in
@@ -84,7 +84,7 @@ mkdir -p "$bin"
 
 if [ "$os" = linux ]; then
   data=${XDG_DATA_HOME:-$HOME/.local/share}
-  home="$data/herdr-app"
+  home="$data/quoterm"
   mkdir -p "$data"
   rm -rf "$home.new"
   mv "$tmp/herdr-app" "$home.new"
@@ -92,18 +92,24 @@ if [ "$os" = linux ]; then
   mv "$home.new" "$home"
   ln -sfn "$home/herdr-app" "$bin/herdr-app"
   mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps"
-  cp "$home/herdr-app.svg" "$data/icons/hicolor/scalable/apps/herdr-app.svg"
-  cat > "$data/applications/herdr-app.desktop" <<EOF
+  # Quoterm's own launcher entry and icon (the window's app ID is `quoterm`):
+  # herdr-app.desktop belongs to a Herdr installed beside it.
+  cp "$home/herdr-app.svg" "$data/icons/hicolor/scalable/apps/quoterm.svg"
+  cat > "$data/applications/quoterm.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Quoterm
 Comment=Terminals and coding agents that keep running
 Exec=$bin/herdr-app
-Icon=herdr-app
+Icon=quoterm
 Terminal=false
 Categories=Development;
-StartupWMClass=herdr-app
+StartupWMClass=quoterm
 EOF
+  # Earlier Quoterm builds wrote herdr-app.desktop; drop it only when it is ours.
+  if grep -qx 'Name=Quoterm' "$data/applications/herdr-app.desktop" 2>/dev/null; then
+    rm -f "$data/applications/herdr-app.desktop"
+  fi
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$data/applications" 2>/dev/null || true
   [ -f "$data/icons/hicolor/icon-theme.cache" ] && gtk-update-icon-cache -f -t "$data/icons/hicolor" >/dev/null 2>&1 || true
   # Plasma remembers a missing icon until it is told the theme changed,

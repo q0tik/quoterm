@@ -3,7 +3,7 @@
 #   powershell -c "irm <feed>/app/install.ps1 | iex"
 #
 # Quoterm has no release feed yet: HERDR_RELEASES_URL must name one (or a
-# test server). The app into %LOCALAPPDATA%\Programs\herdr-app (added to your
+# test server). The app into %LOCALAPPDATA%\Programs\Quoterm (added to your
 # PATH for `herdr-app`), Quoterm in the Start menu. The core, with its own installer,
 # only if none is there yet; the app keeps it current after that. Running it
 # again updates the app (an open one keeps running until it quits). No admin
@@ -20,7 +20,7 @@ function Fail($why) { throw "quoterm: $why" }
 # No default: Herdr's feed would install Herdr, not Quoterm.
 if (-not $env:HERDR_RELEASES_URL) { Fail "Quoterm has no release feed yet; build it from source: https://github.com/q0tik/quoterm#build-from-source" }
 $releases = $env:HERDR_RELEASES_URL.TrimEnd("/")
-$dir = Join-Path $env:LOCALAPPDATA "Programs\herdr-app"
+$dir = Join-Path $env:LOCALAPPDATA "Programs\Quoterm"
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -ne "AMD64") { Fail "no build for $arch Windows yet (x64 only)" }
 $target = "windows-x86_64"

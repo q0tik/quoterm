@@ -1,15 +1,15 @@
 # herdr-caffeinate acceptance
 
 The 22 acceptance scenarios (AT-01 to AT-22) for the requirements A1 to A16, and what the four spikes found. Run them on
-the installed copy in `~/.config/herdr-app/mods/herdr-caffeinate`, in the owner's running Herdr window. Scenarios
+the installed copy in `~/.config/quoterm/mods/herdr-caffeinate`, in the owner's running Herdr window. Scenarios
 marked **owner** need the owner at the keyboard: typing the admin password, killing or stopping Herdr, closing the lid.
 The tester runs the checks and records the evidence.
 
 ## Conventions
 
-- **Read C3:** `jq . ~/.config/herdr-app/data/herdr-caffeinate/state.json` (the last published shared state).
-- **Set `x=v`:** edit `~/.config/herdr-app/data/herdr-caffeinate/settings.json` (fields of C2, and `fake.*` only with
-  `debug: true`), for example `f=~/.config/herdr-app/data/herdr-caffeinate/settings.json; jq '.debug=true |
+- **Read C3:** `jq . ~/.config/quoterm/data/herdr-caffeinate/state.json` (the last published shared state).
+- **Set `x=v`:** edit `~/.config/quoterm/data/herdr-caffeinate/settings.json` (fields of C2, and `fake.*` only with
+  `debug: true`), for example `f=~/.config/quoterm/data/herdr-caffeinate/settings.json; jq '.debug=true |
   .fake.percent=19' "$f" > /tmp/hc-s.json && mv /tmp/hc-s.json "$f"`, then run `herdr-app do herdr-caffeinate.refresh`
   and wait 12 s.
 - **Holder checks** count only this Herdr's holder, the one with `-w <Herdr pid>`:
@@ -140,8 +140,8 @@ lists the caffeinate entries.
 
 ### AT-15 lazuli without the mod (A14)
 
-Move `~/.config/herdr-app/mods/herdr-caffeinate` aside, restart Herdr in lazuli. Shoot the status bar; search
-"caffeinate" in the palette; with lazuli `debug: true`, `grep -i caffeinate ~/.config/herdr-app/data/lazuli/debug.log`;
+Move `~/.config/quoterm/mods/herdr-caffeinate` aside, restart Herdr in lazuli. Shoot the status bar; search
+"caffeinate" in the palette; with lazuli `debug: true`, `grep -i caffeinate ~/.config/quoterm/data/lazuli/debug.log`;
 put the folder back. Expected: no chip, no palette entries, no caffeinate log lines, and the status bar otherwise as
 before.
 
@@ -210,7 +210,7 @@ session until the next unplug and plug.
 Installed, on AC, **no external display** attached (S3: `AppleClamshellCausesSleep` can stay a stale No after one is
 unplugged), mode On, closed-lid on. In a terminal run `while :; do date +%s >> /tmp/hc-lid.log; sleep 5; done`; the
 **owner** closes the lid for 3 min and opens it; check the log for gaps over 10 s. Then start
-`(sleep 60; f=~/.config/herdr-app/data/herdr-caffeinate/settings.json; jq '.debug=true | .fake.ac=false |
+`(sleep 60; f=~/.config/quoterm/data/herdr-caffeinate/settings.json; jq '.debug=true | .fake.ac=false |
 .fake.percent=5 | .closedLid.acOnly=false' "$f" > /tmp/hc-s.json && mv /tmp/hc-s.json "$f") &`; the owner closes the
 lid at once for 3 min and opens it; check the log for a gap that starts 60 to 80 s after closing; read C3; remove
 `fake` and set `debug` false. Expected: the first run has no gap; the second has a gap starting 60 to 80 s after

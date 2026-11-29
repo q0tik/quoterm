@@ -71,7 +71,7 @@ repository.
 
 ```sh
 herdr-app do herdr-caffeinate.timer:45          # {"ok": true}
-jq '{mode, active, endsAt, lid: .closedLid.status}' ~/.config/herdr-app/data/herdr-caffeinate/state.json
+jq '{mode, active, endsAt, lid: .closedLid.status}' ~/.config/quoterm/data/herdr-caffeinate/state.json
 ```
 
 `herdr-app do` reaches the mod only while one of its copies is shown; otherwise it exits 1 with "need the mod loaded".
@@ -122,7 +122,7 @@ jq '{mode, active, endsAt, lid: .closedLid.status}' ~/.config/herdr-app/data/her
 
 ### Run it from the repository
 
-During development `~/.config/herdr-app/mods/herdr-caffeinate` can be a symlink to this repository's
+During development `~/.config/quoterm/mods/herdr-caffeinate` can be a symlink to this repository's
 `mods/herdr-caffeinate`, so Herdr runs the working copy (`mod.json` and `main.js` appear together through the link,
 so Herdr does not dock it). Herdr loads a mod again when one of its files is saved, and every copy reloads in place;
 the engine then adopts its holder from `runtime.json`. Remove the symlink before installing a real copy.
@@ -152,7 +152,7 @@ node --test --test-name-pattern sleepNow tests/
 ### `herdr-app check`
 
 ```sh
-herdr-app check ~/.config/herdr-app/mods/herdr-caffeinate
+herdr-app check ~/.config/quoterm/mods/herdr-caffeinate
 ```
 
 It loads the mod once with empty shared state and checks its first render. The engine does not start under it
@@ -201,5 +201,5 @@ needs the sudoers template, the installer, its test, and [SECURITY.md](SECURITY.
 ## Done when
 
 1. `npm test` passes.
-2. `herdr-app check ~/.config/herdr-app/mods/herdr-caffeinate` passes.
+2. `herdr-app check ~/.config/quoterm/mods/herdr-caffeinate` passes.
 3. The scenarios of [docs/TESTING.md](docs/TESTING.md) pass on the installed copy.

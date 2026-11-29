@@ -1246,8 +1246,13 @@ impl AppWindow {
         }
     }
 
-    /// What installing layouts kept of the person's own, as toasts.
+    /// What installing layouts kept of the person's own, as toasts; and,
+    /// once, why Herdr's settings weren't copied this start.
     fn show_layout_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(why) = crate::home::take_warning() {
+            let n = json!({ "title": "Your Herdr settings weren't copied", "body": why, "level": "warning", "timeout": 120000 });
+            self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": n }), window, cx);
+        }
         for clone in mods::take_sync_notes() {
             let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Quoterm's own layouts and mods can't be changed: clone one to make it yours.", "level": "info", "timeout": 12000 });
             self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": n }), window, cx);
@@ -1895,7 +1900,7 @@ impl AppWindow {
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
         let mut copy = Copy { inst, id: 0, root: None, _watch: None, error: None };
         let (Some(runtime), Some(folder)) = (&self.runtime, self.view_mod(&copy.inst.name)) else {
-            copy.error = Some(format!("no mod folder ~/.config/herdr-app/mods/{}", copy.inst.name));
+            copy.error = Some(format!("no mod folder {}", mods::mods_dir().join(&copy.inst.name).display()));
             return copy;
         };
         copy.id = mods::prepare_load(&copy.inst);
@@ -6574,6 +6579,7 @@ mod tests {
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &format!("window::tests::{name}"), "--nocapture", "--test-threads=1"])
             .env("HERDR_APP_HOME", &home)
+            .env_remove("QUOTERM_HOME")
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();

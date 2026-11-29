@@ -88,7 +88,7 @@ The mod itself needs nothing else: every program it runs ships with macOS
 
 ## Install
 
-Paths below assume the Herdr app's home is `~/.config/herdr-app` (`HERDR_APP_HOME` otherwise). The name is fixed: the
+Paths below assume the Herdr app's home is `~/.config/quoterm` (`HERDR_APP_HOME` otherwise). The name is fixed: the
 mod must be `mods/herdr-caffeinate`.
 
 1. Clone this repository and make sure nothing is overwritten:
@@ -96,7 +96,7 @@ mod must be `mods/herdr-caffeinate`.
    ```sh
    git clone https://github.com/Lapis0875/herdr-caffeinate.git
    cd herdr-caffeinate
-   APP=~/.config/herdr-app
+   APP=~/.config/quoterm
    [ -e "$APP/mods/herdr-caffeinate" ] && echo "already there: $APP/mods/herdr-caffeinate"
    ```
 
@@ -145,7 +145,7 @@ mod must be `mods/herdr-caffeinate`.
 5. Check the mod:
 
    ```sh
-   herdr-app check ~/.config/herdr-app/mods/herdr-caffeinate
+   herdr-app check ~/.config/quoterm/mods/herdr-caffeinate
    ```
 
 6. Try it, with the chip shown:
@@ -171,7 +171,7 @@ that rule and a root fail-safe in place.
 
 Press **Install…** in the menu (or `herdr-app do herdr-caffeinate.install`). Herdr opens a tab named
 `herdr-caffeinate install` that runs `bin/install.sh` as you; `sudo` asks for your admin password **once**. You can also
-run it yourself: `/bin/sh ~/.config/herdr-app/mods/herdr-caffeinate/bin/install.sh`. It refuses to run as root.
+run it yourself: `/bin/sh ~/.config/quoterm/mods/herdr-caffeinate/bin/install.sh`. It refuses to run as root.
 
 What it does, in order:
 
@@ -242,7 +242,7 @@ Closed-lid needs both.
 ### Uninstall the helper
 
 Press **Uninstall…** in the menu (or `herdr-app do herdr-caffeinate.uninstall`, or
-`/bin/sh ~/.config/herdr-app/mods/herdr-caffeinate/bin/uninstall.sh`). It runs as you and uses `sudo` for each step:
+`/bin/sh ~/.config/quoterm/mods/herdr-caffeinate/bin/uninstall.sh`). It runs as you and uses `sudo` for each step:
 
 1. If `~/.herdr/herdr-caffeinate/claim` exists, or `/var/db/herdr-caffeinate/armed` exists without a
    `~/.herdr/herdr-caffeinate/released` at least as new (closed-lid may be on), and `SleepDisabled` does not read 0, it
@@ -319,7 +319,7 @@ kept.
 The mod also writes, in the same folder: `runtime.json` (the running session and its end, the holder's pid and command,
 the power adapter trigger's state, and the last of On/Agent that `toggle` returns to) and `state.json` (a copy of the
 shared state below, for scripts:
-`jq . ~/.config/herdr-app/data/herdr-caffeinate/state.json`).
+`jq . ~/.config/quoterm/data/herdr-caffeinate/state.json`).
 
 Other mods read the shared key `herdr-caffeinate.state`:
 
@@ -498,7 +498,7 @@ notes and how to report a problem.
 3. Remove the chip's block from your layouts, then the files:
 
    ```sh
-   APP=~/.config/herdr-app
+   APP=~/.config/quoterm
    rm -r "$APP/mods/herdr-caffeinate"
    rm -rf ~/.herdr/herdr-caffeinate
    ```
@@ -506,7 +506,7 @@ notes and how to report a problem.
 4. Remove the `cmd-shift-a` entry from the `global` section of `keys.json`, by hand or with
    `jq 'del(.global["cmd-shift-a"])'`.
 5. `data/herdr-caffeinate/` in the Herdr app's home holds your settings; delete it with
-   `rm -r ~/.config/herdr-app/data/herdr-caffeinate` once you no longer want them. lazuli stops drawing the chip at its
+   `rm -r ~/.config/quoterm/data/herdr-caffeinate` once you no longer want them. lazuli stops drawing the chip at its
    next start.
 
 ## Development
