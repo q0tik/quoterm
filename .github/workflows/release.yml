@@ -214,7 +214,7 @@ jobs:
           signing-account-name: herdrsigning
           certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
           files: ${{ github.workspace }}\dist\herdr-app\herdr-app.exe
-          description: Herdr
+          description: Quoterm
           description-url: https://herdr.dev
       - name: Check the signature
         shell: pwsh

@@ -1,5 +1,5 @@
 //! Embeds the default mods (defaults/mods/**), the program icons
-//! (defaults/icons/*) and the frame's mods (defaults/frame/**) so Herdr can
+//! (defaults/icons/*) and the frame's mods (defaults/frame/**) so Quoterm can
 //! install them.
 //!
 //! Worktrees may share one target dir, and with it this script and its output.
@@ -43,6 +43,12 @@ fn main() {
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=assets/icons/herdr-app.ico");
-        winresource::WindowsResource::new().set_icon("assets/icons/herdr-app.ico").compile().expect("cannot embed the icon");
+        // Explorer, Task Manager and the taskbar show these, not the file name.
+        winresource::WindowsResource::new()
+            .set_icon("assets/icons/herdr-app.ico")
+            .set("ProductName", "Quoterm")
+            .set("FileDescription", "Quoterm")
+            .compile()
+            .expect("cannot embed the icon");
     }
 }
