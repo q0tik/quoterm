@@ -70,7 +70,7 @@ fn beside(root: &Path, suffix: &str) -> PathBuf {
     root.with_file_name(name)
 }
 
-fn target() -> String {
+pub(crate) fn target() -> String {
     let os = if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(windows) {
@@ -404,7 +404,7 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
     sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn curl_text(url: &str) -> Result<String, String> {
+pub(crate) fn curl_text(url: &str) -> Result<String, String> {
     let out = crate::spawn::command(system("curl")).args(["-fsSL", "--max-time", "30", url]).stdin(Stdio::null()).output().map_err(|e| format!("curl: {e}"))?;
     if !out.status.success() {
         return Err(format!("{url}: {}", String::from_utf8_lossy(&out.stderr).trim()));
@@ -443,20 +443,23 @@ fn version_of(app: &Path) -> Option<String> {
 /// Quoterm's core releases come after the Herdr release they build on:
 /// `0.1.22 < 0.1.22-qt.1 < 0.1.22-qt.2 < 0.1.23`.
 pub(crate) fn newer(a: &str, b: &str) -> bool {
-    fn parts(v: &str) -> (Vec<u64>, (u8, u64, &str)) {
+    /// None: a `-qt.` suffix that is no Quoterm release (`qt.0`, `qt.01`, `qt.x`).
+    fn parts(v: &str) -> Option<(Vec<u64>, (u8, u64, &str))> {
         let v = v.trim_start_matches('v');
         let (core, suffix) = v.split_once('-').map_or((v, None), |(c, p)| (c, Some(p)));
-        // Pre-release < release < Quoterm's release N.
+        // Pre-release < release < Quoterm's release N (from 1).
         let rank = match suffix {
             None => (1, 0, ""),
-            Some(s) => match s.strip_prefix("qt.").and_then(|n| n.parse().ok()) {
-                Some(n) => (2, n, ""),
+            Some(s) => match s.strip_prefix("qt.") {
+                Some(n) if !n.starts_with('0') => (2, n.parse().ok()?, ""),
+                Some(_) => return None,
                 None => (0, 0, s),
             },
         };
-        (release_numbers(core), rank)
+        Some((release_numbers(core), rank))
     }
-    parts(a) > parts(b)
+    // As the core sorts them: a name it can't read is neither newer nor older.
+    matches!((parts(a), parts(b)), (Some(a), Some(b)) if a > b)
 }
 
 /// `0.1.22-qt.1` → [0, 1, 22]: the release numbers before any suffix.
@@ -959,6 +962,10 @@ mod tests {
             }
         }
         assert_eq!(release_numbers("0.1.22-qt.3"), [0, 1, 22]);
+        // qt.0 is no release (the core takes none): level with nothing, newer than nothing.
+        for other in ["0.1.22", "0.1.22-qt.1", "0.1.21"] {
+            assert!(!newer("0.1.22-qt.0", other) && !newer(other, "0.1.22-qt.0"), "qt.0 against {other}");
+        }
     }
 
     #[test]
