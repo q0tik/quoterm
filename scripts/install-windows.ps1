@@ -45,7 +45,9 @@ if ($env:OS -ne "Windows_NT") { throw "This installer requires Windows." }
 
 Push-Location "$PSScriptRoot\.."
 try {
-    cargo build --release --locked --target-dir target
+    # Checks for core updates (src/update.rs checks_core), like a release build.
+    $env:HERDR_APP_INSTALLED = "1"
+    try { cargo build --release --locked --target-dir target } finally { Remove-Item Env:HERDR_APP_INSTALLED -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE) { throw "Quoterm build failed (exit $LASTEXITCODE)." }
     $dir = Join-Path $env:LOCALAPPDATA "Programs\Quoterm"
     Install-HerdrAppFiles "target\release\herdr-app.exe" "assets\icons\herdr-ui-icon-clean.svg" $dir

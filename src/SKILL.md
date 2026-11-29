@@ -20,8 +20,9 @@ prints the built-in command list even without an open window. Do not launch bare
 signal or restart the person's app or core. A window closing does not kill
 its terminals.
 
-`app.check_updates` checks for newer releases (herdr-core only: Quoterm
-itself has no update feed yet and is updated by hand). Settings reports "Up to date"
+`app.check_updates` checks for newer releases (herdr-core only, from
+Quoterm's core releases, q0tik/quoterm-core: Quoterm itself has no update
+feed yet and is updated by hand). Settings reports "Up to date"
 only after a successful check; on failure, check the connection and retry.
 Package-managed cores are checked but updated through their package manager.
 Dismiss a core update error with its × or `overlay.close {id:"core-update-error"}`;

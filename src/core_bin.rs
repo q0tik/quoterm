@@ -19,6 +19,51 @@ mod cli_link;
 
 static BIN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+/// Where Quoterm gets its core: the release list of q0tik/quoterm-core
+/// (`core/latest.json`, `core/<v>/manifest.json`, `core/install.sh`; the
+/// archives are its GitHub releases). Quoterm's core has the same address
+/// built in, so `hc update` and installs on other machines use it too.
+/// A macro so the setup screen can spell the install command at compile time.
+macro_rules! core_feed {
+    () => {
+        "https://raw.githubusercontent.com/q0tik/quoterm-core/releases"
+    };
+}
+pub(crate) use core_feed;
+
+/// The core's releases: `HERDR_RELEASES_URL` (tests, the prerelease channel), else [`core_feed`].
+pub fn releases() -> String {
+    releases_from(std::env::var("HERDR_RELEASES_URL").ok())
+}
+
+fn releases_from(env: Option<String>) -> String {
+    env.filter(|url| !url.trim().is_empty()).as_deref().unwrap_or(core_feed!()).trim_end_matches('/').to_owned()
+}
+
+/// Quoterm's own core releases are `X.Y.Z-qt.N`; anything else (Herdr's) is not.
+pub fn is_quoterm_core(version: &str) -> bool {
+    version.trim_start_matches("hc ").split_once("-qt.").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What `hc update` gets to bring a core at `have` to `target`.
+/// Herdr's own core (no `-qt.`) can't take a `-qt.N` release name and sorts
+/// Quoterm's 0.1.22-qt.1 level with its 0.1.22: it moves to Quoterm's core
+/// with `--force`, and only to a release whose X.Y.Z isn't older than its own.
+fn update_args(have: Option<&str>, target: Option<&str>) -> Vec<String> {
+    let mut args = vec!["update".to_owned(), "--json".to_owned()];
+    let numbers = |v: &str| crate::update::release_numbers(v.trim_start_matches("hc "));
+    match (have, target) {
+        (Some(have), Some(target)) if !is_quoterm_core(have) && is_quoterm_core(target) => {
+            if numbers(target) >= numbers(have) {
+                args.push("--force".into());
+            }
+        }
+        (_, Some(target)) => args.extend(["--version".to_owned(), target.to_owned()]),
+        _ => {}
+    }
+    args
+}
+
 #[cfg(target_os = "macos")]
 pub fn install_cli_link() {
     if let Err(e) = std::thread::Builder::new().name("cli-link".into()).spawn(|| {
@@ -211,7 +256,7 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
 /// Installs the core's latest release with its own installer (into
 /// ~/.local/bin, or HC_INSTALL_DIR), then finds it. Err: what went wrong.
 pub fn install() -> Result<PathBuf, String> {
-    let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
+    let releases = releases();
     let mut cmd = if cfg!(windows) {
         let mut c = crate::spawn::command("powershell");
         c.args(["-NoProfile", "-Command", &format!("irm {releases}/core/install.ps1 | iex")]);
@@ -247,11 +292,17 @@ pub fn update() -> Result<String, String> {
 
 /// `hc update --version X`: at least X (a newer core stays). Cores before 0.1.5 lack it.
 pub fn update_to(at_least: Option<&str>) -> Result<String, String> {
+    let have = version(&path());
+    update_from(have.as_deref(), at_least)
+}
+
+/// Brings the core at `have` to `target` (or its latest release) from
+/// Quoterm's releases, whoever built the running core: Herdr's own core
+/// moves to Quoterm's this way, the planned swap that keeps terminals.
+pub fn update_from(have: Option<&str>, target: Option<&str>) -> Result<String, String> {
     let mut cmd = crate::spawn::command(path());
-    cmd.args(["update", "--json"]);
-    if let Some(v) = at_least {
-        cmd.args(["--version", v]);
-    }
+    cmd.args(update_args(have, target));
+    cmd.env("HERDR_RELEASES_URL", releases());
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run hc update: {e}"))?;
     let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
     if out.status.success() {
@@ -300,7 +351,7 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
     if !official {
         return Ok(());
     }
-    let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
+    let releases = releases();
     let mut cmd = crate::spawn::command("sh");
     cmd.args([
         "-c",
@@ -331,6 +382,36 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_core_comes_from_quoterms_releases() {
+        assert_eq!(releases_from(None), "https://raw.githubusercontent.com/q0tik/quoterm-core/releases");
+        assert_eq!(releases_from(Some("".into())), core_feed!());
+        assert_eq!(releases_from(Some("file:///tmp/rel/".into())), "file:///tmp/rel");
+        assert!(!core_feed!().contains("herdr.dev"));
+    }
+
+    #[test]
+    fn quoterm_cores_are_told_apart_by_version() {
+        for ours in ["0.1.22-qt.1", "hc 0.1.22-qt.12"] {
+            assert!(is_quoterm_core(ours), "{ours}");
+        }
+        for theirs in ["0.1.22", "hc 0.1.22", "0.1.22-rc.1", "0.1.22-qt.", "0.1.22-qt.x"] {
+            assert!(!is_quoterm_core(theirs), "{theirs}");
+        }
+    }
+
+    #[test]
+    fn hc_update_moves_herdrs_core_to_quoterms_and_never_back() {
+        let args = |have, target| update_args(have, target).join(" ");
+        assert_eq!(args(Some("hc 0.1.22"), Some("0.1.22-qt.1")), "update --json --force", "Herdr's core can't name it");
+        assert_eq!(args(Some("hc 0.1.21"), Some("0.1.22-qt.1")), "update --json --force");
+        assert_eq!(args(Some("hc 0.1.25"), Some("0.1.22-qt.3")), "update --json", "never an older X.Y.Z");
+        assert_eq!(args(Some("hc 0.1.22-qt.1"), Some("0.1.22-qt.2")), "update --json --version 0.1.22-qt.2");
+        assert_eq!(args(Some("hc 0.1.22-qt.1"), None), "update --json");
+        assert_eq!(args(None, Some("0.1.20")), "update --json --version 0.1.20");
+        assert_eq!(args(Some("hc 0.1.22"), Some("0.1.20")), "update --json --version 0.1.20", "a plain pin stays a pin");
+    }
 
     #[test]
     fn a_login_shell_answer_is_the_path_inside_the_frame() {

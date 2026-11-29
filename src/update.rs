@@ -81,8 +81,9 @@ fn target() -> String {
     format!("{os}-{}", std::env::consts::ARCH)
 }
 
+/// The core's releases (Quoterm's, see `core_bin::releases`).
 fn releases() -> String {
-    std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into())
+    crate::core_bin::releases()
 }
 
 /// The version downloaded and waiting for a restart.
@@ -149,9 +150,13 @@ fn app_releases() -> Option<String> {
     Some(std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| feed.into()))
 }
 
-/// A release build checks the core; a source build only when pointed at a test release server.
+/// A release build checks the core, and so does one made by an install script
+/// (`HERDR_APP_INSTALLED`: Quoterm has no release builds yet); a plain source
+/// build only when pointed at a test release server.
 fn checks_core() -> bool {
-    option_env!("HERDR_APP_RELEASE").is_some() || std::env::var_os("HERDR_RELEASES_URL").is_some()
+    option_env!("HERDR_APP_RELEASE").is_some()
+        || option_env!("HERDR_APP_INSTALLED").is_some()
+        || std::env::var_os("HERDR_RELEASES_URL").is_some()
 }
 
 /// For the settings screen: both programs, what's waiting, when we last looked.
@@ -269,8 +274,16 @@ pub fn update_core() {
         c.updating = true;
         c.error = None;
     }
-    std::thread::spawn(|| {
-        let result = crate::core_bin::update();
+    let (have, target) = {
+        let c = CORE.lock().unwrap();
+        (c.version.clone(), c.ready.clone())
+    };
+    std::thread::spawn(move || {
+        // The release the check found: Herdr's own core moves to Quoterm's.
+        let result = match &have {
+            Some(have) => crate::core_bin::update_from(Some(have), target.as_deref()),
+            None => crate::core_bin::update(),
+        };
         let mut c = CORE.lock().unwrap();
         c.updating = false;
         match result {
@@ -427,20 +440,29 @@ fn version_of(app: &Path) -> Option<String> {
 }
 
 /// `a` is a later version than `b` (semver; `0.2.0-rc.1` comes before `0.2.0`).
+/// Quoterm's core releases come after the Herdr release they build on:
+/// `0.1.22 < 0.1.22-qt.1 < 0.1.22-qt.2 < 0.1.23`.
 pub(crate) fn newer(a: &str, b: &str) -> bool {
-    fn parts(v: &str) -> (Vec<u64>, Option<&str>) {
-        let (core, pre) = v.trim_start_matches('v').split_once('-').map_or((v.trim_start_matches('v'), None), |(c, p)| (c, Some(p)));
-        (core.split('.').map(|n| n.parse().unwrap_or(0)).collect(), pre)
+    fn parts(v: &str) -> (Vec<u64>, (u8, u64, &str)) {
+        let v = v.trim_start_matches('v');
+        let (core, suffix) = v.split_once('-').map_or((v, None), |(c, p)| (c, Some(p)));
+        // Pre-release < release < Quoterm's release N.
+        let rank = match suffix {
+            None => (1, 0, ""),
+            Some(s) => match s.strip_prefix("qt.").and_then(|n| n.parse().ok()) {
+                Some(n) => (2, n, ""),
+                None => (0, 0, s),
+            },
+        };
+        (release_numbers(core), rank)
     }
-    let ((ca, pa), (cb, pb)) = (parts(a), parts(b));
-    match ca.cmp(&cb) {
-        std::cmp::Ordering::Equal => match (pa, pb) {
-            (None, Some(_)) => true,
-            (Some(x), Some(y)) => x > y,
-            _ => false,
-        },
-        o => o == std::cmp::Ordering::Greater,
-    }
+    parts(a) > parts(b)
+}
+
+/// `0.1.22-qt.1` → [0, 1, 22]: the release numbers before any suffix.
+pub(crate) fn release_numbers(v: &str) -> Vec<u64> {
+    let v = v.trim_start_matches('v');
+    v.split_once('-').map_or(v, |(c, _)| c).split('.').map(|n| n.parse().unwrap_or(0)).collect()
 }
 
 /// A receipt is published only after the archive and its executable were verified.
@@ -926,6 +948,17 @@ mod tests {
         assert!(!newer("1.0.0-rc.1", "1.0.0"));
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("0.0.9", "0.1.0"));
+    }
+
+    #[test]
+    fn quoterm_core_releases_follow_the_herdr_release_they_build_on() {
+        let order = ["0.1.21", "0.1.22-rc.1", "0.1.22", "0.1.22-qt.1", "0.1.22-qt.2", "0.1.22-qt.10", "0.1.23"];
+        for (i, a) in order.iter().enumerate() {
+            for (j, b) in order.iter().enumerate() {
+                assert_eq!(newer(a, b), i > j, "{a} newer than {b}");
+            }
+        }
+        assert_eq!(release_numbers("0.1.22-qt.3"), [0, 1, 22]);
     }
 
     #[test]

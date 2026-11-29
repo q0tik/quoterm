@@ -831,7 +831,11 @@ What's about the user, never a look:
   with a light and a dark theme shows the matching one.
 - Updates: Quoterm has no release feed of its own yet, so the app does not
   update itself: a newer Quoterm is installed by hand, and Settings → Updates
-  says so (`updates().app.manual`). herdr-core still updates as below. With a
+  says so (`updates().app.manual`). herdr-core still updates as below.
+  Quoterm's core is Quoterm's build of herdr-core (q0tik/quoterm-core,
+  versions like `0.1.22-qt.1`): installs, updates and installs on other
+  machines come from its releases. `app.update_core` also moves Herdr's own
+  herdr-core to Quoterm's, the same update that keeps terminals running. With a
   feed, an installed app downloads updates by itself and offers Restart and
   What changed. If the app crashes or is killed with a verified newer update
   waiting, the next launch installs it before opening a window. The first
