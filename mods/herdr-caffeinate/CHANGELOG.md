@@ -4,6 +4,16 @@ All notable changes to herdr-caffeinate are listed here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased (Quoterm fork)
+
+### Changed
+
+- The chip looks like the status bar's own items: no plate of its own, the bar's fill, top border, text size and
+  colors, a 13 px outline coffee, and the state as the coffee's color with a short value ("On", "Agent", "45m").
+- The menu opens in Herdr's popup frame and uses the rows of Herdr's context menu (text size, row height, corners,
+  hover), and the app's UI font instead of a font chain of its own.
+- Icons are drawn at Herdr's 1.5 stroke width.
+
 ## [0.1.0] - 2026-11-21
 
 The first version.

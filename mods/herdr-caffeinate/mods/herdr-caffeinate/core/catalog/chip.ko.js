@@ -13,4 +13,7 @@ export default {
   "chip.display": "화면도 켜 둡니다",
   "chip.lid": "덮개 닫힘 모드: {status}",
   "chip.open": "클릭하면 메뉴가 열립니다",
+  "chip.short.minutes": "{n}분",
+  "chip.short.hours": "{n}시간",
+  "chip.short.hoursMinutes": "{h}시간 {m}분",
 };

@@ -1,8 +1,10 @@
 // herdr-caffeinate's design tokens: the only module that reads `theme()`, `settings()` and `fonts()`.
 // Views take every color, font and size from `tokens()`.
 //
-// The look follows lazuli's direction A · Lapis (calm and dense: 13 px base text, 28 px rows, 24 px status
-// items) with the same scales, but this file is standalone: herdr-caffeinate imports nothing from lazuli.
+// Quoterm fork: the look follows Herdr's own chrome instead of lazuli's. The chip is drawn like the status bar's
+// built-in items (workspace-status, usage-limits: chrome fill, top border, 11.8 px muted text, 13 px icons) and the
+// menu like Herdr's context menu (the popup frame Herdr draws, 12.8 px text, 31 px rows, 7 px item corners, hover
+// fill). Text uses the app's UI font (inherited), not a font chain of its own.
 // Colors come from the theme Herdr shows (lazuli-dark/-light in the lazuli layout, any other theme
 // elsewhere); light and dark themes name the same colors, so one set of names follows both appearances.
 //
@@ -14,11 +16,11 @@ import { theme, settings, fonts } from "herdr";
 /** Spacing steps in px. */
 export const SPACE = Object.freeze({ xxs: 2, xs: 4, sm: 6, md: 8, lg: 12, xl: 16, xxl: 24 });
 
-/** Corner radii in px. `full` makes pills and dots. */
-export const RADIUS = Object.freeze({ sm: 4, md: 6, lg: 10, full: 999 });
+/** Corner radii in px. `item` is Herdr's menu item, `full` makes pills and dots. */
+export const RADIUS = Object.freeze({ sm: 4, md: 6, item: 7, lg: 10, full: 999 });
 
-/** Text sizes in px; `md` (13) is the base. */
-export const FONT_SIZE = Object.freeze({ xs: 11, sm: 12, md: 13, lg: 15, xl: 18, xxl: 22 });
+/** Text sizes in px; `md` (12.8, Herdr's menus) is the base, `sm` (11.8) the status bar's. */
+export const FONT_SIZE = Object.freeze({ xs: 11, sm: 11.8, md: 12.8, lg: 15, xl: 18, xxl: 22 });
 
 /** Line height in px for each text size. */
 export const LINE_HEIGHT = Object.freeze({ xs: 16, sm: 18, md: 20, lg: 22, xl: 26, xxl: 28 });
@@ -26,19 +28,15 @@ export const LINE_HEIGHT = Object.freeze({ xs: 16, sm: 18, md: 20, lg: 22, xl: 2
 /** Font weights. The UI fonts below bring no italic: emphasis is weight or color. */
 export const WEIGHT = Object.freeze({ regular: 400, medium: 500, semibold: 600, bold: 700 });
 
-/** List and menu row heights in px; `md` (28) is the default row. */
-export const ROW = Object.freeze({ sm: 24, md: 28, lg: 32 });
+/** List and menu row heights in px; `md` (31, Herdr's context menu) is the default row. */
+export const ROW = Object.freeze({ sm: 24, md: 31, lg: 32 });
 
-/** Icon sizes in px: `sm` in rows and the chip, `md` in banners and headers. */
-export const ICON = Object.freeze({ sm: 14, md: 16 });
+/** Icon sizes in px: `bar` in the status bar (like workspace-status), `sm` in menu rows, `md` in headers. */
+export const ICON = Object.freeze({ bar: 13, sm: 14, md: 16 });
 
 /** Heights in px: `chip` (non-interactive tags and badges), then controls: `sm` the status chip and small
  *  buttons, `md` buttons, inputs, steppers and segmented controls, `lg` large buttons. */
 export const CONTROL = Object.freeze({ chip: 20, sm: 24, md: 26, lg: 32 });
-
-/** UI font when neither the layout nor settings.json names one: the first installed of these. Geist ships
- *  with Herdr, so the chain always ends on an available family. */
-export const UI_FONT_FALLBACK = Object.freeze(["Pretendard", "Apple SD Gothic Neo", "Geist"]);
 
 /** Code font for minutes and the remaining time, the first installed of these; JetBrains Mono ships with
  *  Herdr. */
@@ -99,37 +97,40 @@ export function buildTokens(c, s, installed) {
     installed: c.done, // sudo rule and fail-safe both present
     missing: c.blocked, // either one is missing
   });
+  // `ui` is null: text inherits the app's UI font (settings `ui_font_family`, Geist by default) like Herdr's own
+  // mods. The mono chain stays for the minutes field.
   const fontsSet = Object.freeze({
-    ui: (typeof s.ui_font_family === "string" && s.ui_font_family) || firstInstalled(UI_FONT_FALLBACK),
+    ui: null,
     mono: firstInstalled(MONO_FONT_FALLBACK),
   });
-  // The status chip: a 24 px status-bar item (lazuli's status items: 24 px, 6 px padding, 6 px gap, md
-  // radius). At rest it is a bare glyph in secondary text; active adds a soft accent fill so the state
-  // reads without relying on hue alone. Both fill alphas keep accent text at 4.5:1 or more on the Lapis
-  // themes' chrome.
+  // The status chip: a status-bar item like workspace-status and usage-limits. No fill or plate of its own: the
+  // block takes the bar's chrome fill and top border, the coffee is a 13 px outline in the bar's muted text, and the
+  // state shows as the coffee's color plus a short value (like the limits' numbers). Hover brightens the text.
   const chip = Object.freeze({
-    height: CONTROL.sm,
-    padX: SPACE.sm,
-    gap: SPACE.sm,
-    radius: RADIUS.md,
-    icon: ICON.sm,
+    bg: c.chrome,
+    border: c.border,
+    padL: 2, // workspace-status ends with 14 px padding: 2 more makes its 16 px item gap
+    padR: 12,
+    gap: 6,
+    icon: ICON.bar,
     textSize: FONT_SIZE.sm,
-    hoverBg: bg.hover,
-    activeBg: withAlpha(accent, 0.1),
-    activeHoverBg: withAlpha(accent, 0.13),
-    focusRing: c.ring || accent,
+    text: c.muted,
+    hoverText: c.foreground,
+    value: Object.freeze({ off: c.muted, starting: c.dim, waiting: c.dim, active: accent }),
   });
-  // The popover menu: popover fill, soft border, md shadow (drawn by the view), lg radius, 28 px rows.
+  // The popover menu: Herdr draws the popup frame (popover fill, border, 8 px corners, shadow); inside, the rows of
+  // its context menu (defaults/mods/menu): 5 px padding, 31 px rows, 8 px item padding, 9 px gap, 7 px corners,
+  // 14 px muted icons, hover fill, separators inset 7 px.
   const menu = Object.freeze({
     width: 300,
-    pad: SPACE.xs,
-    gap: 1,
-    radius: RADIUS.lg,
-    itemRadius: RADIUS.md,
+    pad: 5,
+    gap: 0,
+    itemRadius: RADIUS.item,
     row: ROW.md,
     labelRow: ROW.sm,
     itemPadX: SPACE.md,
-    itemGap: SPACE.md,
+    itemGap: 9,
+    ruleInset: 7,
     icon: ICON.sm,
     control: CONTROL.md,
     bg: bg.popover,

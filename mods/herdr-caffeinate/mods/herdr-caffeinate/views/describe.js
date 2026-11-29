@@ -138,12 +138,21 @@ export function chipTip(L, now) {
   return lines.join("\n");
 }
 
-/** The chip's words when it has room: the time left of a timer, the mode while awake or waiting, else none. */
+/** A duration in minutes, short for the status bar like the limits' times: "45m", "1h", "1h 5m" (ko: "45분", "1시간",
+ *  "1시간 5분"). */
+export function shortMinutesLabel(n) {
+  if (!Number.isInteger(n) || n < 60) return t("chip.short.minutes", { n });
+  const h = Math.floor(n / 60);
+  const m = n % 60;
+  return m ? t("chip.short.hoursMinutes", { h, m }) : t("chip.short.hours", { n: h });
+}
+
+/** The chip's words when it has room: the time left of a timer (short), the mode while awake or waiting, else none. */
 export function chipLabel(L, now) {
   if (L.phase === "starting" || L.phase === "off") return null;
   if (L.mode === "timer") {
     const minutes = minutesLeft(L, now);
-    return minutes === null ? modeWord(L) : minutesLabel(minutes);
+    return minutes === null ? modeWord(L) : shortMinutesLabel(minutes);
   }
   return modeWord(L);
 }

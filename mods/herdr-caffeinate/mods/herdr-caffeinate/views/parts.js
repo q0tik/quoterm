@@ -75,12 +75,10 @@ export function act(cx, request) {
 
 // ── UI pieces ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Text style for a size step (`xs` … `xxl`) in the UI or the code font. */
+/** Text style for a size step (`xs` … `xxl`); the app's UI font unless `mono` (the code font). */
 export function type(el, k, size = "md", mono = false) {
-  return el
-    .font_family(mono ? k.fonts.mono : k.fonts.ui)
-    .text_size(k.fontSize[size])
-    .line_height(`${k.lineHeight[size]}px`);
+  const sized = el.text_size(k.fontSize[size]).line_height(`${k.lineHeight[size]}px`);
+  return mono ? sized.font_family(k.fonts.mono) : sized;
 }
 
 /** Keeps a press on a control from dragging a window (the host and `window_drag` blocks). */

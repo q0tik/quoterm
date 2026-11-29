@@ -2,10 +2,11 @@
 // trigger, closed-lid with its status and block reason, its safety settings (AC only, battery floor) and the
 // closed-lid helper's install state with Install and Uninstall.
 //
-// It opens at the pointer as a frameless popup (it draws its own surface): from the chip, from the `menu` command
-// (engine.setMenuOpener) and from `mod.open:herdr-caffeinate` (mod.json `overlay`). Every row has a fixed height and
-// the surface is exactly as tall as its rows (`menuSize`), so the menu does not jump while its state changes; a
-// frameless popup draws nothing outside it, so mod.json gives the tallest case. Changes go through the engine: C1
+// It opens at the pointer as a popup in Herdr's own frame (Quoterm fork: the popover fill, border, corners and shadow
+// of Herdr's context menu, drawn by the app), from the chip, from the `menu` command (engine.setMenuOpener) and from
+// `mod.open:herdr-caffeinate` (mod.json `overlay`). Inside, rows follow Herdr's context menu (defaults/mods/menu):
+// 12.8 px text, 31 px rows, 7 px item corners, muted 14 px icons, hover fill. Every row has a fixed height and the
+// content is exactly as tall as its rows (`menuSize`); the popup fits its content, up to the tallest case. Changes go through the engine: C1
 // commands (`perform`) for mode, timer, display and closed-lid, `update` for the other settings. The menu stays open
 // after a change; Install and Uninstall close it (they open a tab).
 
@@ -29,14 +30,15 @@ const TOGGLE_MS = 400;
 
 // Row heights in px beside ui/tokens.js `menu.row` (28) and `menu.labelRow` (24).
 const H = Object.freeze({
-  header: 76, // 10 + title 20 + 2 + two description lines 36 + 8
+  header: 70, // 8 + title 20 + 2 + two description lines 34 + 6
   rule: 9, // 4 + 1 + 4
   tall: 44, // a row whose label may take two 18 px lines, + 4 above and below
   controls: 32, // a 24 px control row with 4 px above and below
   hint: 18,
   note: 40, // two 18 px lines + 4
 });
-const BORDER = 1;
+/** Herdr's popup frame: a 1 px border on each side, around the content. */
+const FRAME = 2;
 
 /** The rows in order, as `[id, height]`. `suppressed`: the AC trigger waits for an unplug (adds its note). */
 function rows({ suppressed = false } = {}) {
@@ -72,13 +74,13 @@ function triggerSuppressed(snap) {
   return snap?.trigger?.suppressed === true && snap.settings?.trigger?.ac?.enabled === true;
 }
 
-/** The menu surface's size: `{width, height}` in px, for a snapshot's rows or (`tallest`) every row there can be.
- *  The popup always opens at the tallest size: a frameless popup draws nothing beyond the surface, so a row that
- *  appears while it is open is never cut off. */
+/** The menu content's size inside Herdr's frame: `{width, height}` in px, for a snapshot's rows or (`tallest`) every
+ *  row there can be. The popup opens with the tallest size as its limit and fits its content, so a row that appears
+ *  while it is open is never cut off. */
 export function menuSize(snap = engine.snapshot(), { tallest = false } = {}) {
   const k = tokens();
   const list = rows({ suppressed: tallest || triggerSuppressed(snap) });
-  const height = list.reduce((sum, [, h]) => sum + h, 0) + k.menu.gap * (list.length - 1) + 2 * (k.menu.pad + BORDER);
+  const height = list.reduce((sum, [, h]) => sum + h, 0) + k.menu.gap * (list.length - 1) + 2 * k.menu.pad;
   return { width: k.menu.width, height };
 }
 
@@ -95,7 +97,7 @@ export function openMenu({ toggle = false } = {}) {
   }
   if (openId !== null) closeMenu(openId);
   const { width, height } = menuSize(undefined, { tallest: true });
-  openId = openOverlay({ mod: MOD_ID, props: { view: "menu" }, kind: "popup", frame: "none", width, height });
+  openId = openOverlay({ mod: MOD_ID, props: { view: "menu" }, kind: "popup", width: width + FRAME, height: height + FRAME });
   return openId;
 }
 
@@ -208,11 +210,7 @@ export default class MenuView {
       .flex_none()
       .p(k.menu.pad)
       .gap(k.menu.gap)
-      .rounded(k.menu.radius)
       .bg(k.menu.bg)
-      .border_1()
-      .border_color(k.menu.border)
-      .shadow_md()
       .text_color(k.text.primary)
       .role("dialog")
       .accessibility_label(t("menu.title"))
@@ -222,69 +220,53 @@ export default class MenuView {
 
   // ── Rows ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+  /** The title row (the coffee in the state's color, the title, the mode as a short colored value like the status
+   *  bar's), then what keeps the Mac awake now. No badge or pill: plain text on the popover. */
   header(L, now) {
     const k = tokens();
     const tone = toneColor(L.phase, k);
     const word = modeWord(L);
-    const badge = div()
+    const glyph = L.phase === "starting"
+      ? svg(iconPath(GLYPH.starting)).size(k.menu.icon).flex_none().text_color(tone).spin(900)
+      : Icon(GLYPH.chip, { size: k.menu.icon, color: tone });
+    const value = word && type(h_flex(), k, "sm")
       .flex_none()
-      .size(28)
-      .flex()
-      .items_center()
-      .justify_center()
-      .rounded(k.radius.md)
-      .bg(L.active ? k.chip.activeBg : k.bg.surface)
-      .child(L.phase === "starting"
-        ? svg(iconPath(GLYPH.starting)).size(k.icon.md).flex_none().text_color(tone).spin(900)
-        : Icon(GLYPH.chip, { size: k.icon.md, color: tone }));
-    const pill = word && type(h_flex(), k, "xs")
-      .flex_none()
-      .h(20)
-      .px(8)
       .gap(4)
       .items_center()
-      .rounded(k.radius.full)
-      .bg(L.active ? k.chip.activeBg : k.bg.surface)
-      .text_color(tone)
-      .font_weight(k.weight.medium)
+      .text_color(L.active ? tone : k.text.tertiary)
       .whitespace_nowrap()
       .when(L.reason === "trigger", (e) => e.child(Icon(GLYPH.acTrigger, { size: 12 })))
       .child(word);
     const description = L.settingsOk ? stateLine(L, countdown(L, now)) : t("error.settings.read");
-    return h_flex()
+    return v_flex()
       .px(k.menu.itemPadX)
-      .pt(10)
-      .pb(8)
-      .gap(10)
-      .items_start()
-      .child(badge)
+      .pt(8)
+      .pb(6)
+      .gap(2)
       .child(
-        v_flex()
-          .flex_1()
-          .min_w(0)
-          .gap(2)
-          .child(
-            h_flex()
-              .h(20)
-              .gap(8)
-              .items_center()
-              .child(type(div(), k, "md").flex_1().min_w(0).truncate().font_weight(k.weight.semibold).child(t("menu.title")))
-              .when(Boolean(pill), (e) => e.child(pill)),
-          )
-          .child(
-            type(div(), k, "sm")
-              .h(36)
-              .overflow_hidden()
-              .text_color(L.settingsOk ? k.text.secondary : k.state.warning)
-              .role(L.settingsOk ? "status" : "alert")
-              .child(Words(description, { gap: 3 })),
-          ),
+        h_flex()
+          .h(20)
+          .gap(k.menu.itemGap)
+          .items_center()
+          .child(glyph)
+          .child(div().flex_1().min_w(0).truncate().font_weight(k.weight.medium).child(t("menu.title")))
+          .when(Boolean(value), (e) => e.child(value)),
+      )
+      .child(
+        type(div(), k, "sm")
+          .pl(k.menu.icon + k.menu.itemGap)
+          .h(34)
+          .overflow_hidden()
+          .line_height("17px")
+          .text_color(L.settingsOk ? k.text.secondary : k.state.warning)
+          .role(L.settingsOk ? "status" : "alert")
+          .child(Words(description, { gap: 3 })),
       );
   }
 
   rule(id) {
     const k = tokens();
-    return div().id(id).py(4).w_full().child(div().h(1).w_full().bg(k.line.soft));
+    return div().id(id).py(4).px(k.menu.ruleInset).w_full().child(div().h(1).w_full().bg(k.line.soft));
   }
 
   label(text) {
@@ -292,9 +274,9 @@ export default class MenuView {
     return type(div(), k, "xs")
       .px(k.menu.itemPadX)
       .flex()
-      .items_center()
+      .items_end()
+      .pb(3)
       .text_color(k.text.tertiary)
-      .font_weight(k.weight.medium)
       .child(text);
   }
 
@@ -351,7 +333,7 @@ export default class MenuView {
     const running = L.mode === "timer" && L.endsAt !== null;
     const trailing = running
       ? [
-        type(div(), k, "sm", true).flex_none().text_color(k.accent).font_weight(k.weight.medium).child(t("timer.remaining", { time: countdown(L, now) })),
+        type(div(), k, "sm").flex_none().text_color(k.accent).font_weight(k.weight.medium).child(t("timer.remaining", { time: countdown(L, now) })),
         this.iconButton("hc-timer-cancel", GLYPH.timerCancel, t("timer.cancel"), (cx) => act(cx, () => engine.perform("timer:cancel"))),
       ]
       : [];
@@ -377,16 +359,16 @@ export default class MenuView {
       .h(k.control.sm)
       .px(6)
       .items_center()
-      .rounded(k.radius.md)
+      .rounded(k.menu.itemRadius)
       .border_1()
       .border_color(this.invalid ? k.state.error : k.line.strong)
-      .bg(k.bg.card)
+      .bg(TRANSPARENT)
       .cursor_text()
       .accessibility_label(`${t("timer.custom")} ${t("timer.customLabel")}`)
       .tooltip(t("timer.customHint", { min: TIMER_MIN, max: TIMER_MAX }))
       .on_mouse_down("left", stopDrag)
       .on_click(() => this.minutes.focus())
-      .child(Input.new(this.minutes).flex_1().min_w(0).h_full().font_family(k.fonts.mono).text_size(k.fontSize.sm).text_color(k.text.primary));
+      .child(Input.new(this.minutes).flex_1().min_w(0).h_full().text_size(k.fontSize.sm).text_color(k.text.primary));
     return h_flex()
       .px(k.menu.itemPadX)
       .gap(6)
@@ -541,10 +523,10 @@ export default class MenuView {
       .px(8)
       .gap(4)
       .items_center()
-      .rounded(k.radius.md)
+      .rounded(k.menu.itemRadius)
       .border_1()
       .border_color(primary ? k.button.bg : k.line.strong)
-      .bg(primary ? k.button.bg : k.bg.card)
+      .bg(primary ? k.button.bg : TRANSPARENT)
       .text_color(primary ? k.button.text : k.text.primary)
       .whitespace_nowrap()
       .when(primary, (e) => e.font_weight(k.weight.semibold))
@@ -573,7 +555,7 @@ export default class MenuView {
       .size(k.control.sm)
       .items_center()
       .justify_center()
-      .rounded(k.radius.md)
+      .rounded(k.menu.itemRadius)
       .border_1()
       .border_color(TRANSPARENT)
       .text_color(k.text.secondary)

@@ -1,5 +1,13 @@
 # herdr-caffeinate
 
+Форк herdr-caffeinate, MIT. Quoterm's copy of [Lapis0875/herdr-caffeinate](https://github.com/Lapis0875/herdr-caffeinate)
+0.1.0 (MIT, © 2026 Lapis0875, see [LICENSE](LICENSE)). The fork changes only the look: the chip is drawn as one of the
+status bar's own items (the bar's fill and top border, 11.8 px muted text, a 13 px outline coffee, the state as the
+coffee's color plus a short value: none while Off, a dim "Agent" while Agent mode waits, an accent "On", "Agent" or
+"45m" while awake), and the menu opens in Herdr's own popup frame with the rows of Herdr's context menu. Modes,
+timers, commands, the closed-lid helper and the hotkey work as upstream. The rest of this README is upstream's; the
+preview below shows the original look.
+
 [한국어](README.ko.md)
 
 A [Herdr app](https://herdr.dev) mod that keeps your Mac awake on demand: always, while a Herdr agent is working, or

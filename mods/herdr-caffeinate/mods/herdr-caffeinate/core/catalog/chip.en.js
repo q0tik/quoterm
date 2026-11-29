@@ -13,4 +13,7 @@ export default {
   "chip.display": "The display stays on",
   "chip.lid": "Closed-lid mode: {status}",
   "chip.open": "Click to open the menu",
+  "chip.short.minutes": "{n}m",
+  "chip.short.hours": "{n}h",
+  "chip.short.hoursMinutes": "{h}h {m}m",
 };

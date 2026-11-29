@@ -1,5 +1,5 @@
-// herdr-caffeinate's glyphs: Lucide icons (ISC, ui/icons/LICENSE-Lucide.txt) drawn at stroke width 1.75 like
-// lazuli's set. `svg(iconPath(name))` tints them with the text color (H/AGENTS.md, "Images and SVGs are
+// herdr-caffeinate's glyphs: Lucide icons (ISC, ui/icons/LICENSE-Lucide.txt) drawn at stroke width 1.5 like
+// Herdr's own icons (Quoterm fork; lazuli's set uses 1.75). `svg(iconPath(name))` tints them with the text color (H/AGENTS.md, "Images and SVGs are
 // referenced from ~/.config/herdr-app"). Keys follow the C3 shared-state values, so a view looks a glyph up
 // by the value it shows: one glyph per mode, closed-lid status and block reason.
 
