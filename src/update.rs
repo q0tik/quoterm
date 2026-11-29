@@ -4,7 +4,7 @@
 //! installed by hand for now. Everything below describes what happens once a
 //! feed exists.
 //!
-//! An installed app (Linux: `~/.local/share/herdr-app`,
+//! An installed app (Linux: `~/.local/share/quoterm`,
 //! macOS: `Quoterm.app`) checks `<feed>/app/latest.json` a little
 //! after it opens and every hour, downloads a newer build for this
 //! machine, checks its sha256 and unpacks it next to itself (`<install>.new`).

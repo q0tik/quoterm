@@ -73,9 +73,19 @@ images, overlays, popups and floats. It captures the app, not the desktop,
 at the window’s physical pixel size, even when covered or minimized. No
 screen-recording permission is needed. Quoterm must be running; before its
 first frame or during GPU recovery it reports an error instead of a PNG.
-`HERDR_APP_HOME` selects which running window to ask, as with `status`.
+`QUOTERM_HOME` (or `HERDR_APP_HOME`) selects which running window to ask, as with `status`.
 
 ## The files
+
+This folder is the app's home: `$QUOTERM_HOME` if set, else
+`$HERDR_APP_HOME`, else `$XDG_CONFIG_HOME/quoterm`, else `~/.config/quoterm`
+(also on macOS and Windows, under the user's home). It is Quoterm's own: a
+Herdr installed beside it keeps `~/.config/herdr-app`. On the first start
+without a home, Quoterm copies the person's files from `~/.config/herdr-app`
+(layouts, mods, themes, keys, settings, mod data and state) and never writes
+to that folder; files the app writes on every start (`frame/`, this guide,
+the `.d.ts` files) and the control socket are not copied. A home picked with
+either variable starts as it is.
 
 | File | What it decides | Applied |
 |---|---|---|
@@ -788,7 +798,7 @@ What's about the user, never a look:
   When an agent needs the person, or finishes while they aren't looking at
   it, Quoterm plays a sound and (unless they're looking) posts a toast that
   goes there when clicked. `done` / `blocked` replace the bundled MP3s
-  (path absolute or relative to `~/.config/herdr-app`). Changes apply live,
+  (path absolute or relative to `~/.config/quoterm`). Changes apply live,
   including the Play buttons in Settings > Alerts.
 - `core`: the herdr-core binary to use, when it isn't where Quoterm looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
@@ -952,7 +962,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
 ## Mods: `mods/<name>/`
 
 ```
-~/.config/herdr-app/mods/<name>/
+~/.config/quoterm/mods/<name>/
   main.js       the mod's view, if it has one
   link.js       the terminal link handler, if it has one
   mod.json      where it first appears: { "place": "right" | "left" | "top" | "bottom" | "none", "size": 320 }
@@ -988,7 +998,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   timers keep running while hidden, so poll gently. Another layout starts its
   mods fresh (pane mods belong to their tab and stay); a block removed or given
   another mod or props starts over. `<mod>.<command>` reaches shown copies only.
-- Images and SVGs are referenced from `~/.config/herdr-app`:
+- Images and SVGs are referenced from `~/.config/quoterm`:
   `image("mods/<name>/logo.svg")` (full color), `svg("mods/<name>/icon.svg")`
   (tinted with the text color). Saving an asset under `mods/` updates every
   mod showing it, including images that were missing or invalid on first load.
@@ -1064,7 +1074,7 @@ answer. A load or handler error stops the click, shows a toast and appears in
 ### Check before you finish
 
 ```sh
-herdr-app check ~/.config/herdr-app/mods/<name>
+herdr-app check ~/.config/quoterm/mods/<name>
 ```
 
 Loads and renders the mod's view if it has one. It validates link rules.
@@ -1347,7 +1357,7 @@ All of it is in `herdr.d.ts`. In short:
 
 Mods are trusted code: commands and network access (including `fetch`) are unrestricted.
 Other built-ins: `localStorage` (shared by mod and props), `console.log`, `fetch`,
-`import * as fs from "fs/promises"` (read in home, write under `~/.config/herdr-app`).
+`import * as fs from "fs/promises"` (read in home, write under `~/.config/quoterm`).
 
 ## herdr-core (`hc`)
 

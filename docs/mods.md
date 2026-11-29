@@ -18,7 +18,7 @@ A mod can add its own entries to the command palette with a `palette` list in it
 Save to reload. Check for errors, even when the old screen still looks fine.
 
 ```sh
-herdr-app check ~/.config/herdr-app/mods/my-panel
+herdr-app check ~/.config/quoterm/mods/my-panel
 herdr-app status
 ```
 

@@ -1895,7 +1895,7 @@ impl AppWindow {
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
         let mut copy = Copy { inst, id: 0, root: None, _watch: None, error: None };
         let (Some(runtime), Some(folder)) = (&self.runtime, self.view_mod(&copy.inst.name)) else {
-            copy.error = Some(format!("no mod folder ~/.config/herdr-app/mods/{}", copy.inst.name));
+            copy.error = Some(format!("no mod folder {}", mods::mods_dir().join(&copy.inst.name).display()));
             return copy;
         };
         copy.id = mods::prepare_load(&copy.inst);
@@ -6574,6 +6574,7 @@ mod tests {
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &format!("window::tests::{name}"), "--nocapture", "--test-threads=1"])
             .env("HERDR_APP_HOME", &home)
+            .env_remove("QUOTERM_HOME")
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();

@@ -5,6 +5,8 @@ Run: uv run --no-project python -m unittest discover -s scripts -p test_distribu
 
 import hashlib
 import os
+import plistlib
+import re
 import shutil
 import tarfile
 from pathlib import Path
@@ -95,8 +97,8 @@ exit 97''')
         """The URL install.sh downloads the app from, for a manifest giving `url`."""
         home = Path(self.work.name) / "home"
         data = home / ".local/share"
-        shutil.rmtree(data / "herdr-app", ignore_errors=True)
-        (data / "herdr-app" if installed else data).mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(data / "quoterm", ignore_errors=True)
+        (data / "quoterm" if installed else data).mkdir(parents=True, exist_ok=True)
         log = Path(self.work.name) / "urls"
         log.unlink(missing_ok=True)
         manifest = Path(self.work.name) / "latest.json"
@@ -271,6 +273,9 @@ printf 'dev PATH added' >> "$3"''')
                             archive.extractfile(f"{prefix}/{name}").read(),
                             (ROOT / name).read_bytes(),
                         )
+                    if os_name == "Darwin":
+                        plist = plistlib.loads(archive.extractfile("Quoterm.app/Contents/Info.plist").read())
+                        self.assertEqual(plist["CFBundleIdentifier"], "tech.quot.quoterm")
         self.stub("cargo", 'echo "unexpected build" >&2; exit 97')
         for name in ("LICENSE", "THIRD-PARTY-NOTICES"):
             notice = checkout / name
@@ -286,6 +291,14 @@ printf 'dev PATH added' >> "$3"''')
                     self.assertIn(f"{name} is missing or empty", result.stderr)
                     self.assertNotIn("unexpected build", result.stderr)
             notice.write_bytes(original)
+
+    def test_mac_bundles_have_quoterms_own_id(self):
+        # Herdr.app is dev.herdr.app: sharing it would mix the two apps' macOS state.
+        for script in ("scripts/install-macos", "scripts/package"):
+            with self.subTest(script=script):
+                text = (ROOT / script).read_text()
+                ids = re.findall(r"<key>CFBundleIdentifier</key><string>([^<]*)</string>", text)
+                self.assertEqual(ids, ["tech.quot.quoterm"])
 
     def test_supported_packages_still_try_build(self):
         for os_name, arch in (("Darwin", "arm64"), ("Linux", "x86_64"), ("Linux", "aarch64")):
