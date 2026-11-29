@@ -1246,8 +1246,13 @@ impl AppWindow {
         }
     }
 
-    /// What installing layouts kept of the person's own, as toasts.
+    /// What installing layouts kept of the person's own, as toasts; and,
+    /// once, why Herdr's settings weren't copied this start.
     fn show_layout_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(why) = crate::home::take_warning() {
+            let n = json!({ "title": "Your Herdr settings weren't copied", "body": why, "level": "warning", "timeout": 120000 });
+            self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": n }), window, cx);
+        }
         for clone in mods::take_sync_notes() {
             let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Quoterm's own layouts and mods can't be changed: clone one to make it yours.", "level": "info", "timeout": 12000 });
             self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": n }), window, cx);

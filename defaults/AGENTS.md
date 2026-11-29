@@ -84,8 +84,10 @@ Herdr installed beside it keeps `~/.config/herdr-app`. On the first start
 without a home, Quoterm copies the person's files from `~/.config/herdr-app`
 (layouts, mods, themes, keys, settings, mod data and state) and never writes
 to that folder; files the app writes on every start (`frame/`, this guide,
-the `.d.ts` files) and the control socket are not copied. A home picked with
-either variable starts as it is.
+the `.d.ts` files) and the control socket are not copied. If the copy fails,
+the window says why and the home holds `.herdr-copy-pending`: the next start
+copies again and replaces this home with the copy. A home picked with either
+variable starts as it is.
 
 | File | What it decides | Applied |
 |---|---|---|

@@ -4,10 +4,12 @@
 //! Herdr.app, both rewrote each other's frame mods, layouts and control
 //! socket. Its own home is `~/.config/quoterm`. The first start without one
 //! copies the person's files from Herdr's home; Herdr's folder is only read,
-//! so Herdr.app keeps working with it.
+//! so Herdr.app keeps working with it. A copy that fails leaves a home marked
+//! as not copied yet: the window says why, and the next start tries again.
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The home's folder name under the config root.
 const NAME: &str = "quoterm";
@@ -18,7 +20,16 @@ const HERDR_NAME: &str = "herdr-app";
 /// them again on every start (the frame's mods, the agent guide, the API
 /// types), they belong to that one window (its socket), or they identify
 /// Herdr's install (anonymous usage data). Anything else is the person's.
-const NOT_COPIED: &[&str] = &["frame", "AGENTS.md", "CLAUDE.md", "herdr.d.ts", "gpui-kit.d.ts", "herdr-app.sock", "telemetry"];
+const NOT_COPIED: &[&str] = &["frame", "AGENTS.md", "herdr.d.ts", "gpui-kit.d.ts", "herdr-app.sock", "telemetry"];
+/// The CLAUDE.md the app itself used to write (`mods::write_workspace`
+/// removes it); any other CLAUDE.md is the person's and is copied.
+const WRITTEN_CLAUDE_MD: &str = "@AGENTS.md\n";
+/// In a home whose copy from Herdr failed: the error. The home is not ready
+/// while it's there; the next start copies again and replaces the home.
+const PENDING: &str = ".herdr-copy-pending";
+
+/// Why the copy failed this start, for the window to show once.
+static WARNING: Mutex<Option<String>> = Mutex::new(None);
 
 fn env(key: &str) -> Option<PathBuf> {
     std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
@@ -50,76 +61,162 @@ fn herdr_home(get: impl Fn(&str) -> Option<PathBuf>, home: &Path) -> Option<Path
     Some(config_root(&get, home).join(HERDR_NAME))
 }
 
-/// On the window's first start: copies the person's files from Herdr's home
-/// when Quoterm has no home yet. Errors are logged; the window then starts
-/// with a new home and Herdr's stays as it was.
+/// On the window's start: copies the person's files from Herdr's home when
+/// Quoterm has no home yet, or its last copy failed. A failure is logged and
+/// kept for the window ([`take_warning`]); Herdr's home stays as it was.
 pub fn migrate_on_first_start() {
     let Some(from) = herdr_home(env, &crate::mods::home()) else { return };
     let to = app_dir();
+    if let Some(parent) = to.parent() {
+        remove_stale_copies(parent, NAME);
+    }
     match copy_home(&from, &to) {
         Ok(true) => tracing::info!("copied the files from {} to {}", from.display(), to.display()),
         Ok(false) => {}
         Err(e) => {
             tracing::warn!("cannot copy {} to {}: {e}", from.display(), to.display());
             eprintln!("herdr-app: cannot copy {} to {}: {e}", from.display(), to.display());
+            *WARNING.lock().unwrap() = Some(format!(
+                "Quoterm couldn't copy your Herdr settings from {}: {e}. It starts without them and tries again on the next start; until then, changes made in Quoterm are replaced by that copy.",
+                from.display()
+            ));
         }
     }
 }
 
-/// Copies `from` (Herdr's home) to `to` once: only when `to` doesn't exist
-/// and `from` is a folder. The copy is made in a hidden folder beside `to`
-/// and renamed into place, so a failed copy leaves no half home. `from` is
-/// never written. True when it copied.
+/// Why this start couldn't copy Herdr's files, once, for a toast.
+pub fn take_warning() -> Option<String> {
+    WARNING.lock().unwrap().take()
+}
+
+/// Copies `from` (Herdr's home) to `to`: when `to` doesn't exist, or its
+/// last copy failed (it holds [`PENDING`]), and `from` is a folder. The copy
+/// is made in a hidden folder beside `to` and renamed into place, so it never
+/// leaves a half home. A failure leaves `to` marked as pending, with the
+/// error, so the next start tries again. `from` is never written. True when
+/// it copied.
 fn copy_home(from: &Path, to: &Path) -> io::Result<bool> {
-    if std::fs::symlink_metadata(to).is_ok() || !from.is_dir() {
+    let pending = to.join(PENDING);
+    let retry = pending.is_file();
+    if std::fs::symlink_metadata(to).is_ok() && !retry {
+        return Ok(false);
+    }
+    if !from.is_dir() {
+        // Herdr's home went away: nothing left to copy.
+        if retry {
+            std::fs::remove_file(&pending)?;
+        }
         return Ok(false);
     }
     let parent = to.parent().ok_or_else(|| io::Error::other("the home has no parent folder"))?;
     std::fs::create_dir_all(parent)?;
-    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let staging = parent.join(format!(".{name}.copying-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
     let result = (|| {
-        std::fs::create_dir(&staging)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
+        std::fs::create_dir(&staging).map_err(|e| at(&staging, e))?;
+        for entry in std::fs::read_dir(from).map_err(|e| at(from, e))? {
+            let entry = entry.map_err(|e| at(from, e))?;
             let file_name = entry.file_name();
             if NOT_COPIED.iter().any(|n| file_name == *n) {
                 continue;
             }
+            if file_name == "CLAUDE.md" && std::fs::read_to_string(entry.path()).is_ok_and(|s| s == WRITTEN_CLAUDE_MD) {
+                continue;
+            }
             copy_entry(&entry.path(), &staging.join(&file_name))?;
+        }
+        if retry {
+            // The home this replaces was the app's own, started without the copy.
+            let old = parent.join(format!(".{name}.replaced-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&old);
+            std::fs::rename(to, &old).map_err(|e| at(to, e))?;
+            if let Err(e) = std::fs::rename(&staging, to) {
+                let _ = std::fs::rename(&old, to);
+                return Err(at(to, e));
+            }
+            let _ = std::fs::remove_dir_all(&old);
+            return Ok(true);
         }
         // Another Quoterm starting at the same time may have made the home first.
         if std::fs::symlink_metadata(to).is_ok() {
             return Ok(false);
         }
-        std::fs::rename(&staging, to)?;
+        std::fs::rename(&staging, to).map_err(|e| at(to, e))?;
         Ok(true)
     })();
     if !matches!(result, Ok(true)) {
         let _ = std::fs::remove_dir_all(&staging);
     }
+    if let Err(e) = &result {
+        // The app makes this home now; it isn't ready until a copy works.
+        let _ = std::fs::create_dir_all(to);
+        let _ = std::fs::write(&pending, format!("{e}\n"));
+    }
     result
+}
+
+/// An error that names the file it is about.
+fn at(path: &Path, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+}
+
+/// Folders a copy left beside the home when its process was killed
+/// (`.quoterm.copying-<pid>`, `.quoterm.replaced-<pid>`): removed once that
+/// process is gone.
+fn remove_stale_copies(parent: &Path, name: &str) {
+    let Ok(entries) = std::fs::read_dir(parent) else { return };
+    let prefixes = [format!(".{name}.copying-"), format!(".{name}.replaced-")];
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(file_name) = file_name.to_str() else { continue };
+        let Some(pid) = prefixes.iter().find_map(|p| file_name.strip_prefix(p.as_str())).and_then(|pid| pid.parse::<u32>().ok()) else { continue };
+        if !alive(pid) && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+#[cfg(unix)]
+fn alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    // Signal 0 only asks; EPERM means it exists but belongs to someone else.
+    let found = unsafe { libc::kill(pid, 0) } == 0;
+    found || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut code = 0u32;
+    let running = unsafe { GetExitCodeProcess(handle, &mut code) } != 0 && code == STILL_ACTIVE as u32;
+    unsafe { CloseHandle(handle) };
+    running
 }
 
 /// Copies a file, folder or link. Links stay links on Unix, so a mods folder
 /// linked to dotfiles stays linked; sockets, pipes and devices are left out.
 fn copy_entry(from: &Path, to: &Path) -> io::Result<()> {
-    let meta = std::fs::symlink_metadata(from)?;
+    let meta = std::fs::symlink_metadata(from).map_err(|e| at(from, e))?;
     let kind = meta.file_type();
     if kind.is_symlink() {
-        return copy_link(from, to);
+        return copy_link(from, to).map_err(|e| at(from, e));
     }
     if kind.is_dir() {
-        std::fs::create_dir(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
+        std::fs::create_dir(to).map_err(|e| at(to, e))?;
+        for entry in std::fs::read_dir(from).map_err(|e| at(from, e))? {
+            let entry = entry.map_err(|e| at(from, e))?;
             copy_entry(&entry.path(), &to.join(entry.file_name()))?;
         }
         return Ok(());
     }
     if kind.is_file() {
-        std::fs::copy(from, to)?;
+        std::fs::copy(from, to).map_err(|e| at(from, e))?;
     }
     Ok(())
 }
@@ -224,6 +321,7 @@ mod tests {
             ("herdr.d.ts", "types"),
             ("gpui-kit.d.ts", "types"),
             ("telemetry/id", "herdr's id"),
+            ("CLAUDE.md", "@AGENTS.md\n"),
         ] {
             let file = old.join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -253,7 +351,7 @@ mod tests {
         ] {
             assert_eq!(copied.get(path), before.get(path), "{path} is copied");
         }
-        for path in ["frame/", "AGENTS.md", "herdr.d.ts", "gpui-kit.d.ts", "herdr-app.sock", "telemetry/"] {
+        for path in ["frame/", "AGENTS.md", "CLAUDE.md", "herdr.d.ts", "gpui-kit.d.ts", "herdr-app.sock", "telemetry/"] {
             assert!(!copied.contains_key(path), "{path} is not copied");
         }
         #[cfg(unix)]
@@ -289,9 +387,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn the_persons_claude_md_is_copied() {
+        let root = scratch("claude");
+        let old = herdr_home_with_files(&root);
+        std::fs::write(old.join("CLAUDE.md"), "my own notes\n").unwrap();
+        let new = root.join("quoterm");
+        assert!(copy_home(&old, &new).unwrap());
+        assert_eq!(std::fs::read_to_string(new.join("CLAUDE.md")).unwrap(), "my own notes\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[cfg(unix)]
     #[test]
-    fn a_failed_copy_leaves_no_half_home() {
+    fn a_failed_copy_is_tried_again_on_the_next_start() {
         use std::os::unix::fs::PermissionsExt;
         let root = scratch("fail");
         let old = herdr_home_with_files(&root);
@@ -307,13 +416,74 @@ mod tests {
         let before = snapshot(&old);
         let new = root.join("quoterm");
 
-        assert!(copy_home(&old, &new).is_err());
-        assert!(!new.exists(), "no half home");
+        let error = copy_home(&old, &new).unwrap_err().to_string();
+        assert!(error.contains("secret.js"), "the error names the file: {error}");
+        // No half home: only the mark that the copy is still to do.
+        assert_eq!(snapshot(&new).into_keys().collect::<Vec<_>>(), [PENDING]);
         let mut names: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
-        assert_eq!(names, ["herdr-app"], "the staging folder is gone");
+        assert_eq!(names, ["herdr-app", "quoterm"], "the staging folder is gone");
         assert_eq!(snapshot(&old), before);
+
+        // The app starts on that home and writes its own files there.
+        std::fs::write(new.join("settings.json"), "{}").unwrap();
+        // Still unreadable: tried again, still pending.
+        assert!(copy_home(&old, &new).is_err());
+        assert!(new.join(PENDING).is_file());
+
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(copy_home(&old, &new).unwrap(), "the next start copies");
+        let copied = snapshot(&new);
+        assert_eq!(copied.get("settings.json"), before.get("settings.json"), "the copy replaces the provisional home");
+        assert_eq!(copied.get("mods/mine/secret.js").map(String::as_str), Some("x"));
+        assert!(!copied.contains_key(PENDING));
+        assert!(!copy_home(&old, &new).unwrap(), "and only once");
+        let mut names: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(names, ["herdr-app", "quoterm"], "the replaced home is gone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pending_home_without_herdrs_is_left_ready() {
+        let root = scratch("pending-gone");
+        let new = root.join("quoterm");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join(PENDING), "earlier error").unwrap();
+        std::fs::write(new.join("settings.json"), "{}").unwrap();
+        assert!(!copy_home(&root.join("herdr-app"), &new).unwrap());
+        assert!(!new.join(PENDING).exists());
+        assert!(new.join("settings.json").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copies_left_by_a_killed_start_are_removed() {
+        let root = scratch("stale");
+        // A process that has ended, so its id is free.
+        let mut child = if cfg!(windows) {
+            std::process::Command::new("cmd").args(["/C", "exit"]).spawn().unwrap()
+        } else {
+            std::process::Command::new("true").spawn().unwrap()
+        };
+        let dead = child.id();
+        child.wait().unwrap();
+        let live = std::process::id();
+        for name in [
+            format!(".quoterm.copying-{dead}"),
+            format!(".quoterm.replaced-{dead}"),
+            format!(".quoterm.copying-{live}"),
+            ".quoterm.copying-abc".into(),
+            ".other.copying-1".into(),
+        ] {
+            std::fs::create_dir_all(root.join(&name).join("layouts")).unwrap();
+        }
+        remove_stale_copies(&root, "quoterm");
+        let mut names: Vec<String> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        let mut kept = vec![format!(".quoterm.copying-{live}"), ".quoterm.copying-abc".into(), ".other.copying-1".into()];
+        kept.sort();
+        assert_eq!(names, kept);
         let _ = std::fs::remove_dir_all(&root);
     }
 
