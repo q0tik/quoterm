@@ -46,6 +46,11 @@ const capitalized = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const kindOf = (p) => (p.configDir != null || p.id === "claude" ? "claude" : p.id);
 
+// The shipped mod, or the copy Herdr makes of it when the person edited it
+// (`limits-edited`, `limits-edited-2`, ...): same code, same shared keys.
+const EDITED_LIMITS = /^limits-edited(-\d+)?$/;
+export const isLimitsMod = (name) => name === LIMITS_MOD || (typeof name === "string" && EDITED_LIMITS.test(name));
+
 /** The limits mod in a layout tree, or null: `{ props }` of its first copy. */
 export function findLimitsMod(node) {
   if (Array.isArray(node)) {
@@ -56,7 +61,7 @@ export function findLimitsMod(node) {
     return null;
   }
   if (!isObject(node)) return null;
-  if (node.mod === LIMITS_MOD) return { props: isObject(node.props) ? node.props : {} };
+  if (isLimitsMod(node.mod)) return { props: isObject(node.props) ? node.props : {} };
   for (const value of Object.values(node)) {
     const found = findLimitsMod(value);
     if (found) return found;
@@ -128,10 +133,14 @@ const passed = (w, now) => w.resetsAt != null && w.resetsAt <= now;
 
 const VERDICT = { "on pace": "you're on pace", ahead: "you're using it up too fast", under: "you have room to spare" };
 
+// agy names a window nobody has used yet `notStarted` (no reset time);
+// older readings carry its reset at the Unix epoch instead.
+const notStarted = (w) => w.notStarted === true || (w.resetsAt != null && w.resetsAt <= 0);
+
 export function windowRow(w, now) {
-  if (passed(w, now)) {
-    const notStarted = w.percent === 0 || w.resetsAt <= 0;
-    return { id: w.id, label: w.long, percent: notStarted ? "0%" : "—", fill: 0, level: "ok", tick: null, hint: null, resets: notStarted ? "not started" : "reset, read again" };
+  if (notStarted(w) || passed(w, now)) {
+    const fresh = notStarted(w) || w.percent === 0;
+    return { id: w.id, label: w.long, percent: fresh ? "0%" : "—", fill: 0, level: "ok", tick: null, hint: null, resets: fresh ? "not started" : "reset, read again" };
   }
   const p = pace(w, now);
   return {

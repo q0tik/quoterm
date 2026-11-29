@@ -18,6 +18,10 @@ test("the limits mod is found anywhere in a layout, with its props", () => {
   assert.deepEqual(findLimitsMod(layout), { props: { claudeAccounts: [{ configDir: "~/.claude-work" }] } });
   assert.deepEqual(findLimitsMod({ content: { mod: "limits" } }), { props: {} });
   assert.equal(findLimitsMod({ children: [{ content: { mod: "usage-limits" } }] }), null);
+  // The copy Herdr makes when the person edited the shipped mod reads the same keys.
+  assert.deepEqual(findLimitsMod({ content: { mod: "limits-edited", props: { border: false } } }), { props: { border: false } });
+  assert.deepEqual(findLimitsMod({ content: { mod: "limits-edited-2" } }), { props: {} });
+  for (const mod of ["limits-copy", "my-limits", "limits-edited-x"]) assert.equal(findLimitsMod({ content: { mod } }), null, mod);
   assert.equal(findLimitsMod(null), null);
 });
 
@@ -76,7 +80,11 @@ test("a window shows its use, its pace and when it resets", () => {
   assert.deepEqual([row.percent, row.level, row.resets], ["34%", "ok", "resets in 2h 10m"]);
   assert.ok(row.fill > 0.33 && row.fill < 0.35 && row.tick > 0 && row.hint.includes("of the time has passed"));
   assert.equal(windowRow(win("wk", 95, NOW + 60, 7 * 86400), NOW).level, "hot");
-  assert.deepEqual([windowRow(win("3p", 0, 0), NOW).resets, windowRow(win("3p", 0, 0), NOW).percent], ["not started", "0%"]);
+  // agy's unused window: `notStarted` and no reset (now), or a reset at the epoch (older readings).
+  for (const w of [{ ...win("3p", 0, null), notStarted: true }, win("3p", 0, 0)]) {
+    const row = windowRow(w, NOW);
+    assert.deepEqual([row.resets, row.percent, row.fill, row.tick], ["not started", "0%", 0, null], JSON.stringify(w));
+  }
   assert.equal(windowRow(win("5h", 40, NOW - 5), NOW).resets, "reset, read again");
   assert.equal(windowRow({ ...win("x", 10, null), durationSec: null }, NOW).resets, "");
 });

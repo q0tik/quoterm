@@ -1,4 +1,11 @@
-export function makeWindow({ id, short, long, percent, resetsAt = null, durationSec = null, offBarByDefault = false }) {
+// QUOTERM: a percent the CLI sent as a number (or a numeric string). Anything
+// else is not a reading: its window is left out rather than shown as NaN%.
+export function isPercent(v) {
+  if (typeof v === "number") return Number.isFinite(v);
+  return typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v));
+}
+
+export function makeWindow({ id, short, long, percent, resetsAt = null, durationSec = null, offBarByDefault = false, notStarted = false }) {
   return {
     id,
     short,
@@ -7,6 +14,7 @@ export function makeWindow({ id, short, long, percent, resetsAt = null, duration
     resetsAt: resetsAt == null ? null : Math.floor(Number(resetsAt)),
     durationSec,
     ...(offBarByDefault ? { offBarByDefault: true } : {}),
+    ...(notStarted ? { notStarted: true } : {}),
   };
 }
 

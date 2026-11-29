@@ -35,8 +35,14 @@ function groupName(group) {
   return group === THIRD_PARTY ? THIRD_PARTY_NAME : group;
 }
 
+// QUOTERM: agy reports a window nobody has used yet with a reset at the Unix
+// epoch. It has not started; it has not passed.
+const notStartedReset = (epoch) => epoch != null && epoch <= 0;
+
 function windowFrom(b) {
   const { group, span } = splitKey(b.id);
+  const reset = toEpoch(b.reset_time);
+  const notStarted = notStartedReset(reset);
   const known = SPANS[span] ?? { short: span, long: span, durationSec: null };
   const name = groupName(group);
   return makeWindow({
@@ -44,9 +50,10 @@ function windowFrom(b) {
     short: name ? `${name} ${known.short}` : known.short,
     long: name ? `${known.long} · ${name}` : known.long,
     percent: usedPercent(b),
-    resetsAt: toEpoch(b.reset_time),
+    resetsAt: notStarted ? null : reset,
     durationSec: known.durationSec,
     offBarByDefault: group === THIRD_PARTY,
+    notStarted,
   });
 }
 

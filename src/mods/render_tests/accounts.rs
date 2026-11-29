@@ -41,6 +41,8 @@ fn agy_windows(now: i64) -> Value {
         window("gemini-5h", "5-hour", 12, now + 4 * 3600 + 30, 5 * 3600),
         window("gemini-weekly", "Weekly", 60, now + 4 * 86400 + 30, 7 * 86400),
         window("3p-5h", "5-hour · others", 0, 0, 5 * 3600),
+        // How the limits mod writes an unused window now: no reset, `notStarted`.
+        json!({"id":"3p-weekly", "short":"3p-weekly", "long":"Weekly · others", "percent":0, "resetsAt":null, "durationSec":7 * 86400, "notStarted":true}),
     ])
 }
 
@@ -164,9 +166,12 @@ fn accounts_show_readings_straight_from_shared_state(cx: &mut TestAppContext) {
         "agy": good(report("ok", None, None, now, agy_windows(now))),
     }}));
     let tree = describe_with_values(cx, &staged, "frame/settings", values, None).unwrap();
-    for text in ["Max", "Plus", "5-hour", "Weekly · Fable", "34%", "93%", "resets in 2h 10m", "resets in 6d 2h", "not started", "Updated just now", "st-acc-fill-claude-session", "st-acc-fill-codex-codex:secondary", "st-acc-fill-agy-gemini-weekly"] {
+    for text in ["Max", "Plus", "5-hour", "Weekly · Fable", "34%", "93%", "resets in 2h 10m", "resets in 6d 2h", "Weekly · others", "Updated just now", "st-acc-fill-claude-session", "st-acc-fill-codex-codex:secondary", "st-acc-fill-agy-gemini-weekly"] {
         assert!(tree.contains(text), "{text}: {tree}");
     }
+    // agy's unused windows, both as older readings (reset at the epoch) and
+    // as the mod writes them now (`notStarted`, no reset).
+    assert_eq!(tree.matches("not started").count(), 2, "{tree}");
     // The fills grow in from empty, as on the bar.
     let fill = tree.lines().find(|l| l.contains("st-acc-fill-claude-session")).unwrap();
     assert!(fill.contains("transition") && fill.contains("from"), "{fill}");
@@ -314,25 +319,28 @@ fn accounts_read_the_clis_themselves_and_keep_emails_on_the_page(cx: &mut TestAp
 fn accounts_ask_the_limits_mod_when_it_is_in_the_layout(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let old = now() - 3600;
-    let mut values = accounts_values();
-    values.insert("layout".into(), json!({"children":[{"id":"status","type":"block","content":{"mod":"limits","props":{"border":false}}}]}));
-    values.insert("shared".into(), json!({
-        "quoterm.limits.state": {
-            "claude": good(report("ok", None, Some("max"), old, claude_windows(old))),
-            "codex": good(report("ok", None, Some("plus"), old, codex_windows(old))),
-            "agy": good(report("ok", None, None, old, agy_windows(old))),
-        },
-        "quoterm.limits.prefs": {"hidden":["agy"], "panelHidden":["agy"]},
-    }));
-    let execs = BTreeMap::from([("codex-account.sh", codex_account(true)), ("agy-limits.sh", MISSING())]);
-    let run = opened(cx, &staged, values, BTreeMap::from([("/fixture/.claude.json".into(), claude_file(true))]), execs);
-    assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
-    let mut helpers = run.helpers.clone();
-    helpers.sort();
-    assert_eq!(helpers, ["agy-limits.sh", "codex-account.sh"], "the mod reads Claude and Codex");
-    assert!(run.shared.get("quoterm.limits.refresh").and_then(Value::as_f64).is_some(), "{:?}", run.shared);
-    assert_eq!(run.shared["quoterm.limits.state"]["agy"]["installed"], json!(false));
+    // The shipped mod, and the copy Herdr makes of it when the person edited it.
+    for name in ["limits", "limits-edited"] {
+        let old = now() - 3600;
+        let mut values = accounts_values();
+        values.insert("layout".into(), json!({"children":[{"id":"status","type":"block","content":{"mod":name,"props":{"border":false}}}]}));
+        values.insert("shared".into(), json!({
+            "quoterm.limits.state": {
+                "claude": good(report("ok", None, Some("max"), old, claude_windows(old))),
+                "codex": good(report("ok", None, Some("plus"), old, codex_windows(old))),
+                "agy": good(report("ok", None, None, old, agy_windows(old))),
+            },
+            "quoterm.limits.prefs": {"hidden":["agy"], "panelHidden":["agy"]},
+        }));
+        let execs = BTreeMap::from([("codex-account.sh", codex_account(true)), ("agy-limits.sh", MISSING())]);
+        let run = opened(cx, &staged, values, BTreeMap::from([("/fixture/.claude.json".into(), claude_file(true))]), execs);
+        assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
+        let mut helpers = run.helpers.clone();
+        helpers.sort();
+        assert_eq!(helpers, ["agy-limits.sh", "codex-account.sh"], "{name} reads Claude and Codex");
+        assert!(run.shared.get("quoterm.limits.refresh").and_then(Value::as_f64).is_some(), "{name}: {:?}", run.shared);
+        assert_eq!(run.shared["quoterm.limits.state"]["agy"]["installed"], json!(false));
+    }
 }
 
 /// The page can't import the limits mod (a mod imports only its own files), so
