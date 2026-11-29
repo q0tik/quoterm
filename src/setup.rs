@@ -19,9 +19,9 @@ const ICON: &[u8] = include_bytes!("../assets/icons/herdr-ui-icon-clean.png");
 /// Quoterm has no release feed yet (src/update.rs): a newer build is installed by hand.
 const APP_INSTALL: &str = "install a newer Quoterm build by hand (scripts/install-macos, scripts/install-linux or scripts/install-windows.ps1 from a checkout)";
 #[cfg(not(windows))]
-const CORE_INSTALL: &str = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
+const CORE_INSTALL: &str = concat!("curl -fsSL ", crate::core_bin::core_feed!(), "/core/install.sh | sh");
 #[cfg(windows)]
-const CORE_INSTALL: &str = "powershell -c \"irm https://releases.herdr.dev/core/install.ps1 | iex\"";
+const CORE_INSTALL: &str = concat!("powershell -c \"irm ", crate::core_bin::core_feed!(), "/core/install.ps1 | iex\"");
 const CORE_PLACE: &str = if cfg!(windows) { r"%LOCALAPPDATA%\Programs\herdr-core" } else { "~/.local/bin" };
 
 /// What's missing before the main window can open.
@@ -132,11 +132,11 @@ impl Setup {
     }
 
     fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run("Installing herdr-core…", || crate::core_bin::install().map(Some), window, cx);
+        self.run("Installing Quoterm's core…", || crate::core_bin::install().map(Some), window, cx);
     }
 
     fn update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run("Updating herdr-core… your terminals keep running.", || crate::core_bin::update().map(|_| None), window, cx);
+        self.run("Updating the core… your terminals keep running.", || crate::core_bin::update().map(|_| None), window, cx);
     }
 
     fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -165,28 +165,28 @@ impl Setup {
     fn words(&self) -> (String, String, String) {
         match &self.need {
             Need::Install => (
-                "Quoterm needs herdr-core".into(),
-                "herdr-core runs your terminals and agents, and keeps them alive when this window closes. Quoterm couldn't find it on this computer.".into(),
+                "Quoterm needs its core".into(),
+                "The core runs your terminals and agents, and keeps them alive when this window closes. Quoterm couldn't find one on this computer; Install it for me installs Quoterm's.".into(),
                 format!("Install it for me puts it in {CORE_PLACE} (with hc), like its own installer: {CORE_INSTALL}"),
             ),
             Need::Connect(error) => (
-                "Quoterm can't connect to herdr-core".into(),
+                "Quoterm can't connect to its core".into(),
                 error.clone(),
                 "Once you've resolved this, try again.".into(),
             ),
             Need::Fix(Mismatch::TooOld { have, need }) => (
-                "Quoterm needs a newer herdr-core".into(),
+                "Quoterm needs a newer core".into(),
                 format!("Yours is {have}; this Quoterm needs {need} or newer. Updating keeps your terminals running."),
                 "Or update it yourself: hc update".into(),
             ),
             Need::Fix(Mismatch::Missing(methods)) => (
-                "Quoterm needs a newer herdr-core".into(),
-                format!("Your herdr-core can't do everything this Quoterm needs ({}). Updating keeps your terminals running.", methods.join(", ")),
+                "Quoterm needs a newer core".into(),
+                format!("Your core can't do everything this Quoterm needs ({}). Updating keeps your terminals running.", methods.join(", ")),
                 "Or update it yourself: hc update".into(),
             ),
             Need::Fix(Mismatch::Newer { generation }) => (
-                "This Quoterm is older than your herdr-core".into(),
-                format!("Your herdr-core speaks a newer protocol (generation {generation}) than this Quoterm understands. Update Quoterm; your terminals keep running."),
+                "This Quoterm is older than your core".into(),
+                format!("Your core speaks a newer protocol (generation {generation}) than this Quoterm understands. Update Quoterm; your terminals keep running."),
                 format!("Update Quoterm: {APP_INSTALL}"),
             ),
         }
@@ -227,7 +227,7 @@ impl Render for Setup {
             Need::Fix(_) => div()
                 .flex()
                 .gap(px(10.0))
-                .child(button("update", "Update herdr-core", true).when(!busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.update(w, cx))))),
+                .child(button("update", "Update the core", true).when(!busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.update(w, cx))))),
         };
         div()
             .size_full()

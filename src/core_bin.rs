@@ -19,6 +19,126 @@ mod cli_link;
 
 static BIN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+/// Where Quoterm gets its core: the release list of q0tik/quoterm-core
+/// (`core/latest.json`, `core/<v>/manifest.json`, `core/install.sh`; the
+/// archives are its GitHub releases). Quoterm's core has the same address
+/// built in, so `hc update` and installs on other machines use it too.
+/// A macro so the setup screen can spell the install command at compile time.
+macro_rules! core_feed {
+    () => {
+        "https://raw.githubusercontent.com/q0tik/quoterm-core/releases"
+    };
+}
+pub(crate) use core_feed;
+
+/// The core's releases: `HERDR_RELEASES_URL` (tests, the prerelease channel), else [`core_feed`].
+pub fn releases() -> String {
+    releases_from(std::env::var("HERDR_RELEASES_URL").ok())
+}
+
+fn releases_from(env: Option<String>) -> String {
+    env.filter(|url| !url.trim().is_empty()).as_deref().unwrap_or(core_feed!()).trim_end_matches('/').to_owned()
+}
+
+/// Quoterm's own core releases are `X.Y.Z-qt.N`, N from 1 (the core takes
+/// no `qt.0` either); anything else (Herdr's) is not.
+pub fn is_quoterm_core(version: &str) -> bool {
+    version
+        .trim_start_matches("hc ")
+        .split_once("-qt.")
+        .is_some_and(|(_, n)| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What people see a core called: "Quoterm core" only for Quoterm's own
+/// (`X.Y.Z-qt.N`), so Herdr's core is never passed off as Quoterm's.
+pub fn core_name(version: &str) -> &'static str {
+    if is_quoterm_core(version) { "Quoterm core" } else { "herdr-core" }
+}
+
+/// `hc update` for Quoterm's own core: `--version X` is at least X, and the
+/// core itself checks the release's generation and that it isn't older.
+fn update_args(target: Option<&str>) -> Vec<String> {
+    let mut args = vec!["update".to_owned(), "--json".to_owned()];
+    if let Some(target) = target {
+        args.extend(["--version".to_owned(), target.to_owned()]);
+    }
+    args
+}
+
+/// Herdr's own core (no `-qt.N`) can't take a `-qt.N` release name and sorts
+/// Quoterm's 0.1.22-qt.1 level with its 0.1.22, so it only moves to Quoterm's
+/// core with `hc update --force`, which checks nothing and installs whatever
+/// release list it reads. So the list it reads is one this app checked: the
+/// release `want` names (else Quoterm's latest), read here once.
+fn move_list(releases: &str, want: Option<&str>) -> String {
+    match want.filter(|v| is_quoterm_core(v)) {
+        Some(v) => format!("{releases}/core/{v}/manifest.json"),
+        None => format!("{releases}/core/latest.json"),
+    }
+}
+
+/// The release in `manifest` Herdr's core at `have` may move to: one of
+/// Quoterm's, the one asked for, of this app's generation, never an older
+/// X.Y.Z than the core runs, with a build for this machine. Its version.
+fn check_move(have: &str, manifest: &serde_json::Value, want: Option<&str>, generation: u64, target: &str) -> Result<String, String> {
+    let version = manifest["version"].as_str().ok_or("the release list names no version")?;
+    if !is_quoterm_core(version) {
+        return Err(format!("{version} is not a Quoterm core release"));
+    }
+    if let Some(want) = want.filter(|v| is_quoterm_core(v))
+        && want != version
+    {
+        return Err(format!("asked for Quoterm core {want}, the list names {version}"));
+    }
+    let speaks = manifest["generation"].as_u64().unwrap_or(0);
+    if speaks != generation {
+        return Err(format!("Quoterm core {version} speaks protocol generation {speaks}; this Quoterm speaks {generation}"));
+    }
+    let have = have.trim_start_matches("hc ");
+    let numbers = crate::update::release_numbers;
+    if numbers(version) < numbers(have) {
+        return Err(format!("Quoterm core {version} is older than this herdr-core {have}; it stays"));
+    }
+    let build = &manifest["targets"][target];
+    if build["url"].as_str().is_none() || build["sha256"].as_str().is_none() {
+        return Err(format!("Quoterm core {version} has no build for {target}"));
+    }
+    Ok(version.to_owned())
+}
+
+/// A `file://` URL for a local folder, as curl reads it on every platform.
+/// Every byte but unreserved ones, `/` and `:` (a drive) is percent-encoded:
+/// curl refuses a raw space, `%` or `#` in a URL ("Malformed input").
+fn file_url(dir: &Path) -> String {
+    let path = dir.to_string_lossy().replace('\\', "/");
+    let mut encoded = String::with_capacity(path.len());
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => encoded.push(b as char),
+            _ => encoded.push_str(&format!("%{b:02X}")),
+        }
+    }
+    if encoded.starts_with('/') { format!("file://{encoded}") } else { format!("file:///{encoded}") }
+}
+
+/// A new folder only this user can read (0700 on Unix), made here and now:
+/// never one that already existed, which someone else could have prepared.
+fn private_dir(base: &Path, prefix: &str) -> std::io::Result<PathBuf> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    for attempt in 0..100u32 {
+        let dir = base.join(format!("{prefix}-{}-{nanos}-{attempt}", std::process::id()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other(format!("no free folder name for {prefix} in {}", base.display())))
+}
+
 #[cfg(target_os = "macos")]
 pub fn install_cli_link() {
     if let Err(e) = std::thread::Builder::new().name("cli-link".into()).spawn(|| {
@@ -211,7 +331,7 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
 /// Installs the core's latest release with its own installer (into
 /// ~/.local/bin, or HC_INSTALL_DIR), then finds it. Err: what went wrong.
 pub fn install() -> Result<PathBuf, String> {
-    let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
+    let releases = releases();
     let mut cmd = if cfg!(windows) {
         let mut c = crate::spawn::command("powershell");
         c.args(["-NoProfile", "-Command", &format!("irm {releases}/core/install.ps1 | iex")]);
@@ -247,11 +367,50 @@ pub fn update() -> Result<String, String> {
 
 /// `hc update --version X`: at least X (a newer core stays). Cores before 0.1.5 lack it.
 pub fn update_to(at_least: Option<&str>) -> Result<String, String> {
-    let mut cmd = crate::spawn::command(path());
-    cmd.args(["update", "--json"]);
-    if let Some(v) = at_least {
-        cmd.args(["--version", v]);
+    let have = version(&path());
+    update_from(have.as_deref(), at_least)
+}
+
+/// Brings the core at `have` to `target` (or its latest release) from
+/// Quoterm's releases, whoever built the running core: Herdr's own core
+/// moves to Quoterm's this way, the planned swap that keeps terminals.
+pub fn update_from(have: Option<&str>, target: Option<&str>) -> Result<String, String> {
+    update_core_at(&path(), &releases(), have, target, &std::env::temp_dir())
+}
+
+/// `scratch`: where the private release list for a move is made.
+fn update_core_at(hc: &Path, releases: &str, have: Option<&str>, target: Option<&str>, scratch: &Path) -> Result<String, String> {
+    match have.filter(|have| !is_quoterm_core(have)) {
+        Some(herdrs) => move_to_quoterm(hc, releases, herdrs, target, scratch),
+        None => run_update(hc, releases, &update_args(target)),
     }
+}
+
+/// Herdr's core → exactly the Quoterm release checked here: its list is the
+/// only release `hc update --force` can see (a private folder), the archive
+/// is checked against the list's sha256 by hc, and the result must be it.
+fn move_to_quoterm(hc: &Path, releases: &str, have: &str, want: Option<&str>, scratch: &Path) -> Result<String, String> {
+    let list = move_list(releases, want);
+    let text = crate::update::curl_text(&list)?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
+    let version = check_move(have, &manifest, want, crate::hc::GENERATION, &crate::update::target())?;
+    let pin = private_dir(scratch, "quoterm-core-move").map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let result = std::fs::create_dir(pin.join("core"))
+        .and_then(|()| std::fs::write(pin.join("core/latest.json"), &text))
+        .map_err(|e| e.to_string())
+        .and_then(|()| run_update(hc, &file_url(&pin), &["update".into(), "--json".into(), "--force".into()]));
+    let _ = std::fs::remove_dir_all(&pin);
+    let now = result?;
+    if now.trim_start_matches("hc ") != version {
+        return Err(format!("expected Quoterm core {version}, the core now says {now}"));
+    }
+    Ok(now)
+}
+
+fn run_update(hc: &Path, releases: &str, args: &[String]) -> Result<String, String> {
+    let mut cmd = crate::spawn::command(hc);
+    cmd.args(args);
+    cmd.env("HERDR_RELEASES_URL", releases);
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run hc update: {e}"))?;
     let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
     if out.status.success() {
@@ -300,7 +459,7 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
     if !official {
         return Ok(());
     }
-    let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
+    let releases = releases();
     let mut cmd = crate::spawn::command("sh");
     cmd.args([
         "-c",
@@ -332,6 +491,166 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_core_comes_from_quoterms_releases() {
+        assert_eq!(releases_from(None), "https://raw.githubusercontent.com/q0tik/quoterm-core/releases");
+        assert_eq!(releases_from(Some("".into())), core_feed!());
+        assert_eq!(releases_from(Some("file:///tmp/rel/".into())), "file:///tmp/rel");
+        assert!(!core_feed!().contains("herdr.dev"));
+    }
+
+    #[test]
+    fn quoterm_cores_are_told_apart_by_version() {
+        for ours in ["0.1.22-qt.1", "hc 0.1.22-qt.12"] {
+            assert!(is_quoterm_core(ours), "{ours}");
+        }
+        for theirs in ["0.1.22", "hc 0.1.22", "0.1.22-rc.1", "0.1.22-qt.", "0.1.22-qt.x"] {
+            assert!(!is_quoterm_core(theirs), "{theirs}");
+        }
+        for no_release in ["0.1.22-qt.0", "0.1.22-qt.01"] {
+            assert!(!is_quoterm_core(no_release), "{no_release}: the core takes no qt.0");
+        }
+        assert_eq!(core_name("0.1.22-qt.2"), "Quoterm core");
+        assert_eq!(core_name("0.1.22"), "herdr-core");
+        assert_eq!(core_name(""), "herdr-core");
+    }
+
+    #[test]
+    fn quoterms_core_updates_by_release_name() {
+        assert_eq!(update_args(Some("0.1.22-qt.2")).join(" "), "update --json --version 0.1.22-qt.2");
+        assert_eq!(update_args(None).join(" "), "update --json");
+    }
+
+    #[test]
+    fn herdrs_core_reads_the_release_it_was_offered_else_the_latest() {
+        let r = "https://r.example";
+        assert_eq!(move_list(r, Some("0.1.22-qt.3")), "https://r.example/core/0.1.22-qt.3/manifest.json");
+        assert_eq!(move_list(r, None), "https://r.example/core/latest.json", "the setup screen asks for no version");
+        assert_eq!(move_list(r, Some("0.1.20")), "https://r.example/core/latest.json", "a minimum pin is no Quoterm release");
+    }
+
+    #[test]
+    fn herdrs_core_moves_only_to_a_checked_release() {
+        let release = |version: &str, generation: u64| {
+            serde_json::json!({"version": version, "generation": generation,
+                "targets": {"linux-x86_64": {"url": "https://x/a.tar.gz", "sha256": "ab"}}})
+        };
+        let check = |have, m: &serde_json::Value, want| check_move(have, m, want, 1, "linux-x86_64");
+        assert_eq!(check("hc 0.1.22", &release("0.1.22-qt.3", 1), None).as_deref(), Ok("0.1.22-qt.3"));
+        assert_eq!(check("hc 0.1.21", &release("0.1.22-qt.3", 1), Some("0.1.22-qt.3")).as_deref(), Ok("0.1.22-qt.3"));
+        assert!(check("hc 0.1.22", &release("0.1.22-qt.3", 2), None).is_err(), "another generation");
+        assert!(check("hc 0.1.25", &release("0.1.22-qt.3", 1), None).is_err(), "an older X.Y.Z");
+        assert!(check("hc 0.1.22", &release("0.1.22-qt.2", 1), Some("0.1.22-qt.3")).is_err(), "not the one offered");
+        assert!(check("hc 0.1.22", &release("0.1.23", 1), None).is_err(), "Herdr's own release");
+        assert!(check_move("hc 0.1.22", &release("0.1.22-qt.3", 1), None, 1, "macos-aarch64").is_err(), "no build here");
+    }
+
+    /// A stand-in hc: records how it was run and the release list it saw,
+    /// and says it now runs that list's release (or the `--version` asked).
+    #[cfg(unix)]
+    fn fake_hc(dir: &Path) -> PathBuf {
+        let hc = dir.join("hc");
+        let script = format!(
+            "#!/bin/sh\nlog='{log}'\nprintf '%s\\n' \"$*\" > \"$log/args\"\nprintf '%s\\n' \"$HERDR_RELEASES_URL\" > \"$log/url\"\n\
+             case \"$HERDR_RELEASES_URL\" in file://*) curl -fsS \"$HERDR_RELEASES_URL/core/latest.json\" -o \"$log/list\" ;; esac\n\
+             v=$(sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$log/list\" 2>/dev/null | head -1)\n\
+             [ \"$3\" = --version ] && v=$4\nprintf '{{\"now\":\"hc %s\"}}\\n' \"$v\"\n",
+            log = dir.display()
+        );
+        std::fs::write(&hc, script).unwrap();
+        std::fs::set_permissions(&hc, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        hc
+    }
+
+    /// Quoterm's releases with a stale latest.json (qt.2), the offered qt.3,
+    /// and qt.4 of another generation.
+    #[cfg(unix)]
+    fn releases_dir(dir: &Path) -> String {
+        let generation = crate::hc::GENERATION;
+        let target = crate::update::target();
+        for (path, version, generation) in [
+            ("core/latest.json", "0.1.22-qt.2", generation),
+            ("core/0.1.22-qt.3/manifest.json", "0.1.22-qt.3", generation),
+            ("core/0.1.22-qt.4/manifest.json", "0.1.22-qt.4", generation + 1),
+        ] {
+            let file = dir.join("releases").join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let m = serde_json::json!({"version": version, "generation": generation,
+                "targets": {target.clone(): {"url": format!("https://x/{version}.tar.gz"), "sha256": "ab"}}});
+            std::fs::write(file, serde_json::to_string_pretty(&m).unwrap()).unwrap();
+        }
+        file_url(&dir.join("releases"))
+    }
+
+    #[test]
+    fn file_urls_survive_spaces_percents_and_hashes() {
+        assert_eq!(file_url(Path::new("/tmp/a b%#c/ü")), "file:///tmp/a%20b%25%23c/%C3%BC");
+        assert_eq!(file_url(Path::new("C:\\Users\\A B\\Temp")), "file:///C:/Users/A%20B/Temp");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_private_release_list_is_a_new_folder_only_this_user_reads() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("quoterm private {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let (a, b) = (private_dir(&base, "move").unwrap(), private_dir(&base, "move").unwrap());
+        assert_ne!(a, b, "never an existing folder");
+        assert_eq!(std::fs::metadata(&a).unwrap().permissions().mode() & 0o777, 0o700);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The temp folder has a space, `%` and `#` (a user name, TMPDIR): curl
+    /// in the core still reads the private release list.
+    #[cfg(unix)]
+    #[test]
+    fn herdrs_core_moves_from_a_temp_folder_with_odd_characters() {
+        let dir = std::env::temp_dir().join(format!("quoterm-move-odd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = dir.join("Temp dir 100% #1");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let (hc, releases) = (fake_hc(&dir), releases_dir(&dir));
+        assert_eq!(update_core_at(&hc, &releases, Some("hc 0.1.22"), Some("0.1.22-qt.3"), &scratch).as_deref(), Ok("hc 0.1.22-qt.3"));
+        assert!(std::fs::read_to_string(dir.join("list")).unwrap().contains("\"0.1.22-qt.3\""));
+        assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0, "the private list is removed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hc_update_installs_exactly_the_release_this_app_checked() {
+        let dir = std::env::temp_dir().join(format!("quoterm-move-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (hc, releases) = (fake_hc(&dir), releases_dir(&dir));
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let forget = || ["args", "url", "list"].iter().for_each(|f| drop(std::fs::remove_file(dir.join(f))));
+
+        // Offered qt.3 an hour ago; latest.json still says qt.2 (a stale cache): qt.3 it is.
+        assert_eq!(update_core_at(&hc, &releases, Some("hc 0.1.22"), Some("0.1.22-qt.3"), &dir).as_deref(), Ok("hc 0.1.22-qt.3"));
+        assert_eq!(read("args").trim(), "update --json --force");
+        assert!(read("list").contains("\"0.1.22-qt.3\""), "hc saw {}", read("list"));
+        assert!(!read("url").contains("/releases\n"), "never Quoterm's own list with --force");
+        forget();
+
+        // The setup screen's update (no offer yet): Herdr's core still moves, to the latest.
+        assert_eq!(update_core_at(&hc, &releases, Some("hc 0.1.22"), None, &dir).as_deref(), Ok("hc 0.1.22-qt.2"));
+        assert_eq!(read("args").trim(), "update --json --force");
+        forget();
+
+        // Another generation, or an older X.Y.Z: hc never runs.
+        assert!(update_core_at(&hc, &releases, Some("hc 0.1.22"), Some("0.1.22-qt.4"), &dir).is_err());
+        assert!(update_core_at(&hc, &releases, Some("hc 0.1.25"), Some("0.1.22-qt.3"), &dir).is_err());
+        assert_eq!(read("args"), "", "hc ran for a release that failed the check");
+
+        // Quoterm's own core updates by name from Quoterm's releases; it checks the rest itself.
+        assert_eq!(update_core_at(&hc, &releases, Some("hc 0.1.22-qt.2"), Some("0.1.22-qt.3"), &dir).as_deref(), Ok("hc 0.1.22-qt.3"));
+        assert_eq!(read("args").trim(), "update --json --version 0.1.22-qt.3");
+        assert_eq!(read("url").trim(), releases);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn a_login_shell_answer_is_the_path_inside_the_frame() {
         for path in ["/opt/homebrew/bin:/usr/bin::/bin", ".:/custom/agents/bin:/usr/bin", "~/bin:/opt/$x/bin:bin", ":/usr/bin:", ":"] {

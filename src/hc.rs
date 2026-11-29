@@ -277,19 +277,30 @@ fn semver(v: &str) -> (u64, u64, u64) {
     (p.next().unwrap_or(0), p.next().unwrap_or(0), p.next().unwrap_or(0))
 }
 
+/// A core older than `need`, Quoterm's `X.Y.Z-qt.N` included: a Quoterm
+/// that needs `0.1.22-qt.3` (a method only Quoterm's core has) takes neither
+/// Herdr's 0.1.22 nor Quoterm's qt.2, and Herdr's 0.1.23 is newer still.
+fn too_old(have: &str, need: &str) -> bool {
+    crate::update::newer(need.trim().trim_start_matches("hc "), have.trim().trim_start_matches("hc "))
+}
+
 pub fn legacy_child_lifetime(version: &Value) -> bool {
     version.as_str().is_some_and(|v| semver(v) < (0, 1, 13))
 }
 
 /// Whether a core's hello says it can serve this app.
 pub fn check(hello: &Value) -> Result<(), Mismatch> {
+    check_against(hello, core_min())
+}
+
+fn check_against(hello: &Value, core_min: &str) -> Result<(), Mismatch> {
     let generation = hello.get("generation").and_then(Value::as_u64).unwrap_or(0);
     if generation > GENERATION {
         return Err(Mismatch::Newer { generation });
     }
     let have = hello.get("version").and_then(Value::as_str).unwrap_or("0.0.0").to_owned();
-    if generation < GENERATION || semver(&have) < semver(core_min()) {
-        return Err(Mismatch::TooOld { have, need: core_min().to_owned() });
+    if generation < GENERATION || too_old(&have, core_min) {
+        return Err(Mismatch::TooOld { have, need: core_min.to_owned() });
     }
     let methods: Vec<&str> = hello.get("methods").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let missing: Vec<String> = USES.iter().filter(|m| !methods.contains(m)).map(|m| m.to_string()).collect();
@@ -894,6 +905,20 @@ mod tests {
         assert_eq!(check(&hello(1, "9.9.9", &["terminal.run"])), Err(Mismatch::Missing(USES[1..].iter().map(|m| m.to_string()).collect())));
         // 0.10 is newer than 0.9 (numbers, not text).
         assert!(semver("0.10.0") > semver("0.9.3"));
+        assert!(too_old("0.9.3", "0.10.0") && !too_old("0.10.0", "0.9.3"));
+    }
+
+    #[test]
+    fn the_app_can_need_a_quoterm_core_release() {
+        assert!(too_old("0.1.22", "0.1.22-qt.3"), "Herdr's own 0.1.22 lacks Quoterm's methods");
+        assert!(too_old("hc 0.1.22-qt.2", "0.1.22-qt.3"));
+        assert!(!too_old("0.1.22-qt.3", "0.1.22-qt.3"));
+        assert!(!too_old("0.1.22-qt.10", "0.1.22-qt.3"));
+        assert!(!too_old("0.1.23", "0.1.22-qt.3"));
+        assert!(!too_old("0.1.22", "0.1.20"), "a plain minimum works as before");
+        let need = "0.1.22-qt.3";
+        assert_eq!(check_against(&hello(1, "0.1.22", USES), need), Err(Mismatch::TooOld { have: "0.1.22".into(), need: need.into() }));
+        assert_eq!(check_against(&hello(1, "0.1.22-qt.3", USES), need), Ok(()));
     }
 
     #[test]

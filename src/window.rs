@@ -3769,7 +3769,8 @@ impl AppWindow {
             "app.check_updates" => crate::update::check_now(),
             "app.update_core" => {
                 if crate::update::core().ready.is_none() && crate::update::core().error.is_none() {
-                    return self.fail("herdr-core is up to date");
+                    let have = crate::update::core().version.unwrap_or_default();
+                    return self.fail(format!("{} is up to date", crate::core_bin::core_name(&have)));
                 }
                 crate::update::update_core();
             }
@@ -5132,7 +5133,7 @@ impl AppWindow {
                 .occlude().flex().items_center().gap(settings::z(8.0))
                 .child(div().id("core-update-error").flex_1().min_w_0().cursor_pointer()
                     .on_click(cx.listener(|this, _, w, cx| this.run("app.settings", json!({ "section": "updates" }), w, cx)))
-                    .child(format!("herdr-core update failed: {error} · Open Updates")))
+                    .child(format!("Core update failed: {error} · Open Updates")))
                 .child(div().id("core-update-error-dismiss").size(settings::z(24.0)).flex_none()
                     .flex().items_center().justify_center().rounded_full().cursor_pointer()
                     .text_color(c("dim")).hover(|s| s.bg(c("raised")).text_color(c("foreground"))).child("×")
@@ -5253,9 +5254,9 @@ impl AppWindow {
         let core = crate::update::core();
         let core = core.ready.filter(|_| !core.updating && core.managed.is_none());
         match (crate::update::ready(), core) {
-            (Some(a), Some(c)) => Some(format!("{} {a} and herdr-core {c} are ready", crate::APP_NAME)),
+            (Some(a), Some(c)) => Some(format!("{} {a} and {} {c} are ready", crate::APP_NAME, crate::core_bin::core_name(&c))),
             (Some(a), None) => Some(format!("{} {a} is ready", crate::APP_NAME)),
-            (None, Some(c)) => Some(format!("herdr-core {c} is ready")),
+            (None, Some(c)) => Some(format!("{} {c} is ready", crate::core_bin::core_name(&c))),
             (None, None) => None,
         }
     }
