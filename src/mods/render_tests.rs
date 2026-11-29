@@ -252,6 +252,10 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "hc" if first == json!(["machine", "add", "host", "--json"]) => {
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
                 }
+                // QUOTERM: the mail mod reads the owner's mailbox: one agent's question waits.
+                "hc" if first == json!(["mail", "ls", "--mailbox", "owner", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
+                    "{\"messages\":[{\"id\":\"m1\",\"thread\":\"th1\",\"from\":\"t1\",\"to\":\"owner\",\"text\":\"Ready to tag?\",\"state\":\"delivered\",\"attempts\":0,\"created_ms\":1700000000000}],\"threads\":[{\"id\":\"th1\",\"labels\":{\"card\":\"12\"},\"created_ms\":1700000000000}]}"})),
+                "hc" if first.get(0) == Some(&json!("mail")) && first.get(1) == Some(&json!("ack")) => Some(json!({"code":0,"stdout":"{\"messages\":[]}","stderr":""})),
                 // The files panel lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))

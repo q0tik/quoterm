@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Mail",
+  "overlay": { "kind": "window", "key": "mail", "width": 860, "height": 600 },
+  "palette": [{ "title": "Mail", "command": "mod.open", "args": { "name": "mail" }, "words": "messages inbox letters agents bots почта" }]
+}
