@@ -886,6 +886,11 @@ What's about the user, never a look:
   pastes clipboard text. Middle-click pastes the clipboard on Windows and does
   nothing on macOS. Programs that capture the mouse still receive middle-clicks.
   Hold Shift while dragging in programs that capture the mouse.
+- `startup_animation`: `false` turns off the Quoterm mark animating over a
+  newly opened window (default `true`; Settings → Look). It lasts under half a
+  second, never delays input, and is skipped when the system asks for reduced
+  motion, when an open window is raised again, and on Quoterm 98 (its own
+  boot screen). Welcome and What's New open after it.
 - `pane_scrollbars`: `false` hides the scroll position thumb at a terminal
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and

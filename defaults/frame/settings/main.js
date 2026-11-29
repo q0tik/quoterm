@@ -518,6 +518,20 @@ export default class Settings extends View {
       .child(this.heading(t, "Layout"))
       .child(this.layoutPicker(t, cx))
       .child(div().h(18))
+      .child(this.heading(t, "Motion"))
+      .child(
+        this.row(
+          t,
+          "Startup animation",
+          "The Quoterm mark draws itself as a window opens, for under half a second. Off when your system reduces motion.",
+          this.toggle(t, "st-startup-animation", this.person.startup_animation !== false, (_e, cx) =>
+            this.change((p) => {
+              if (p.startup_animation === false) delete p.startup_animation;
+              else p.startup_animation = false;
+            }, cx)),
+        ),
+      )
+      .child(div().h(18))
       .child(this.heading(t, "Theme"))
       .child(this.row(t, "Appearance", "Light or dark, or as your system is now.", this.appearancePicker(t, cx)))
       .child(div().pt(12).pb(8).text_size(12.5).text_color(t.dim).child("For the layout you're in: each layout keeps its own light and dark theme."))
