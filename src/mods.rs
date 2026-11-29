@@ -315,8 +315,10 @@ fn as_shipped(dir: &Path, files: &Files) -> bool {
     }
     let mut found = Vec::new();
     walk(dir, dir, &mut found);
-    // gpui-shell writes these editor helpers when it loads a mod.
-    found.retain(|f| !matches!(f.as_str(), "gpui-kit.d.ts" | "jsconfig.json") || files.contains_key(f));
+    // gpui-shell writes these editor helpers when it loads a mod. QUOTERM: the
+    // declarations go beside every folder's scripts that import gpui-kit
+    // (`ui/gpui-kit.d.ts`), not only at the top.
+    found.retain(|f| !(matches!(f.as_str(), "gpui-kit.d.ts" | "jsconfig.json") || f.ends_with("/gpui-kit.d.ts")) || files.contains_key(f));
     found.len() == files.len() && found.iter().all(|f| files.contains_key(f)) && untouched(dir, files)
 }
 
@@ -2142,6 +2144,11 @@ mod tests {
         std::fs::write(dir.join("gpui-kit.d.ts"), "generated").unwrap();
         std::fs::write(dir.join("jsconfig.json"), "generated").unwrap();
         assert!(as_shipped(&dir, &files));
+        std::fs::write(dir.join("icons/gpui-kit.d.ts"), "generated beside a folder's scripts").unwrap();
+        assert!(as_shipped(&dir, &files));
+        std::fs::write(dir.join("icons/jsconfig.json"), "not one gpui-shell writes").unwrap();
+        assert!(!as_shipped(&dir, &files));
+        std::fs::remove_file(dir.join("icons/jsconfig.json")).unwrap();
         std::fs::write(dir.join(".DS_Store"), "finder").unwrap();
         std::fs::create_dir(dir.join(".vscode")).unwrap();
         std::fs::write(dir.join(".vscode/settings.json"), "{}").unwrap();
