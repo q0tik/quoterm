@@ -10,6 +10,9 @@ use std::{
     time::Instant,
 };
 
+// QUOTERM: Settings → Accounts.
+mod accounts;
+
 
 #[gpui::test]
 fn mod_text_selection_stays_in_its_shell_root(cx: &mut TestAppContext) {
@@ -233,6 +236,8 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
             let reply = match name {
                 "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
+                // QUOTERM: Settings → Accounts reads who Claude is signed in to; nobody here.
+                "readTextFile" if first == "/fixture/.claude.json" => Some(Value::Null),
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
@@ -565,6 +570,11 @@ fn describe_with_values(
     setup: Option<&str>,
 ) -> anyhow::Result<String> {
     let calls = Rc::new(RefCell::new(Calls::default()));
+    // QUOTERM: `shared` in the values seeds what shared() reads.
+    let mut values = values;
+    if let Some(Value::Object(seed)) = values.remove("shared") {
+        calls.borrow_mut().shared = seed.into_iter().collect();
+    }
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
         .with_storage_path(staged.0.join(format!("store-{}.json", NEXT_STORE.fetch_add(1, Ordering::Relaxed))))

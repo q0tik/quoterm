@@ -3,6 +3,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
 import { hc, run, theme, themes, fonts, updates, telemetry, settings, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
+// QUOTERM: Settings → Accounts.
+import { accountsSection } from "./accounts.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -13,6 +15,7 @@ const SECTIONS = [
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "updates", title: "Updates", icon: "refresh" },
   { id: "privacy", title: "Privacy", icon: "shield" },
+  { id: "accounts", title: "Accounts", icon: "users" }, // QUOTERM
 ];
 
 const LOOKS = { main: "Quoterm", terminals: "Terminals", win98: "Quoterm 98" };
@@ -999,6 +1002,8 @@ export default class Settings extends View {
                         ? this.alerts(t)
                         : this.section === "privacy"
                           ? this.privacy(t)
+                        : this.section === "accounts" // QUOTERM
+                          ? accountsSection(this, t, cx)
                           : this.updates(t),
                   ),
               ),

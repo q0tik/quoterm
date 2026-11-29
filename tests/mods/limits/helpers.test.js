@@ -67,6 +67,26 @@ test("codex helper: app-server that never answers → exit 1 within 20 s and no 
   assertGaveUpInTime(r, "sleep 60", "hung app-server left running");
 });
 
+// QUOTERM: Settings → Accounts asks which account Codex is signed in to.
+test("codex account helper: prints the account/read reply and exits by itself", () => {
+  const r = run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX });
+  assert.equal(r.status, 0);
+  const reply = JSON.parse(r.stdout.trim());
+  assert.deepEqual([reply.id, reply.result.account.email], [3, "pat@example.com"]);
+  assert.ok(r.ms < 5000, `took ${r.ms} ms`);
+  assert.equal(alive("fake-cli/codex"), false, "fake app-server left running");
+});
+
+test("codex account helper: signed out, another CODEX_HOME, missing CLI, hung app-server", { timeout: 30000 }, () => {
+  const out = run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX, SIGNED_OUT: "1" }, ["/tmp/other-codex"]);
+  const reply = JSON.parse(out.stdout.trim());
+  assert.deepEqual([out.status, reply.result.account, reply.result.home], [0, null, "/tmp/other-codex"]);
+  assert.equal(run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: "/nonexistent/codex" }).status, 127);
+  assert.equal(run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX }, ["--flag"]).status, 1);
+  const hung = run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX, HANG: "1" });
+  assertGaveUpInTime(hung, "sleep 60", "hung app-server left running");
+});
+
 test("codex helper: codex missing but session logs exist → exit 127 (not a stale 'ok')", () => {
   const home = mkdtempSync(join(tmpdir(), "codex-home-"));
   mkdirSync(join(home, "sessions", "2026", "11", "04"), { recursive: true });
