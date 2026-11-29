@@ -1,0 +1,17 @@
+{
+  "CFBundleDisplayName" => "Quoterm"
+  "CFBundleExecutable" => "Quoterm"
+  "CFBundleIconFile" => "Herdr"
+  "CFBundleIdentifier" => "dev.herdr.app"
+  "CFBundleName" => "Quoterm"
+  "CFBundlePackageType" => "APPL"
+  "CFBundleShortVersionString" => "0.1.18"
+  "CFBundleVersion" => "0.1.18"
+  "LSEnvironment" => {
+  }
+  "NSAppleEventsUsageDescription" => "Terminal programs running in Quoterm can use AppleScript to control other apps."
+  "NSCameraUsageDescription" => "Terminal programs running in Quoterm can use the camera."
+  "NSHighResolutionCapable" => 1
+  "NSMicrophoneUsageDescription" => "Terminal programs running in Quoterm can use the microphone, for example for voice input."
+  "NSPrincipalClass" => "NSApplication"
+}

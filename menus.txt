@@ -1,0 +1,10 @@
+process: Quoterm, pid 76715, file /private/tmp/claude-501/-Users-q0tik-orca-workspaces-quoterm-qt-brand-b1/2c1854b9-a03e-4ab7-9e26-ca639996fd0e/scratchpad/app/Quoterm.app
+window title: Quoterm
+menu [Quoterm]: What's New | Check for Updates… | missing value | Settings… | missing value | Services | missing value | Hide Quoterm | Hide Others | Show All | missing value | Quit Quoterm
+menu [File]: New Tab | New Space | missing value | Split Right | Split Down | missing value | Rename Tab… | Rename Space… | missing value | Close Pane | Close Tab | Close Space
+menu [Edit]: Copy | Paste | missing value | Find… | missing value | AutoFill | Start Dictation | Emoji & Symbols
+menu [View]: Layout | Toggle Sidebar | Zoom Pane | missing value | Actual Size | Zoom In | Zoom Out | missing value | Command Palette… | Enter Full Screen
+menu [Window]: Fill | Center | missing value | Move & Resize | Full Screen Tile | missing value | Remove Window from Set | Minimize | Zoom | missing value | Go to Tab… | Next Tab | Previous Tab | Next Space | Previous Space | Next Agent | Previous Agent | missing value | Quoterm
+menu [Help]: Keyboard Shortcuts | Welcome to Quoterm | missing value | Send Feedback…
+
+dock item: Quoterm
