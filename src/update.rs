@@ -1,5 +1,11 @@
-//! The app's own updates. An installed app (Linux: `~/.local/share/herdr-app`,
-//! macOS: `Herdr.app`) checks `releases.herdr.dev/app/latest.json` a little
+//! The app's own updates. Quoterm has no release feed of its own yet, so
+//! [`APP_FEED`] is `None` and the app never updates itself: Herdr's feed would
+//! replace Quoterm with a Herdr build. Settings › Updates says updates are
+//! installed by hand for now. Everything below describes what happens once a
+//! feed exists.
+//!
+//! An installed app (Linux: `~/.local/share/herdr-app`,
+//! macOS: `Quoterm.app`) checks `<feed>/app/latest.json` a little
 //! after it opens and every hour, downloads a newer build for this
 //! machine, checks its sha256 and unpacks it next to itself (`<install>.new`).
 //! The frame then shows "Restart"; the swap happens on restart or the next
@@ -20,6 +26,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
+/// Where Quoterm's own releases are published (`<feed>/app/latest.json`).
+/// None until Quoterm has a feed: the app then never looks for, downloads or
+/// applies an update of itself. herdr-core is a separate program with its own
+/// releases and keeps updating through `hc update` (see `check_core`).
+pub(crate) const APP_FEED: Option<&str> = None;
+
 const EVERY: Duration = Duration::from_secs(60 * 60);
 /// After a failed check or download (offline, a damaged file).
 const RETRY: Duration = Duration::from_secs(30 * 60);
@@ -35,7 +47,7 @@ fn find_root() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
     let dir = exe.parent()?;
     if cfg!(target_os = "macos") {
-        // Herdr.app/Contents/MacOS/Herdr
+        // Quoterm.app/Contents/MacOS/Herdr
         let bundle = dir.parent()?.parent()?;
         (bundle.extension()? == "app").then(|| bundle.to_path_buf())
     } else {
@@ -45,13 +57,13 @@ fn find_root() -> Option<PathBuf> {
 }
 
 /// The folder or bundle name inside a release tarball.
-const PACKED: &str = if cfg!(target_os = "macos") { "Herdr.app" } else { "herdr-app" };
+const PACKED: &str = if cfg!(target_os = "macos") { "Quoterm.app" } else { "herdr-app" };
 
 fn beside(root: &Path, suffix: &str) -> PathBuf {
     let mut name = root.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     // macOS: Spotlight skips a folder ending in `.noindex`, so a staged
-    // `Herdr.app.new` never shows up in search under that name.
+    // `Quoterm.app.new` never shows up in search under that name.
     if cfg!(target_os = "macos") {
         name.push(".noindex");
     }
@@ -120,7 +132,21 @@ pub fn set_core(version: Option<String>, managed: Option<String>) {
 }
 
 fn checks_app() -> Option<PathBuf> {
-    root().filter(|_| option_env!("HERDR_APP_RELEASE").is_some() || std::env::var_os("HERDR_RELEASES_URL").is_some())
+    let release = option_env!("HERDR_APP_RELEASE").is_some();
+    let test_server = std::env::var_os("HERDR_RELEASES_URL").is_some();
+    root().filter(|_| app_updates(APP_FEED, release, test_server))
+}
+
+/// The app updates itself only from its own feed, and only as a release (or
+/// pointed at a test server). Without a feed: never, whatever the build.
+fn app_updates(feed: Option<&str>, release: bool, test_server: bool) -> bool {
+    feed.is_some() && (release || test_server)
+}
+
+/// The app's releases: a test server when given, else Quoterm's own feed.
+fn app_releases() -> Option<String> {
+    let feed = APP_FEED?;
+    Some(std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| feed.into()))
 }
 
 /// A release build checks the core; a source build only when pointed at a test release server.
@@ -131,7 +157,7 @@ fn checks_core() -> bool {
 /// For the settings screen: both programs, what's waiting, when we last looked.
 pub fn status() -> serde_json::Value {
     serde_json::json!({
-        "app": { "version": env!("CARGO_PKG_VERSION"), "ready": ready(), "updates": checks_app().is_some() },
+        "app": { "version": env!("CARGO_PKG_VERSION"), "ready": ready(), "updates": checks_app().is_some(), "manual": APP_FEED.is_none() },
         "notes": crate::update_notes::notes(ready().as_deref()),
         "core": core(),
         "checked": *CHECKED.lock().unwrap(),
@@ -263,7 +289,8 @@ pub fn update_core() {
 
 /// Downloads the latest release if it's newer. Ok(Some): a version is ready.
 fn check(root: &Path) -> Result<Option<String>, String> {
-    check_from(root, &releases())
+    let releases = app_releases().ok_or("Quoterm has no update feed")?;
+    check_from(root, &releases)
 }
 
 fn check_from(root: &Path, releases: &str) -> Result<Option<String>, String> {
@@ -288,7 +315,7 @@ fn check_from(root: &Path, releases: &str) -> Result<Option<String>, String> {
     let (Some(url), Some(sha)) = (entry["url"].as_str(), entry["sha256"].as_str()) else {
         return Ok(None);
     };
-    tracing::info!("downloading Herdr {version}");
+    tracing::info!("downloading {} {version}", crate::APP_NAME);
     let work = beside(root, ".download");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
@@ -483,6 +510,9 @@ pub fn apply_on_startup() -> bool {
 /// Windows lets a running program's folder be renamed, not deleted: the old
 /// one goes on the next start (`after_update`).
 pub fn apply() -> std::io::Result<bool> {
+    if APP_FEED.is_none() {
+        return Ok(false);
+    }
     let Some(root) = root() else { return Ok(false) };
     let staged = staged_version(&root);
     if ready().as_deref() != staged.as_deref() || !staged.as_deref().is_some_and(|version| newer(version, env!("CARGO_PKG_VERSION"))) {
@@ -637,6 +667,25 @@ fn after_update_managed(status: Result<serde_json::Value, String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Quoterm has no feed yet: Herdr's would swap the fork for a Herdr build.
+    #[test]
+    fn quoterm_never_updates_itself_without_its_own_feed() {
+        assert_eq!(APP_FEED, None);
+        for (release, test_server) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert!(!app_updates(APP_FEED, release, test_server), "release {release}, test server {test_server}");
+        }
+        assert!(checks_app().is_none());
+        assert_eq!(app_releases(), None, "no app feed, not even Herdr's");
+        assert_eq!(check(Path::new("/nonexistent/Quoterm.app")), Err("Quoterm has no update feed".into()));
+        assert!(!apply().unwrap());
+        let status = status();
+        assert_eq!(status["app"]["updates"], false);
+        assert_eq!(status["app"]["manual"], true);
+        // With a feed of its own, a release would check it.
+        assert!(app_updates(Some("https://releases.example"), true, false));
+        assert!(!app_updates(Some("https://releases.example"), false, false));
+    }
 
     #[cfg(unix)]
     #[test]

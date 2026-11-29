@@ -32,7 +32,8 @@ class DistributionTests(unittest.TestCase):
         path.chmod(0o755)
 
     def run_script(self, script, os_name, arch, *args):
-        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TEST_OS=os_name, TEST_ARCH=arch)
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TEST_OS=os_name, TEST_ARCH=arch,
+                   HERDR_RELEASES_URL=os.environ.get("TEST_RELEASES_URL", "https://releases.example"))
         return subprocess.run(
             [str(ROOT / script), *args], cwd=ROOT, env=env,
             capture_output=True, text=True, check=False,
@@ -44,6 +45,18 @@ class DistributionTests(unittest.TestCase):
                 result = self.run_script("distribution/install.sh", "Darwin", arch)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("Intel Macs aren't supported; build from source", result.stderr)
+                self.assertNotIn("unexpected download", result.stderr)
+
+    def test_installer_needs_a_quoterm_feed(self):
+        # Herdr's feed would install Herdr: without a feed of its own, nothing is downloaded.
+        for os_name, arch in (("Darwin", "arm64"), ("Linux", "x86_64")):
+            with self.subTest(os=os_name):
+                env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TEST_OS=os_name, TEST_ARCH=arch)
+                env.pop("HERDR_RELEASES_URL", None)
+                result = subprocess.run([str(ROOT / "distribution/install.sh")], cwd=ROOT, env=env,
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Quoterm has no release feed yet", result.stderr)
                 self.assertNotIn("unexpected download", result.stderr)
 
     def test_windows_shells_are_pointed_at_the_powershell_installer(self):
@@ -74,7 +87,7 @@ done
 exit 97''')
                 result = self.run_script("distribution/install.sh", "Darwin", "x86_64")
                 self.assertEqual(result.returncode, 1)
-                self.assertIn("Installing Herdr test for macos-aarch64", result.stdout)
+                self.assertIn("Installing Quoterm test for macos-aarch64", result.stdout)
                 self.assertIn("download is damaged", result.stderr)
                 self.assertNotIn("Intel Macs", result.stderr)
 
@@ -122,13 +135,13 @@ exit 22''')
         home = self.bin / "home"
         (home / ".local/bin").mkdir(parents=True)
         (home / ".local/bin/herdr-core").touch()
-        source = self.bin / "source/Herdr.app/Contents"
+        source = self.bin / "source/Quoterm.app/Contents"
         source.mkdir(parents=True)
         plist = b"signed release plist must stay unchanged"
         (source / "Info.plist").write_bytes(plist)
         archive = self.bin / "release.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
-            tar.add(source.parent, arcname="Herdr.app")
+            tar.add(source.parent, arcname="Quoterm.app")
         sha = hashlib.sha256(archive.read_bytes()).hexdigest()
         manifest = self.bin / "manifest.json"
         manifest.write_text('{"version":"1.0.0","targets":{"macos-aarch64":{"url":"release","sha256":"%s"}}}' % sha)
@@ -138,7 +151,7 @@ for a; do
   prev=$a
 done
 case $url in */latest.json) cp "{manifest}" "$out" ;; release) cp "{archive}" "$out" ;; *) exit 97 ;; esac''')
-        installed = home / "Applications/Herdr.app/Contents/Info.plist"
+        installed = home / "Applications/Quoterm.app/Contents/Info.plist"
         installed.parent.mkdir(parents=True)
         installed.write_bytes(b"previous installed app")
         fixture = self.bin / "signature.txt"
@@ -162,7 +175,7 @@ printf 'dev PATH added' >> "$3"''')
         installer = self.bin / "install.sh"
         installer.write_text(script)
         env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TEST_OS="Darwin",
-                   TEST_ARCH="arm64", HOME=str(home))
+                   TEST_ARCH="arm64", HOME=str(home), HERDR_RELEASES_URL="https://releases.example")
         result = subprocess.run(["sh", str(installer)], cwd=ROOT, env=env,
                                 capture_output=True, text=True, check=False)
         return result, installed.read_bytes(), log.read_text().splitlines(), plist_log.exists(), plist
@@ -246,7 +259,7 @@ printf 'dev PATH added' >> "$3"''')
         self.stub("cargo", "exit 0")
         for os_name, arch, target, prefix in (
             ("Linux", "x86_64", "linux-x86_64", "herdr-app"),
-            ("Darwin", "arm64", "macos-aarch64", "Herdr.app/Contents/Resources"),
+            ("Darwin", "arm64", "macos-aarch64", "Quoterm.app/Contents/Resources"),
             ("MINGW64_NT", "x86_64", "windows-x86_64", "herdr-app"),
         ):
             with self.subTest(target=target):

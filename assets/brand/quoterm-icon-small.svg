@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Quoterm</title>
+  <!-- Quoterm mark B1: a Q ring with a diagonal tail and two angular cat ears.
+       Drawn by hand in ring-centred units and placed with one transform.
+       scripts/brand-assets renders every raster from these files. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#15161D"/>
+      <stop offset="1" stop-color="#0A0B10"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="192" fill="url(#g)"/>
+  <g fill="#F9EEDC" transform="translate(508 514) scale(1.14)">
+    <path fill-rule="evenodd" d="M-286 0a286 286 0 1 0 572 0a286 286 0 1 0-572 0ZM-176 0a176 176 0 1 0 352 0a176 176 0 1 0-352 0Z"/>
+    <path d="M95 75L300 280L268 312L192 312L15 135Z"/>
+    <path d="M-268 -300L-228 -100L-80 -258Z"/>
+    <path d="M268 -300L228 -100L80 -258Z"/>
+  </g>
+</svg>

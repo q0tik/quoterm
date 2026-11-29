@@ -1,9 +1,10 @@
-# Installs the Herdr app on Windows, and herdr-core if there's none yet:
+# Installs the Quoterm app on Windows, and herdr-core if there's none yet:
 #
-#   powershell -c "irm https://releases.herdr.dev/app/install.ps1 | iex"
+#   powershell -c "irm <feed>/app/install.ps1 | iex"
 #
-# The app into %LOCALAPPDATA%\Programs\herdr-app (added to your PATH for
-# `herdr-app`), Herdr in the Start menu. The core, with its own installer,
+# Quoterm has no release feed yet: HERDR_RELEASES_URL must name one (or a
+# test server). The app into %LOCALAPPDATA%\Programs\herdr-app (added to your
+# PATH for `herdr-app`), Quoterm in the Start menu. The core, with its own installer,
 # only if none is there yet; the app keeps it current after that. Running it
 # again updates the app (an open one keeps running until it quits). No admin
 # needed. HERDR_RELEASES_URL points elsewhere (tests).
@@ -14,9 +15,11 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 # throw, not exit: under `irm | iex`, exit would close the person's window.
-function Fail($why) { throw "herdr: $why" }
+function Fail($why) { throw "quoterm: $why" }
 
-$releases = if ($env:HERDR_RELEASES_URL) { $env:HERDR_RELEASES_URL.TrimEnd("/") } else { "https://releases.herdr.dev" }
+# No default: Herdr's feed would install Herdr, not Quoterm.
+if (-not $env:HERDR_RELEASES_URL) { Fail "Quoterm has no release feed yet; build it from source: https://github.com/q0tik/quoterm#build-from-source" }
+$releases = $env:HERDR_RELEASES_URL.TrimEnd("/")
 $dir = Join-Path $env:LOCALAPPDATA "Programs\herdr-app"
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -ne "AMD64") { Fail "no build for $arch Windows yet (x64 only)" }
@@ -27,7 +30,7 @@ if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue) -or -not (Test-Pat
     Fail "needs curl.exe and tar.exe (Windows 10 1803 or newer)"
 }
 
-$tmp = Join-Path ([IO.Path]::GetTempPath()) "herdr-install-$PID"
+$tmp = Join-Path ([IO.Path]::GetTempPath()) "quoterm-install-$PID"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     curl.exe -fsSL "$releases/app/latest.json" -o "$tmp\latest.json"
@@ -44,7 +47,7 @@ try {
     $plain = $t.url.StartsWith("$releases/", [StringComparison]::Ordinal) -and $t.url.IndexOfAny([char[]]"?#") -lt 0
     $download = if ($plain) { "$($t.url)?src=$src" } else { $t.url }
 
-    Write-Host "Installing Herdr $($m.version) for $target..."
+    Write-Host "Installing Quoterm $($m.version) for $target..."
     curl.exe -fsSL $download -o "$tmp\app.tar.gz"
     if ($LASTEXITCODE) { Fail "download failed: $($t.url)" }
     # .NET, not Get-FileHash: that one fails when PowerShell 7 starts 5.1.
@@ -63,8 +66,13 @@ try {
     Remove-Item -Recurse -Force "$dir.old" -ErrorAction SilentlyContinue
 
     $exe = Join-Path $dir "herdr-app.exe"
-    $menu = Join-Path ([Environment]::GetFolderPath("Programs")) "Herdr.lnk"
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($menu)
+    $programs = [Environment]::GetFolderPath("Programs")
+    $shell = New-Object -ComObject WScript.Shell
+    # Earlier builds named the shortcut Herdr.lnk: drop ours so Start shows one entry.
+    $old = Join-Path $programs "Herdr.lnk"
+    if ((Test-Path $old) -and ($shell.CreateShortcut($old).TargetPath -ieq $exe)) { Remove-Item -Force $old }
+    $menu = Join-Path $programs "Quoterm.lnk"
+    $link = $shell.CreateShortcut($menu)
     $link.TargetPath = $exe
     $link.WorkingDirectory = $env:USERPROFILE
     $link.Description = "Terminals and coding agents that keep running"
@@ -92,11 +100,11 @@ try {
             $env:HERDR_RELEASES_URL = $releases
             Invoke-RestMethod "$releases/core/install.ps1" | Invoke-Expression
         } catch {
-            Write-Host "herdr-core didn't install; Herdr will offer it when it opens."
+            Write-Host "herdr-core didn't install; Quoterm will offer it when it opens."
         }
     }
 
-    Write-Host "Herdr is installed. Open it from the Start menu, or run: herdr-app"
+    Write-Host "Quoterm is installed. Open it from the Start menu, or run: herdr-app"
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
