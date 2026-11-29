@@ -9,11 +9,18 @@
 #
 # make: the folder and every missing link; prints `linked <name>` or `kept
 # <name>` (already there: never replaced). Safe to run again.
-# check: changes nothing; prints `copy <name>` for a shared setting the
-# account holds as its own file or folder instead of a link, `missing <name>`
-# for one it has no link to (made in the shared folder later).
-# link: make, then each `copy` that is a file is kept as <name>.own and linked
-# again; prints `relinked <name>`. Folders are never replaced.
+# check: changes nothing; for each shared setting that isn't linked prints
+#   copy <name>     the account holds it as its own file: link fixes it
+#   taken <name>    the same, but <name>.own is already there: move that away
+#   folder <name>   the account holds it as its own folder: never replaced,
+#                   move it out by hand
+#   missing <name>  no link yet (made in the shared folder later): link fixes it
+# link: make, then each `copy` is kept as <name>.own and linked again; prints
+# `relinked <name>`, and `taken <name>` / `folder <name>` for what it left.
+#
+# A folder that is the shared folder, or inside it, is refused (exit 2) in
+# every mode: linking there would turn the CLI's own settings into links to
+# themselves.
 #
 # Both CLIs write their settings through a link (Claude: settings.json,
 # Codex: config.toml), so links stay links; check and link are for a copy made
@@ -71,6 +78,24 @@ watched() {
   esac
 }
 
+# The real path of $1, through links, also when its last parts don't exist yet.
+real_path() {
+  p=$1
+  rest=
+  while [ ! -d "$p" ]; do
+    rest="/${p##*/}$rest"
+    p=${p%/*}
+    [ -n "$p" ] || p=/
+  done
+  printf '%s%s' "$(cd "$p" && pwd -P)" "$rest"
+}
+
+real_folder=$(real_path "$folder")
+real_shared=$(real_path "$shared")
+case "$real_folder/" in
+  "$real_shared/"*) echo "account-folder: $folder is $shared or inside it: give the account a folder of its own" >&2; exit "$NOT_A_FOLDER" ;;
+esac
+
 if [ "$mode" != check ]; then
   umask 077
   mkdir -p "$folder" || exit 1
@@ -87,16 +112,20 @@ for path in "$shared"/*; do
   if [ -L "$target" ]; then
     [ "$mode" = make ] && echo "kept $name"
   elif [ -e "$target" ]; then
-    case $mode in
-      make) echo "kept $name" ;;
-      check) watched "$name" && echo "copy $name" ;;
-      link)
-        if watched "$name" && [ -f "$target" ] && [ ! -e "$target.own" ] && [ ! -L "$target.own" ] \
-          && mv "$target" "$target.own" && ln -s "$path" "$target"; then
-          echo "relinked $name"
-        fi
-        ;;
-    esac
+    if [ "$mode" = make ]; then
+      echo "kept $name"
+      continue
+    fi
+    watched "$name" || continue
+    if [ ! -f "$target" ]; then
+      echo "folder $name"
+    elif [ -e "$target.own" ] || [ -L "$target.own" ]; then
+      echo "taken $name"
+    elif [ "$mode" = check ]; then
+      echo "copy $name"
+    elif mv "$target" "$target.own" && ln -s "$path" "$target"; then
+      echo "relinked $name"
+    fi
   elif [ "$mode" = check ]; then
     watched "$name" && echo "missing $name"
   elif ln -s "$path" "$target"; then

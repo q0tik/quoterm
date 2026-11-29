@@ -142,6 +142,38 @@ export function codexHomeArgs(p, home) {
   return dir && dir !== `${home}/.codex` ? [dir] : [];
 }
 
+/**
+ * What account-folder.sh check said about an added account's links (exec
+ * result): `{ copies, missing, taken, folders, error }`, or null when it
+ * couldn't run. Exit 2: the folder can't be an account's (`error`).
+ */
+export function linkFindings(result) {
+  if (result?.code === 2) return { copies: [], missing: [], taken: [], folders: [], error: (result.stderr ?? "").trim().replace(/^account-folder: /, "") || "This folder can't be an account's" };
+  if (result?.code !== 0) return null;
+  const lines = String(result.stdout ?? "").split("\n");
+  const named = (word) => lines.filter((l) => l.startsWith(`${word} `)).map((l) => l.slice(word.length + 1).trim()).filter(Boolean);
+  return { copies: named("copy"), missing: named("missing"), taken: named("taken"), folders: named("folder"), error: null };
+}
+
+/**
+ * The note an added account shows when what it shares with `sharedWith`
+ * (~/.claude, ~/.codex) isn't linked: `{ text, relink, manual }`, or null
+ * when all is linked. `relink`: Link again fixes something. `manual`: what
+ * only the person can fix, and how.
+ */
+export function linkNote(found, sharedWith, folder) {
+  if (!found) return null;
+  if (found.error) return { text: found.error, relink: false, manual: [] };
+  const fixable = [...found.copies.map((n) => `${n} (its own copy)`), ...found.missing.map((n) => `${n} (not linked)`)];
+  const manual = [
+    ...found.folders.map((n) => `${n} is this account's own folder, and Link again never replaces a folder: move ${folder}/${n} somewhere else by hand, then Link again.`),
+    ...found.taken.map((n) => `${n} is this account's own copy, but ${n}.own is already there: move ${folder}/${n}.own away by hand, then Link again.`),
+  ];
+  if (fixable.length + manual.length === 0) return null;
+  const all = [...fixable, ...found.folders.map((n) => `${n} (its own folder)`), ...found.taken.map((n) => `${n} (its own copy)`)];
+  return { text: `Not shared with ${sharedWith}: ${all.join(", ")}.`, relink: fixable.length > 0, manual };
+}
+
 /** The account Codex's app-server names in `account/read`: type, email, plan. */
 export function codexIdentity(result) {
   if (result?.code === 127) return { notInstalled: true };

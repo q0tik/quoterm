@@ -62,21 +62,34 @@ open_files() {
   done
 }
 
+# Codex's own ~/.codex is asked last: an added account shares files that live
+# there (plugins, skills through its links), so they mustn't name it first.
+holds_files_in() {
+  d=$(expanded_home "$1")
+  real=$(cd "$d" 2>/dev/null && pwd -P) || return 1
+  printf '%s\n' "$files" | grep -qF -e "$d/" -e "$real/" || return 1
+  CODEX_HOME=$d
+  export CODEX_HOME
+  echo "account=$2"
+}
+
 codex_account() {
   files=$(open_files)
   [ -n "$files" ] || return 0
+  own=$(cd "$HOME/.codex" 2>/dev/null && pwd -P) || own=$HOME/.codex
+  own_place=
   place=0
   for d in "$@"; do
     place=$((place + 1))
-    d=$(expanded_home "$d")
-    real=$(cd "$d" 2>/dev/null && pwd -P) || continue
-    if printf '%s\n' "$files" | grep -qF -e "$d/" -e "$real/"; then
-      CODEX_HOME=$d
-      export CODEX_HOME
-      echo "account=$place"
-      return 0
+    e=$(expanded_home "$d")
+    if [ "$e" = "$HOME/.codex" ] || [ "$(cd "$e" 2>/dev/null && pwd -P)" = "$own" ]; then
+      own_place=${own_place:-$place}
+      continue
     fi
+    holds_files_in "$d" "$place" && return 0
   done
+  [ -n "$own_place" ] && holds_files_in "~/.codex" "$own_place"
+  return 0
 }
 
 codex() {

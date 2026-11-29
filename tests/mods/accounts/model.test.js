@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  accountGroups, accountView, claudeAccountFile, claudeIdentity, codexHomeArgs, codexIdentity, findLimitsMod, isDefault, kindOf, modReads, providersIn, refreshCooling, signInArgv, startArgv, wantsReading, windowRow,
+  accountGroups, accountView, claudeAccountFile, claudeIdentity, codexHomeArgs, codexIdentity, findLimitsMod, isDefault, kindOf, linkFindings, linkNote, modReads, providersIn, refreshCooling, signInArgv, startArgv, wantsReading, windowRow,
 } from "../../../defaults/frame/settings/accounts/model.js";
 
 const NOW = 1793779000;
@@ -158,4 +158,24 @@ test("Start and Sign in: the account's folder through env, the CLI's own login a
   assert.deepEqual(signInArgv(claudeWork, HOME), ["env", `CLAUDE_CONFIG_DIR=${claudeWork.configDir}`, "claude", "auth", "login"]);
   assert.deepEqual(signInArgv(PRIMARY.codex, HOME), ["codex", "login"]);
   assert.ok(!signInArgv(codexWork, HOME).includes("--device-auth"), "the browser sign-in, not device auth");
+});
+
+// QUOTERM: what an added account says when its shared settings aren't linked.
+test("link note: Link again only when it fixes something; a folder or a taken .own says what to do by hand; a shared folder is refused", () => {
+  const W = "/home/pat/.local/share/quoterm/accounts/codex/work";
+  const check = (stdout, code = 0, stderr = "") => linkNote(linkFindings({ code, stdout, stderr }), "~/.codex", W);
+  assert.equal(check(""), null, "all linked");
+  assert.equal(linkNote(linkFindings({ code: 1, stdout: "", stderr: "" }), "~/.codex", W), null, "check couldn't run: nothing said");
+  assert.deepEqual(check("copy config.toml\nmissing prompts\n"), { text: "Not shared with ~/.codex: config.toml (its own copy), prompts (not linked).", relink: true, manual: [] });
+  const stuck = check("folder skills\ntaken AGENTS.md\n");
+  assert.equal(stuck.relink, false, "no button that would do nothing");
+  assert.equal(stuck.text, "Not shared with ~/.codex: skills (its own folder), AGENTS.md (its own copy).");
+  assert.deepEqual(stuck.manual, [
+    `skills is this account's own folder, and Link again never replaces a folder: move ${W}/skills somewhere else by hand, then Link again.`,
+    `AGENTS.md is this account's own copy, but AGENTS.md.own is already there: move ${W}/AGENTS.md.own away by hand, then Link again.`,
+  ]);
+  const both = check("copy config.toml\nfolder skills\n");
+  assert.deepEqual([both.relink, both.manual.length], [true, 1]);
+  const refused = check("", 2, "account-folder: /home/pat/.codex is /home/pat/.codex or inside it: give the account a folder of its own\n");
+  assert.deepEqual(refused, { text: "/home/pat/.codex is /home/pat/.codex or inside it: give the account a folder of its own", relink: false, manual: [] });
 });

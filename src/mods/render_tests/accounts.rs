@@ -479,12 +479,37 @@ fn accounts_list_each_codex_account_with_what_it_can_do(cx: &mut TestAppContext)
         ("codex-limits.sh", MISSING()),
         ("agy-limits.sh", MISSING()),
     ]);
-    let run = opened(cx, &staged, values, files, execs);
+    let run = opened(cx, &staged, values, files.clone(), execs.clone());
     assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
     assert!(run.tree.contains("st-acc-default-codex-work") && run.tree.contains("st-acc-make-default-codex\""), "{}", run.tree);
     for text in ["st-acc-relink-codex-work", "Not shared with ~/.codex: config.toml (its own copy), prompts (not linked)."] {
         assert!(run.tree.contains(text), "{text}: {}", run.tree);
     }
+
+    // Only what Link again can't fix (a folder, a taken .own): no button that does
+    // nothing, but what to do by hand.
+    let files = BTreeMap::from([("/fixture/.claude.json".into(), claude_file(true)), ("/fixture/app/accounts.json".into(), json!(codex_registry(None).to_string()))]);
+    execs.insert("account-folder.sh", json!({"code":0, "stdout":"folder skills\ntaken AGENTS.md\n", "stderr":""}));
+    let mut values = accounts_values();
+    values.insert("shared".into(), json!({"quoterm.limits.state": {}}));
+    let run = opened(cx, &staged, values, files.clone(), execs.clone());
+    assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
+    assert!(run.tree.contains("st-acc-links-codex-work") && !run.tree.contains("st-acc-relink-codex-work"), "{}", run.tree);
+    for text in [
+        "Not shared with ~/.codex: skills (its own folder), AGENTS.md (its own copy).",
+        "move /fixture/.local/share/quoterm/accounts/codex/work/skills somewhere else by hand, then Link again.",
+        "move /fixture/.local/share/quoterm/accounts/codex/work/AGENTS.md.own away by hand, then Link again.",
+    ] {
+        assert!(run.tree.contains(text), "{text}: {}", run.tree);
+    }
+
+    // A folder that is ~/.codex itself (accounts.json edited by hand): said, no button.
+    execs.insert("account-folder.sh", json!({"code":2, "stdout":"", "stderr":"account-folder: /fixture/.codex is /fixture/.codex or inside it: give the account a folder of its own\n"}));
+    let mut values = accounts_values();
+    values.insert("shared".into(), json!({"quoterm.limits.state": {}}));
+    let run = opened(cx, &staged, values, files, execs);
+    assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
+    assert!(run.tree.contains("give the account a folder of its own") && !run.tree.contains("st-acc-relink-codex-work"), "{}", run.tree);
 }
 
 /// The page can't import the limits mod (a mod imports only its own files), so

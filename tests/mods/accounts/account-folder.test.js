@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sharedClaudeConfig } from "../../../defaults/frame/settings/accounts/claude-config.js";
@@ -121,14 +121,14 @@ test("check: links in place → nothing; a setting held as its own copy or not l
     rmSync(join(folder, "plugins"));
     const r = run(home, ["check", provider, folder]);
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.stdout.trim().split("\n").sort(), [`copy ${dir}`, `copy ${file}`, "missing plugins"].sort(), provider);
+    assert.deepEqual(r.stdout.trim().split("\n").sort(), [`copy ${file}`, `folder ${dir}`, "missing plugins"].sort(), provider);
     assert.equal(lstatSync(join(folder, "plugins"), { throwIfNoEntry: false }), undefined, "check changes nothing");
     // A missing folder is no account yet: nothing to say.
     assert.equal(run(home, ["check", provider, join(home, "nowhere")]).stdout, "");
   }
 });
 
-test("link: missing links made, a copied settings file kept as .own and linked again; folders and an existing .own left alone", () => {
+test("link: missing links made, a copied settings file kept as .own and linked again; folders and an existing .own left alone and named", () => {
   const home = fakeCodexHome();
   const folder = codexFolderOf(home);
   run(home, ["make", "codex", folder]);
@@ -142,12 +142,33 @@ test("link: missing links made, a copied settings file kept as .own and linked a
   rmSync(join(folder, "rules"));
   const r = run(home, ["link", "codex", folder]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.stdout.trim().split("\n").sort(), ["linked rules", "relinked config.toml"]);
+  assert.deepEqual(r.stdout.trim().split("\n").sort(), ["folder skills", "linked rules", "relinked config.toml", "taken AGENTS.md"]);
   assert.equal(readlinkSync(join(folder, "config.toml")), join(home, ".codex", "config.toml"));
   assert.equal(readFileSync(join(folder, "config.toml.own"), "utf8"), "own config.toml\n");
   assert.equal(lstatSync(join(folder, "AGENTS.md")).isSymbolicLink(), false, "its .own is taken: not replaced");
   assert.equal(lstatSync(join(folder, "skills")).isSymbolicLink(), false, "a folder is never replaced");
-  assert.deepEqual(run(home, ["check", "codex", folder]).stdout.trim().split("\n").sort(), ["copy AGENTS.md", "copy skills"]);
+  assert.deepEqual(run(home, ["check", "codex", folder]).stdout.trim().split("\n").sort(), ["folder skills", "taken AGENTS.md"]);
+});
+
+test("the shared folder itself, or a folder inside it (also through a link), is refused in every mode and left as it is", () => {
+  for (const [provider, homeOf, sharedName, file] of [["codex", fakeCodexHome, ".codex", "config.toml"], ["claude", fakeHome, ".claude", "settings.json"]]) {
+    const home = homeOf();
+    const shared = join(home, sharedName);
+    writeFileSync(join(shared, file), "mine\n");
+    symlinkSync(shared, join(home, "alias"));
+    for (const folder of [shared, `${shared}/`, join(shared, "accounts", "work"), join(home, "alias"), join(home, "alias", "work")]) {
+      for (const mode of ["make", "check", "link"]) {
+        const r = run(home, [mode, provider, folder]);
+        assert.deepEqual([r.status, r.stdout], [2, ""], `${provider} ${mode} ${folder}`);
+        assert.match(r.stderr, /folder of its own/);
+      }
+    }
+    assert.equal(lstatSync(join(shared, file)).isSymbolicLink(), false, "the CLI's own settings stay a file");
+    assert.equal(readFileSync(join(shared, file), "utf8"), "mine\n");
+    assert.equal(lstatSync(join(shared, "accounts"), { throwIfNoEntry: false }), undefined, "nothing made inside");
+    // A sibling whose name only starts the same is a folder of its own.
+    assert.equal(run(home, ["make", provider, `${shared}-work`]).status, 0);
+  }
 });
 
 test("claude config: the person's choices and MCP servers, never the account, its key helper or history", () => {

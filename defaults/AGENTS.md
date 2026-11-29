@@ -1091,7 +1091,10 @@ Both CLIs save their settings through the links (Claude `settings.json`,
 Codex `config.toml`), so a change made on any account reaches `~/.claude` or
 `~/.codex`. When a shared setting has become an account's own file anyway, or
 a new one appeared in `~/.claude` / `~/.codex`, Accounts says so with **Link
-again** (the file is kept as `<name>.own`; folders are never replaced). The
+again** (the file is kept as `<name>.own`; folders are never replaced: what
+it can't fix, a folder or a `<name>.own` already there, the page says how to
+fix by hand). An account folder that is `~/.claude` or `~/.codex` itself, or
+inside it, is refused. The
 folder script is `frame/settings/accounts/account-folder.sh make|check|link
 <claude|codex> <folder>`.
 

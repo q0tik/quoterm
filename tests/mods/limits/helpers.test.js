@@ -205,6 +205,25 @@ test("session helper, codex: a real process holding its CODEX_HOME's database op
   }
 });
 
+test("session helper, codex: Codex's own ~/.codex is asked last, so a shared plugin open under it doesn't hide an added account", () => {
+  const home = mkdtempSync(join(tmpdir(), "ul-home-"));
+  const own = join(home, ".codex");
+  const work = join(home, ".local", "share", "quoterm", "accounts", "codex", "work");
+  mkdirSync(join(own, "plugins", "cache"), { recursive: true });
+  mkdirSync(work, { recursive: true });
+  const plugin = join(own, "plugins", "cache", "tool.js");
+  const workDb = join(work, "logs_2.sqlite");
+  const ownDb = join(own, "logs_2.sqlite");
+  for (const f of [plugin, workDb, ownDb]) writeFileSync(f, "");
+  const ask = (files, dirs) => session(["codex", "123", "", "", ...dirs], { HOME: home, PATH: `${fakeTools(files)}:${process.env.PATH}` }).stdout.split("\n")[0];
+  // Codex's own login listed first (as the bar lists it), the agent on Work, holding a shared plugin open.
+  assert.equal(ask([plugin, workDb], ["~/.codex", work]), "account=2");
+  assert.equal(ask([plugin, workDb], [own, work]), "account=2", "spelled out, the same");
+  // On Codex's own login: still named, by its own place.
+  assert.equal(ask([plugin, ownDb], ["~/.codex", work]), "account=1");
+  assert.equal(ask([ownDb], [work, "~/.codex"]), "account=2");
+});
+
 test("session helper, codex: no open session file → exit 1, never a guess", () => {
   const r = session(["codex", "123"], { PATH: `${fakeTools(null)}:${process.env.PATH}` });
   assert.deepEqual([r.status, r.stdout], [1, ""]);

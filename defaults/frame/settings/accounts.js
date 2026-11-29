@@ -32,7 +32,7 @@ import { runSh } from "./accounts/limits/io/sh.js";
 import { crashedState, fetchedState, NEVER_FETCHED } from "./accounts/limits/lib/fetch-state.js";
 import {
   KEY_PREFS, KEY_REFRESH, KEY_STATE, LIMITS_MOD, MOD_REFRESH_WAIT_MS,
-  ACCOUNT_KINDS, SIGN_IN_RUN, accountGroups, claudeAccountFile, claudeIdentity, codexHomeArgs, codexIdentity, findLimitsMod, kindOf, modReads, providersIn, refreshCooling, signInArgv, startArgv, wantsReading,
+  ACCOUNT_KINDS, SIGN_IN_RUN, accountGroups, claudeAccountFile, claudeIdentity, codexHomeArgs, codexIdentity, findLimitsMod, kindOf, linkFindings, linkNote, modReads, providersIn, refreshCooling, signInArgv, startArgv, wantsReading,
 } from "./accounts/model.js";
 import { KEY_ACCOUNTS, REGISTRY_FILE, addAccount, parseRegistry, registryData, registryText, setDefault, setHidden } from "./accounts/limits/lib/registry.js";
 import { sharedClaudeConfig } from "./accounts/claude-config.js";
@@ -75,7 +75,7 @@ class Accounts {
     this.registry = parseRegistry(shared(KEY_ACCOUNTS) ?? null);
     this.registryRaw = undefined; // accounts.json as last read; undefined: not read yet
     this.adding = null; // { provider, busy } while the name form is open
-    this.links = {}; // added account id -> { copies, missing }: what isn't linked
+    this.links = {}; // added account id -> linkFindings(): what isn't linked
     this.problem = null; // what went wrong with the last account change
     this.problemFor = null; // the CLI whose group shows it
     this.showHidden = {}; // CLI -> its hidden accounts are listed
@@ -188,13 +188,9 @@ class Accounts {
   checkLinks(cx) {
     for (const a of this.registry.accounts.filter((a) => !a.hidden)) {
       cx.spawn(async (later) => {
-        let found = { copies: [], missing: [] };
+        let found = null;
         try {
-          const r = await this.folder("check", a);
-          if (r.code === 0) {
-            const named = (word) => r.stdout.split("\n").filter((l) => l.startsWith(`${word} `)).map((l) => l.slice(word.length + 1).trim());
-            found = { copies: named("copy"), missing: named("missing") };
-          }
+          found = linkFindings(await this.folder("check", a));
         } catch {}
         this.links[a.id] = found;
         later.notify();
@@ -239,6 +235,7 @@ class Accounts {
   }
 
   refresh(cx) {
+    this.checkLinks(cx);
     const providers = this.providers();
     for (const p of providers) this.readAccount(p, cx);
     this.read(providers, cx);
@@ -352,15 +349,17 @@ class Accounts {
       .when(added != null, (e) => e.child(this.action(t, `st-acc-hide-${a.id}`, "Hide", (cx) => this.hide(a.id, true, cx))));
   }
 
-  // An added account that holds a shared setting as its own copy, or misses a link.
+  // An added account that holds a shared setting as its own copy, or misses a
+  // link: Link again when that fixes it, and what to do by hand when it can't.
   linkNote(t, a) {
     const added = this.registry.accounts.find((x) => x.id === a.id);
-    const found = added ? this.links[a.id] : null;
-    if (!found || found.copies.length + found.missing.length === 0) return null;
-    const what = [...found.copies.map((n) => `${n} (its own copy)`), ...found.missing.map((n) => `${n} (not linked)`)].join(", ");
-    return h_flex().id(`st-acc-links-${a.id}`).gap(8).items_center()
-      .child(div().flex_1().min_w(0).text_size(12).text_color(t.done ?? t.dim).child(`Not shared with ${SHARED_WITH[a.kind]}: ${what}.`))
-      .child(this.action(t, `st-acc-relink-${a.id}`, "Link again", (cx) => this.relink(added, cx)));
+    const note = added ? linkNote(this.links[a.id], SHARED_WITH[a.kind], added.configDir) : null;
+    if (!note) return null;
+    return v_flex().id(`st-acc-links-${a.id}`).gap(4)
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.done ?? t.dim).child(note.text))
+        .when(note.relink, (e) => e.child(this.action(t, `st-acc-relink-${a.id}`, "Link again", (cx) => this.relink(added, cx)))))
+      .children(note.manual.map((line, i) => div().id(`st-acc-links-manual-${a.id}-${i}`).text_size(12).text_color(t.dim).child(line)));
   }
 
   account(t, a, p, multi) {
