@@ -45,6 +45,12 @@ pub fn is_quoterm_core(version: &str) -> bool {
     version.trim_start_matches("hc ").split_once("-qt.").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// What people see a core called: "Quoterm core" only for Quoterm's own
+/// (`X.Y.Z-qt.N`), so Herdr's core is never passed off as Quoterm's.
+pub fn core_name(version: &str) -> &'static str {
+    if is_quoterm_core(version) { "Quoterm core" } else { "herdr-core" }
+}
+
 /// What `hc update` gets to bring a core at `have` to `target`.
 /// Herdr's own core (no `-qt.`) can't take a `-qt.N` release name and sorts
 /// Quoterm's 0.1.22-qt.1 level with its 0.1.22: it moves to Quoterm's core
@@ -399,6 +405,9 @@ mod tests {
         for theirs in ["0.1.22", "hc 0.1.22", "0.1.22-rc.1", "0.1.22-qt.", "0.1.22-qt.x"] {
             assert!(!is_quoterm_core(theirs), "{theirs}");
         }
+        assert_eq!(core_name("0.1.22-qt.2"), "Quoterm core");
+        assert_eq!(core_name("0.1.22"), "herdr-core");
+        assert_eq!(core_name(""), "herdr-core");
     }
 
     #[test]
