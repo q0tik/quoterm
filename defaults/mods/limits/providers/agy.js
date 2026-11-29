@@ -4,10 +4,12 @@ const SOURCE = "agy CLI";
 const NO_REPLY = "No reply from agy";
 const USAGE_FAILED = "agy could not read usage";
 const NO_LIMITS = "No limits in agy's quota";
+// QUOTERM: each report names its problem, so Settings → Accounts can say what to do.
+const named = (problem, report) => ({ ...report, problem });
 const PROBLEMS = {
-  "old-version": (now) => unavailableReport(SOURCE, "Needs agy 1.1.11 or newer", now),
-  "signed-out": (now) => unavailableReport(SOURCE, "Sign in to agy to see its limits", now),
-  unreachable: (now) => errorReport(SOURCE, "agy couldn't reach Antigravity", now),
+  "old-version": (now) => named("old-version", unavailableReport(SOURCE, "Needs agy 1.1.11 or newer", now)),
+  "signed-out": (now) => named("signed-out", unavailableReport(SOURCE, "Sign in to agy to see its limits", now)),
+  unreachable: (now) => named("unreachable", errorReport(SOURCE, "agy couldn't reach Antigravity", now)),
 };
 const HOUR_S = 3600;
 const WEEK_S = 7 * 24 * HOUR_S;

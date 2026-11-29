@@ -1,0 +1,124 @@
+// QUOTERM: Settings → Accounts, what it shows (defaults/frame/settings/accounts/model.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  accountGroups, accountView, claudeAccountFile, claudeIdentity, codexIdentity, findLimitsMod, isDefault, modReads, providersIn, refreshCooling, wantsReading, windowRow,
+} from "../../../defaults/frame/settings/accounts/model.js";
+
+const NOW = 1793779000;
+const HOME = "/home/pat";
+const claude = { id: "claude", name: "Claude", helper: "helpers/claude-usage.sh" };
+const codex = { id: "codex", name: "Codex", helper: "helpers/codex-limits.sh" };
+const agy = { id: "agy", name: "Antigravity", helper: "helpers/agy-limits.sh" };
+const report = (status, extra = {}) => ({ status, message: null, plan: null, observedAt: NOW, source: "t", windows: [], ...extra });
+const win = (id, percent, resetsAt, durationSec = 5 * 3600) => ({ id, short: id, long: id, percent, resetsAt, durationSec });
+
+test("the limits mod is found anywhere in a layout, with its props", () => {
+  const layout = { children: [{ content: { mod: "tabs" } }, { children: [{ content: { mod: "limits", props: { claudeAccounts: [{ configDir: "~/.claude-work" }] } } }] }] };
+  assert.deepEqual(findLimitsMod(layout), { props: { claudeAccounts: [{ configDir: "~/.claude-work" }] } });
+  assert.deepEqual(findLimitsMod({ content: { mod: "limits" } }), { props: {} });
+  assert.equal(findLimitsMod({ children: [{ content: { mod: "usage-limits" } }] }), null);
+  // The copy Herdr makes when the person edited the shipped mod reads the same keys.
+  assert.deepEqual(findLimitsMod({ content: { mod: "limits-edited", props: { border: false } } }), { props: { border: false } });
+  assert.deepEqual(findLimitsMod({ content: { mod: "limits-edited-2" } }), { props: {} });
+  for (const mod of ["limits-copy", "my-limits", "limits-edited-x"]) assert.equal(findLimitsMod({ content: { mod } }), null, mod);
+  assert.equal(findLimitsMod(null), null);
+});
+
+test("the accounts listed are the limits mod's own", () => {
+  assert.deepEqual(providersIn(null).map((p) => p.id), ["claude", "codex", "agy"]);
+  const mod = { props: { claudeAccounts: [{ configDir: "~/.claude" }, { configDir: "~/.claude-work", name: "Work" }] } };
+  assert.deepEqual(providersIn(mod).map((p) => [p.id, p.name]), [["claude", "Claude"], ["claude-work", "Work"], ["codex", "Codex"], ["agy", "Antigravity"]]);
+});
+
+test("the mod reads a provider it shows on the bar or in the panel", () => {
+  const mod = { props: {} };
+  assert.equal(modReads(null, null, claude), false);
+  assert.equal(modReads(mod, null, claude), true);
+  assert.equal(modReads(mod, { hidden: ["claude"] }, claude), true);
+  assert.equal(modReads(mod, { hidden: ["claude"], panelHidden: ["claude"] }, claude), false);
+});
+
+test("a reading older than the mod's interval, or none, is read again on open", () => {
+  assert.equal(wantsReading(undefined, NOW), true);
+  assert.equal(wantsReading({ report: null, lastGood: null, installed: false }, NOW), true);
+  assert.equal(wantsReading({ report: report("ok"), installed: true }, NOW + 60), false);
+  assert.equal(wantsReading({ report: report("error"), installed: true }, NOW + 5 * 60), true);
+  assert.equal(refreshCooling(Date.now() - 10_000, Date.now()), true);
+  assert.equal(refreshCooling(Date.now() - 31_000, Date.now()), false);
+  assert.equal(refreshCooling(undefined, Date.now()), false);
+});
+
+test("Claude's account is its oauthAccount, and nothing else from the file", () => {
+  const file = JSON.stringify({ primaryApiKey: "sk-ant-x", oauthAccount: { emailAddress: "pat@example.com", displayName: "Pat", organizationName: "Org", accountUuid: "u" } });
+  assert.deepEqual(claudeIdentity(file), { email: "pat@example.com", name: "Pat", org: "Org", kind: null });
+  assert.deepEqual(claudeIdentity(JSON.stringify({ numStartups: 1 })), { signedOut: true });
+  assert.deepEqual(claudeIdentity(null), { signedOut: true });
+  assert.equal(claudeIdentity("{ half"), null);
+  assert.equal(claudeAccountFile(claude, HOME), "/home/pat/.claude.json");
+  assert.equal(claudeAccountFile({ ...claude, configDir: "~/.claude-work/" }, HOME), "/home/pat/.claude-work/.claude.json");
+});
+
+test("Codex's account comes from its app-server, without ids", () => {
+  const reply = (account) => ({ code: 0, stdout: `${JSON.stringify({ id: 3, result: { account, userId: "user-x" } })}\n` });
+  assert.deepEqual(codexIdentity(reply({ type: "chatgpt", email: "pat@example.com", planType: "plus", workspaceName: null })), { email: "pat@example.com", name: null, org: null, kind: "ChatGPT", plan: "plus" });
+  assert.deepEqual(codexIdentity(reply({ type: "apiKey" })), { email: null, name: null, org: null, kind: "API key" });
+  assert.deepEqual(codexIdentity(reply(null)), { signedOut: true });
+  assert.deepEqual(codexIdentity({ code: 127, stdout: "" }), { notInstalled: true });
+  assert.equal(codexIdentity({ code: 1, stdout: "" }), null);
+  assert.equal(codexIdentity({ code: 0, stdout: "garbage" }), null);
+});
+
+test("the default account is the CLI's own login", () => {
+  assert.equal(isDefault(claude, HOME), true);
+  assert.equal(isDefault({ ...claude, configDir: "~/.claude" }, HOME), true);
+  assert.equal(isDefault({ ...claude, configDir: "~/.claude-work" }, HOME), false);
+});
+
+test("a window shows its use, its pace and when it resets", () => {
+  const row = windowRow(win("5h", 34, NOW + 2 * 3600 + 600), NOW);
+  assert.deepEqual([row.percent, row.level, row.resets], ["34%", "ok", "resets in 2h 10m"]);
+  assert.ok(row.fill > 0.33 && row.fill < 0.35 && row.tick > 0 && row.hint.includes("of the time has passed"));
+  assert.equal(windowRow(win("wk", 95, NOW + 60, 7 * 86400), NOW).level, "hot");
+  // agy's unused window: `notStarted` and no reset (now), or a reset at the epoch (older readings).
+  for (const w of [{ ...win("3p", 0, null), notStarted: true }, win("3p", 0, 0)]) {
+    const row = windowRow(w, NOW);
+    assert.deepEqual([row.resets, row.percent, row.fill, row.tick], ["not started", "0%", 0, null], JSON.stringify(w));
+  }
+  assert.equal(windowRow(win("5h", 40, NOW - 5), NOW).resets, "reset, read again");
+  assert.equal(windowRow({ ...win("x", 10, null), durationSec: null }, NOW).resets, "");
+});
+
+test("each state an account can be in", () => {
+  const signedIn = { email: "pat@example.com", name: "Pat", org: null, kind: null };
+  const ok = accountView(claude, { report: report("ok", { plan: "max", windows: [win("5h", 3, NOW + 60)] }), installed: true }, signedIn, NOW + 30, { home: HOME });
+  assert.deepEqual([ok.state, ok.title, ok.plan, ok.isDefault, ok.note, ok.rows.length], ["ok", "pat@example.com", "Max", true, "Updated just now", 1]);
+
+  const missing = accountView(codex, { report: null, lastGood: null, installed: false }, null, NOW);
+  assert.deepEqual([missing.state, missing.message, missing.title], ["not-installed", "the Codex CLI isn't installed", null]);
+  assert.equal(accountView(codex, undefined, { notInstalled: true }, NOW).state, "not-installed");
+
+  const out = accountView(claude, { report: report("error", { message: "Not logged in" }), installed: true }, { signedOut: true }, NOW);
+  assert.deepEqual([out.state, out.message], ["signed-out", "Not signed in"]);
+  const agyOut = accountView(agy, { report: report("unavailable", { message: "Sign in", problem: "signed-out" }), installed: true }, undefined, NOW);
+  assert.equal(agyOut.state, "signed-out");
+  // A reading wins over a stale "signed out" (e.g. an API key in the environment).
+  assert.equal(accountView(claude, { report: report("ok"), installed: true }, { signedOut: true }, NOW).state, "ok");
+
+  const old = accountView(agy, { report: report("unavailable", { message: "Needs agy 1.1.11 or newer", problem: "old-version" }), installed: true }, undefined, NOW);
+  assert.deepEqual([old.state, old.hint], ["old-version", "Update it with agy update, then refresh."]);
+
+  const lastGood = report("ok", { plan: "plus", observedAt: NOW - 7200, windows: [win("5h", 50, NOW + 600)] });
+  const failing = accountView(codex, { report: report("error", { message: "Codex app-server didn't answer" }), lastGood, installed: true }, null, NOW);
+  assert.deepEqual([failing.state, failing.message, failing.dim, failing.note, failing.plan, failing.rows.length], ["error", "Codex app-server didn't answer", true, "Last reading 2 h ago", "Plus", 1]);
+
+  assert.deepEqual([accountView(claude, undefined, null, NOW, { reading: true }).state, accountView(claude, undefined, null, NOW, { reading: true }).message], ["loading", "Reading limits…"]);
+  assert.equal(accountView(agy, { report: report("ok"), installed: true }, undefined, NOW).title, "Signed in");
+});
+
+test("accounts are grouped under their CLI, Claude first", () => {
+  const providers = providersIn({ props: { claudeAccounts: [{ configDir: "~/.claude" }, { configDir: "~/.claude-work" }] } });
+  const groups = accountGroups(providers, {}, {}, NOW, { home: HOME });
+  assert.deepEqual(groups.map((g) => [g.id, g.accounts.map((a) => a.id)]), [["claude", ["claude", "claude-work"]], ["codex", ["codex"]], ["agy", ["agy"]]]);
+  assert.deepEqual(groups[0].accounts.map((a) => a.isDefault), [true, false]);
+});
