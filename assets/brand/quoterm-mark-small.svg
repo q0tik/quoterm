@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Quoterm</title>
+  <!-- Quoterm mark B1: a Q ring with a diagonal tail and two angular cat ears.
+       Drawn by hand in ring-centred units and placed with one transform.
+       scripts/brand-assets renders every raster from these files. -->
+  <g fill="#F9EEDC" transform="translate(506 500) scale(1.26)">
+    <path fill-rule="evenodd" d="M-286 0a286 286 0 1 0 572 0a286 286 0 1 0-572 0ZM-176 0a176 176 0 1 0 352 0a176 176 0 1 0-352 0Z"/>
+    <path d="M95 75L300 280L268 312L192 312L15 135Z"/>
+    <path d="M-268 -300L-228 -100L-80 -258Z"/>
+    <path d="M268 -300L228 -100L80 -258Z"/>
+  </g>
+</svg>

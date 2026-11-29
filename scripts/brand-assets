@@ -1,0 +1,128 @@
+#!/bin/bash
+# Renders every Quoterm brand raster from the vector sources in assets/brand/.
+#
+#   scripts/brand-assets          -> rewrite the committed icons and images
+#   scripts/brand-assets sheet    -> also write assets/brand/comparison.png
+#                                    (needs the B1 source raster in $QUOTERM_B1)
+#
+# Sources:
+#   quoterm-mark.svg        the mark alone, ivory on transparent (master)
+#   quoterm-mark-small.svg  heavier strokes, no tip rounding, for 16-32 px
+#   quoterm-icon.svg        the app tile: graphite with the ivory mark
+#   quoterm-icon-small.svg  the same tile with the small mark
+#
+# Needs rsvg-convert (librsvg) and ImageMagick 7 (magick). macOS adds
+# iconutil (ICNS) and Google Chrome (the DMG background, rendered from
+# distribution/macos/dmg/background.html); without them those are skipped.
+# The Win98 look has its own pixel generator: defaults/mods/win98/art/generate.ts.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for tool in rsvg-convert magick; do
+  command -v "$tool" >/dev/null || { echo "brand-assets: $tool is missing" >&2; exit 1; }
+done
+
+brand=assets/brand
+work=$(mktemp -d "${TMPDIR:-/tmp}/quoterm-brand.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# svg size out: one square PNG. Small sizes use the small mark.
+render() {
+  local svg=$1 size=$2 out=$3
+  rsvg-convert -w "$size" -h "$size" "$svg" -o "$out"
+}
+tile() {
+  local size=$1 out=$2
+  if ((size <= 32)); then render "$brand/quoterm-icon-small.svg" "$size" "$out"
+  else render "$brand/quoterm-icon.svg" "$size" "$out"; fi
+}
+
+# Linux launcher and the Windows package icon: the tile as a vector.
+cp "$brand/quoterm-icon.svg" assets/icons/herdr-ui-icon-clean.svg
+
+# Setup screen (48 logical px) and other 1024 uses.
+tile 1024 assets/icons/herdr-ui-icon-clean.png
+
+# Welcome, What's New and the sidebar (20-24 logical px, up to 3x).
+# A tile, not the bare mark: ivory alone vanishes on a light theme.
+tile 160 defaults/frame/welcome/herdr.png
+
+# macOS: Finder, Dock, the app switcher and the DMG volume.
+if command -v iconutil >/dev/null; then
+  set_dir="$work/Quoterm.iconset"
+  mkdir -p "$set_dir"
+  for pt in 16 32 128 256 512; do
+    tile "$pt" "$set_dir/icon_${pt}x${pt}.png"
+    tile $((pt * 2)) "$set_dir/icon_${pt}x${pt}@2x.png"
+  done
+  iconutil -c icns "$set_dir" -o assets/icons/Herdr.icns
+else
+  echo "brand-assets: no iconutil (not macOS): assets/icons/Herdr.icns left as is" >&2
+fi
+
+# Windows: the program file, its shortcut and the window class.
+ico=()
+for px in 16 24 32 48 64 256; do
+  tile "$px" "$work/ico-$px.png"
+  ico+=("$work/ico-$px.png")
+done
+magick "${ico[@]}" assets/icons/herdr-app.ico
+
+# The DMG window background: the mark as a faint mask, paw prints, the label.
+chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+dmg=distribution/macos/dmg
+sed 's/#F9EEDC/currentColor/' "$brand/quoterm-mark.svg" > "$dmg/mark.svg"
+if [[ -x $chrome ]] && command -v python3 >/dev/null; then
+  # Over http: Chrome won't apply a CSS mask loaded from file://.
+  port=$((20000 + RANDOM % 20000))
+  python3 -m http.server "$port" --bind 127.0.0.1 --directory "$dmg" >/dev/null 2>&1 &
+  server=$!
+  trap 'kill $server 2>/dev/null; wait $server 2>/dev/null; rm -rf "$work"' EXIT
+  for _ in {1..50}; do curl -fs "http://127.0.0.1:$port/background.html" >/dev/null && break; sleep 0.1; done
+  for scale in 1 2; do
+    out="$dmg/background.png"; ((scale == 2)) && out="$dmg/background@2x.png"
+    "$chrome" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=$scale \
+      --window-size=660,400 --screenshot="$work/bg.png" "http://127.0.0.1:$port/background.html" >/dev/null 2>&1
+    magick "$work/bg.png" -crop $((660 * scale))x$((400 * scale))+0+0 +repage -alpha off "$out"
+  done
+else
+  echo "brand-assets: no Google Chrome or python3: DMG backgrounds left as is" >&2
+fi
+
+if [[ ${1:-} == sheet ]]; then
+  # Rows: the B1 source raster, then this vector, on a light and a dark
+  # background. Columns: 512 and 128 px as they are; 32 and 16 px as they are
+  # (top left) and enlarged pixel for pixel (8x and 16x).
+  src=${QUOTERM_B1:?set QUOTERM_B1 to the B1 source raster (b1.png)}
+  font=()
+  [[ -f /System/Library/Fonts/Helvetica.ttc ]] && font=(-font /System/Library/Fonts/Helvetica.ttc)
+  rows=()
+  for bg in '#f4f4f2' '#1e1f24'; do
+    fg='#555555'; [[ $bg == '#1e1f24' ]] && fg='#aaaaaa'
+    for kind in src ours; do
+      cells=()
+      for px in 512 128 32 16; do
+        one="$work/$kind-$px.png"
+        if [[ $kind == src ]]; then magick "$src" -resize ${px}x${px} "$one"; else tile "$px" "$one"; fi
+        cell="$work/cell-$kind-$px-${bg#\#}.png"
+        if ((px <= 32)); then
+          zoom=$((256 / px))
+          magick -size 560x560 "xc:$bg" \( "$one" -filter point -resize $((zoom * 100))% \) -gravity center -composite \
+            "$one" -gravity northwest -geometry +24+24 -composite "$cell"
+          label="$px px (and ${zoom}x)"
+        else
+          magick -size 560x560 "xc:$bg" "$one" -gravity center -composite "$cell"
+          label="$px px"
+        fi
+        [[ $kind == src ]] && label="B1 source, $label" || label="vector, $label"
+        magick "$cell" "${font[@]}" -pointsize 18 -fill "$fg" -gravity south -annotate +0+10 "$label" "$cell"
+        cells+=("$cell")
+      done
+      magick "${cells[@]}" +append "$work/row-$kind-${bg#\#}.png"
+      rows+=("$work/row-$kind-${bg#\#}.png")
+    done
+  done
+  magick "${rows[@]}" -append assets/brand/comparison.png
+  echo "brand-assets: assets/brand/comparison.png"
+fi
+echo "brand-assets: done"

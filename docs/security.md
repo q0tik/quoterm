@@ -2,7 +2,7 @@
 
 ## Mods have your access
 
-A mod is trusted JavaScript running inside Herdr. It can run programs with your environment, fetch URLs and read files.
+A mod is trusted JavaScript running inside Quoterm. It can run programs with your environment, fetch URLs and read files.
 The built-in file API limits writes to the app home, but a mod can run a program to write elsewhere. That is not a security boundary.
 Mods can also run programs on connected machines.
 
@@ -16,7 +16,7 @@ The default app home is `~/.config/herdr-app`, including on macOS and Windows (u
 
 This folder holds your settings, keys, layouts, mods, generated agent guide and API types.
 It also holds mod data, shared state, window positions, this screen's focus and zoom, update notes and cached media, and telemetry while enabled.
-Mods may store sensitive data here. Herdr does not encrypt this folder.
+Mods may store sensitive data here. Quoterm does not encrypt this folder.
 The [installed guide's file map](../defaults/AGENTS.md#the-files) explains the files.
 
 Spaces, tabs and splits are stored in each machine's core document, not in the app home.
@@ -29,8 +29,7 @@ Remote connections use SSH through the core.
 
 ## Updates and signing
 
-Installed releases check the Herdr release service, download an update, and check its SHA-256 checksum against the release manifest before unpacking it.
-The app switches to the downloaded version on quit. Source builds do not update themselves.
+Quoterm has no release service yet, so the app never downloads an update of itself (Quoterm's service would replace it with Quoterm). Once Quoterm has one, installed releases will check it, download an update, and check its SHA-256 checksum against the release manifest before unpacking it; the app switches to the downloaded version on quit. Source builds do not update themselves.
 Core updates are handled separately by the core's updater.
 
 A checksum from the same service detects a damaged download; it is not an independent signature on the manifest.
@@ -65,4 +64,4 @@ Ordinary source builds collect locally while enabled but do not send, unless poi
 Telemetry being off does not stop update checks, mod network requests or feedback you choose to send.
 Feedback is drafted for you to review and send, not sent silently.
 
-[Back to Herdr](../README.md)
+[Back to Quoterm](../README.md)
