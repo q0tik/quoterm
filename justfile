@@ -42,7 +42,11 @@ pre-release: test docs-check
 build:
     cargo build --locked
 
-test:
+# QUOTERM: the shipped `limits` mod's own tests (Node 22.15 or newer).
+test-mods:
+    node --test --test-concurrency=4 tests/mods/limits/
+
+test: test-mods
     bun test scripts/changes.test.ts scripts/files.test.ts scripts/machine-add.test.ts scripts/picker.test.ts scripts/palette.test.ts scripts/agents.test.ts scripts/spaces.test.ts scripts/mod-storage.test.ts scripts/worktree.test.ts scripts/settings.test.ts scripts/tabs.test.ts
     cargo test --locked -p herdr-app -p herdr-shell
 

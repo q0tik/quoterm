@@ -146,6 +146,18 @@ jobs:
       - name: Install Bun
         if: matrix.platform == 'linux-x86_64'
         run: curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"
+      # QUOTERM: the shipped limits mod's tests, through the recipe `just test` runs.
+      - name: Install Node
+        if: matrix.platform == 'linux-x86_64'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Install just
+        if: matrix.platform == 'linux-x86_64'
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+      - name: Mod tests
+        if: matrix.platform == 'linux-x86_64'
+        run: just test-mods
       - name: Check documentation
         if: matrix.platform == 'linux-x86_64'
         run: |
