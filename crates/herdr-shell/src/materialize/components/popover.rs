@@ -62,7 +62,7 @@ use gpui_base::{HoverCard, Popover, Popup};
 use crate::{
     engine::ShellRuntime,
     materialize::{
-        Behavior, Children, Slots, StateStyles, dispatch_change, take_slot, tracked_focus,
+        Behavior, Children, LazySlot, Slots, StateStyles, dispatch_change, take_slot, tracked_focus,
         warn_ignored_key, warn_unhonoured_a11y, warn_unread_slots, warn_unsupported,
         warn_without_surface, with_active_and_focus, with_aria, with_gpui_focus, with_hover,
     },
@@ -215,6 +215,7 @@ pub(in crate::materialize) fn hover_card(
     behavior: Behavior,
     states: StateStyles,
     mut slots: Slots,
+    lazy_content: Option<LazySlot>,
     children: Children,
 ) -> AnyElement {
     warn_ignored_key(&behavior, "HoverCard");
@@ -231,7 +232,11 @@ pub(in crate::materialize) fn hover_card(
     );
 
     let trigger = take_slot(&mut slots, "trigger");
-    let content = take_slot(&mut slots, "content");
+    // QUOTERM: built when the card opens (see `materialize_node`), or already
+    // built when there is no snapshot to build it from later.
+    let content: Option<LazySlot> = lazy_content.or_else(|| {
+        take_slot(&mut slots, "content").map(|built| Box::new(move |_: &mut gpui::Window, _: &mut gpui::App| built) as LazySlot)
+    });
     warn_unread_slots(&slots, "HoverCard");
     if trigger.is_none() {
         tracing::warn!(
@@ -250,7 +255,7 @@ pub(in crate::materialize) fn hover_card(
             // the card open while the pointer is inside it. The script's own
             // element goes inside that wrapper, so the styles it wrote land on
             // the inner element and the hover region is the wrapper around it.
-            card.content(move |_, _, _| div().id("content").child(content))
+            card.content(move |_, window, cx| div().id("content").child(content(window, cx)))
         })
         .when_some(behavior.on_open_change, |card, callback| {
             let runtime = Rc::downgrade(runtime);

@@ -1144,8 +1144,11 @@ Rules:
   `from` to animate an element in as it appears: `.opacity(1).transition(
   "opacity", { duration: 160, from: 0 })` fades a panel in each time it
   opens, `.w(n).transition("width", { duration: 550, from: 0 })` grows a
-  bar from empty. Give such an element a stable `.id(...)`. Later changes
-  start from the current value; reduced motion shows the value at once. Timers are for data (a clock, a fetch), and only as often
+  bar from empty. A `HoverCard`'s content is built each time the card opens,
+  so an entrance in it plays on every open. Give such an element a stable
+  `.id(...)`. Later changes start from the current value. With reduced
+  motion a transition shows its value at once and a `.loop(...)` stays at
+  the element's own value. Timers are for data (a clock, a fetch), and only as often
   as what they show changes. Mod timers keep running while the window is
   hidden. To pause a stream or poll, check `window()?.visible` in the timer
   and stop when it turns false. Read it in `render` and restart when true.

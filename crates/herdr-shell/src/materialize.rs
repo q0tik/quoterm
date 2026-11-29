@@ -837,6 +837,22 @@ fn materialize_node(
     // A slot's element is built here, beside the children, so it inherits the
     // same text color: where the component chooses to put it is the component's
     // business, but what it looks like should not depend on that choice.
+    // QUOTERM: a hover card's content is built only when base opens the card
+    // (base calls its builder then), so a state the content samples (an
+    // entrance `from`, a fill growing in) is created on each real open, not
+    // while the card is shut and nothing is drawn.
+    let lazy_content: Option<LazySlot> = match (&component, snapshot) {
+        (Component::HoverCard(_), Some(snapshot)) if std::ptr::eq(arena, snapshot.arena()) => slot_specs
+            .iter()
+            .find(|(name, _)| *name == "content")
+            .map(|(_, slot)| {
+                let (runtime, snapshot, slot) = (Rc::clone(runtime), snapshot.clone(), *slot);
+                Box::new(move |window: &mut Window, cx: &mut App| {
+                    materialize_node(&runtime, Some(&snapshot), snapshot.arena(), slot, inherited, window, cx)
+                }) as LazySlot
+            }),
+        _ => None,
+    };
     let slots: Slots = if matches!(component, Component::Registered(_)) {
         SmallVec::new()
     } else if materializes_slots(&component, &behavior) {
@@ -847,6 +863,7 @@ fn materialize_node(
                     || *name != "content"
                     || behavior.open != Some(false)
             })
+            .filter(|(name, _)| lazy_content.is_none() || *name != "content")
             .map(|(name, slot)| {
                 (
                     *name,
@@ -902,7 +919,7 @@ fn materialize_node(
         ),
         component => materialize_component(
             runtime, snapshot, arena, node, id, component, inherited, refinement, behavior, states,
-            children, slots, slot_specs, window, cx,
+            children, slots, slot_specs, lazy_content, window, cx,
         ),
     }
 }
@@ -1055,6 +1072,7 @@ fn materialize_component(
     children: Children,
     slots: Slots,
     slot_specs: SlotSpecs,
+    lazy_content: Option<LazySlot>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -1459,7 +1477,7 @@ fn materialize_component(
             components::popover::popover(runtime, id, refinement, behavior, states, slots, children)
         }
         Component::HoverCard(id) => components::popover::hover_card(
-            runtime, id, refinement, behavior, states, slots, children,
+            runtime, id, refinement, behavior, states, slots, lazy_content, children,
         ),
         Component::Popup(id) => {
             components::popover::popup(runtime, id, refinement, behavior, states, slots, children)
@@ -1652,6 +1670,9 @@ fn materialize_component(
         ),
     }
 }
+
+/// QUOTERM: a slot built when its component first draws it.
+pub(in crate::materialize) type LazySlot = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
 
 fn materializes_slots(component: &Component, behavior: &Behavior) -> bool {
     // A `NumberInput` skips them for the opposite reason a closed `Collapsible`
@@ -3094,7 +3115,10 @@ fn wake_view_after(delay: Duration, window: &Window, cx: &mut App) {
 /// Applies `loop`s to the refinement; with `frames`, returns the frames and
 /// which one shows now.
 fn apply_loops<'a>(behavior: &'a Behavior, refinement: &mut StyleRefinement, window: &Window, cx: &mut App) -> Option<(usize, &'a [String])> {
-    if behavior.frames.is_none() && behavior.loops.is_empty() {
+    // QUOTERM: reduced motion keeps a loop still, at the element's own value,
+    // and wakes nothing for it.
+    let loops: &[Loop] = if cx.reduce_motion() { &[] } else { &behavior.loops };
+    if behavior.frames.is_none() && loops.is_empty() {
         return None;
     }
     let now = loop_clock_ms();
@@ -3104,7 +3128,7 @@ fn apply_loops<'a>(behavior: &'a Behavior, refinement: &mut StyleRefinement, win
         next = next.min((step + 1.0) * ms - now);
         ((step as usize) % list.len(), list.as_slice())
     });
-    for l in &behavior.loops {
+    for l in loops {
         let phase = (now % l.period) / l.period;
         let x = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 } as f32;
         let eased = match l.easing.as_str() {

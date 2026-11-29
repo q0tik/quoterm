@@ -2098,6 +2098,7 @@ const SHELL_TYPES: &str = r#"  /** A path coordinate in pixels or as a percentag
      * start from the current value. Reduced motion shows the set value. */
     from?: number;
   }
+  /** Under reduced motion a loop stays still, at the element's own value. */
   export interface LoopPolicy {
     from: number;
     to: number;

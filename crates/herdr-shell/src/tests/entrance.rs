@@ -14,8 +14,8 @@ use std::{
 };
 
 use gpui::{
-    AppContext as _, Entity, IntoElement as _, Render, TestAppContext, VisualTestContext,
-    WindowHandle, px, size,
+    AppContext as _, Entity, IntoElement as _, Modifiers, Render, TestAppContext,
+    VisualTestContext, WindowHandle, point, px, size,
 };
 use gpui_base::motion::{MotionStatus, MotionValue, Transition, transition_from_with_status};
 
@@ -243,4 +243,125 @@ impl Render for Empty {
     ) -> impl gpui::IntoElement {
         gpui::div()
     }
+}
+
+/// A hover card with an entrance in its content. Its trigger is at the top
+/// left; the content is what the entrance is on.
+const HOVER_CARD_ENTRANCE: &str = r#"
+import { View, div } from "gpui-kit";
+import { v_flex, HoverCard } from "gpui-base";
+
+export default class Card extends View {
+  render() {
+    return v_flex().w(400).h(400).child(
+      HoverCard.new("card").anchor("top_left").open_delay(50).close_delay(50)
+        .trigger(div().w(300).h(40).child("Hover"))
+        .content(div().id("body").w(200).h(160).opacity(1).transition("opacity", { duration: 600, from: 0 })),
+    );
+  }
+}
+"#;
+
+/// One card view in a window, drawn once.
+fn hover_card_view(cx: &mut TestAppContext, source: &str) -> VisualTestContext {
+    cx.update(|cx| crate::init(cx));
+    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    cx.update(|cx| runtime.set_global(cx));
+    let view_type = runtime.load_source("card.js", source).expect("load");
+    let window = cx.add_window(move |window, cx| {
+        let object = runtime.instantiate(&view_type, window, cx).expect("instantiate");
+        ScriptView::new(runtime, object)
+    });
+    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    // The pointer starts at the origin, on the trigger: move it off first.
+    context.simulate_mouse_move(point(px(390.), px(390.)), None, Modifiers::default());
+    context.update(|window, cx| window.draw(cx).clear(cx));
+    context
+}
+
+fn pending_frames(context: &mut VisualTestContext) -> usize {
+    context.update(|window, cx| window.simulate_next_frame(cx))
+}
+
+fn wait(context: &mut VisualTestContext, ms: u64) {
+    context.executor().advance_clock(Duration::from_millis(ms));
+    context.run_until_parked();
+    context.update(|window, cx| window.draw(cx).clear(cx));
+    context.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// The entrance must play when the card actually opens, every time, and not
+/// run out while the card is shut (base builds the content only when open).
+#[gpui::test]
+fn a_hover_card_entrance_plays_on_each_open_not_while_shut(cx: &mut TestAppContext) {
+    let still = HOVER_CARD_ENTRANCE.replace(r#".transition("opacity", { duration: 600, from: 0 })"#, "");
+    let baseline = pending_frames(&mut hover_card_view(cx, &still));
+    let mut context = hover_card_view(cx, HOVER_CARD_ENTRANCE);
+    assert_eq!(
+        pending_frames(&mut context),
+        baseline,
+        "a shut card's entrance must not run, nor ask for frames of its own"
+    );
+    wait(&mut context, 2000);
+
+    for open in 1..=2 {
+        context.simulate_mouse_move(point(px(20.), px(20.)), None, Modifiers::default());
+        wait(&mut context, 60);
+        assert!(
+            pending_frames(&mut context) > 0,
+            "open {open}: the entrance starts when the card opens, after 2 s shut"
+        );
+        wait(&mut context, 300);
+        assert!(pending_frames(&mut context) > 0, "open {open}: still running 360 ms in");
+        wait(&mut context, 700);
+        assert!(
+            (0..3).any(|_| pending_frames(&mut context) == 0),
+            "open {open}: and it finishes, so frames stop"
+        );
+        context.simulate_mouse_move(point(px(390.), px(390.)), None, Modifiers::default());
+        wait(&mut context, 60);
+        wait(&mut context, 2000);
+        assert!((0..3).any(|_| pending_frames(&mut context) == 0), "shut again: nothing runs");
+    }
+}
+
+/// Materializations of a pulsing view over 300 ms of clock, after its first draw.
+fn loop_rematerializations(cx: &mut TestAppContext, reduce: bool) -> u64 {
+    cx.update(|cx| crate::init(cx));
+    cx.update(|cx| cx.set_reduce_motion(reduce));
+    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    cx.update(|cx| runtime.set_global(cx));
+    let source = r#"
+import { View, div } from "gpui-kit";
+export default class Pulse extends View {
+  render() {
+    return div().child(div().id("dot").w(10).h(10).opacity(1).loop("opacity", { from: 0.45, to: 1, period: 1200 }));
+  }
+}
+"#;
+    let view_type = runtime.load_source("pulse.js", source).expect("load");
+    let for_view = Rc::clone(&runtime);
+    let (_root, context) = cx.add_window_view(move |window, cx| {
+        let object = for_view.instantiate(&view_type, window, cx).expect("instantiate");
+        let view = cx.new(|_| ScriptView::new(for_view, object));
+        crate::root::ShellRoot::new(view.into(), window, cx)
+    });
+    let mut context = context.clone();
+    context.update(|window, cx| window.draw(cx).clear(cx));
+    wait(&mut context, 0);
+    let before = runtime.metrics().read().materializations();
+    for _ in 0..3 {
+        wait(&mut context, 100);
+    }
+    runtime.metrics().read().materializations() - before
+}
+
+#[gpui::test]
+fn a_loop_animates_natively(cx: &mut TestAppContext) {
+    assert!(loop_rematerializations(cx, false) > 0, "a loop wakes its view to move");
+}
+
+#[gpui::test]
+fn reduced_motion_keeps_a_loop_still(cx: &mut TestAppContext) {
+    assert_eq!(loop_rematerializations(cx, true), 0, "a still loop wakes nothing");
 }
