@@ -1413,6 +1413,18 @@ impl SpecArena {
                         out.push_str(&format!(
                             " :transition({property}, {duration}ms, {delay}ms, {easing})"
                         ));
+                    } else if let [
+                        Bridged::Str(property),
+                        Bridged::Number(duration),
+                        Bridged::Number(delay),
+                        Bridged::Str(easing),
+                        Bridged::Number(from),
+                    ] = args.as_slice()
+                    {
+                        // QUOTERM: the entrance value.
+                        out.push_str(&format!(
+                            " :transition({property}, {duration}ms, {delay}ms, {easing}, from {from})"
+                        ));
                     } else {
                         out.push_str(" :transition(?)");
                     }

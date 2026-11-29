@@ -206,6 +206,13 @@
       "files": [
         "LICENSE"
       ]
+    },
+    {
+      "name": "herdr-usage-limits (the limits mod)",
+      "source": "https://github.com/nozikov/herdr-usage-limits at 326dceb5f45c98e1215f990d90d9a16ef16832bd, modified for Quoterm in defaults/mods/limits.",
+      "files": [
+        "defaults/mods/limits/LICENSE"
+      ]
     }
   ]
 }

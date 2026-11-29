@@ -288,10 +288,45 @@ pub fn transition_with_status<T>(
 where
     T: Interpolate + PartialEq + 'static,
 {
+    transition_from_with_status(id, None, target, policy, window, cx)
+}
+
+// QUOTERM: an entrance value for a transition.
+/// Like [`transition`], but a state created now starts at `initial` (when
+/// given) and transitions to `target`, instead of adopting `target`
+/// immediately. An existing state ignores `initial`: it only describes how a
+/// value enters, so a panel fades in each time it is mounted. Reduced motion
+/// adopts `target` at once.
+pub fn transition_from<T>(
+    id: impl Into<TransitionId>,
+    initial: Option<T>,
+    target: T,
+    policy: Transition,
+    window: &mut Window,
+    cx: &mut App,
+) -> T
+where
+    T: Interpolate + PartialEq + 'static,
+{
+    transition_from_with_status(id, initial, target, policy, window, cx).value
+}
+
+/// [`transition_from`] with the motion status.
+pub fn transition_from_with_status<T>(
+    id: impl Into<TransitionId>,
+    initial: Option<T>,
+    target: T,
+    policy: Transition,
+    window: &mut Window,
+    cx: &mut App,
+) -> MotionValue<T>
+where
+    T: Interpolate + PartialEq + 'static,
+{
     let id: ElementId = id.into().into();
     let now = cx.background_executor().now();
     let state = window.use_keyed_state(id, cx, |_, _| ValueTransition {
-        from: target.clone(),
+        from: initial.unwrap_or_else(|| target.clone()),
         target: target.clone(),
         started_at: now,
         reversing_factor: 1.0,

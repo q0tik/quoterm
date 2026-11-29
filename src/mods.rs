@@ -315,8 +315,10 @@ fn as_shipped(dir: &Path, files: &Files) -> bool {
     }
     let mut found = Vec::new();
     walk(dir, dir, &mut found);
-    // gpui-shell writes these editor helpers when it loads a mod.
-    found.retain(|f| !matches!(f.as_str(), "gpui-kit.d.ts" | "jsconfig.json") || files.contains_key(f));
+    // gpui-shell writes these editor helpers when it loads a mod. QUOTERM: the
+    // declarations go beside every folder's scripts that import gpui-kit
+    // (`ui/gpui-kit.d.ts`), not only at the top.
+    found.retain(|f| !(matches!(f.as_str(), "gpui-kit.d.ts" | "jsconfig.json") || f.ends_with("/gpui-kit.d.ts")) || files.contains_key(f));
     found.len() == files.len() && found.iter().all(|f| files.contains_key(f)) && untouched(dir, files)
 }
 
@@ -2142,6 +2144,11 @@ mod tests {
         std::fs::write(dir.join("gpui-kit.d.ts"), "generated").unwrap();
         std::fs::write(dir.join("jsconfig.json"), "generated").unwrap();
         assert!(as_shipped(&dir, &files));
+        std::fs::write(dir.join("icons/gpui-kit.d.ts"), "generated beside a folder's scripts").unwrap();
+        assert!(as_shipped(&dir, &files));
+        std::fs::write(dir.join("icons/jsconfig.json"), "not one gpui-shell writes").unwrap();
+        assert!(!as_shipped(&dir, &files));
+        std::fs::remove_file(dir.join("icons/jsconfig.json")).unwrap();
         std::fs::write(dir.join(".DS_Store"), "finder").unwrap();
         std::fs::create_dir(dir.join(".vscode")).unwrap();
         std::fs::write(dir.join(".vscode/settings.json"), "{}").unwrap();
@@ -2285,6 +2292,32 @@ mod tests {
         assert_eq!(read("b-edited/main.js"), "mine", "clones stay untouched");
         assert_eq!(read("d/notes.md"), "my notes", "a dropped default with an added file stays");
 
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // QUOTERM: the limits mod ships, and a usage-limits mod someone installed
+    // by hand (the one it is forked from) is left exactly as it was.
+    #[test]
+    fn the_limits_mod_ships_beside_a_hand_installed_usage_limits() {
+        let shipped = |name: &str| DEFAULT_MODS.iter().any(|(p, _)| p.split('/').next() == Some(name));
+        assert!(shipped("limits"));
+        assert!(!shipped("usage-limits"), "that name is the user's own mod's");
+        let files: Vec<&str> = DEFAULT_MODS.iter().map(|(p, _)| *p).filter(|p| p.starts_with("limits/")).collect();
+        for file in ["limits/main.js", "limits/mod.json", "limits/LICENSE", "limits/helpers/codex-limits.sh"] {
+            assert!(files.contains(&file), "{file} ships");
+        }
+        assert!(!files.iter().any(|p| p.contains("opencode") || p.contains("pi-") || p.contains("/test/")), "{files:?}");
+
+        let root = std::env::temp_dir().join(format!("herdr-app-limits-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (mods, record) = (root.join("mods"), root.join("installed.json"));
+        std::fs::create_dir_all(mods.join("usage-limits")).unwrap();
+        std::fs::write(mods.join("usage-limits/main.js"), "theirs").unwrap();
+        sync_defaults(&mods, &record, DEFAULT_MODS).unwrap();
+        assert_eq!(std::fs::read_to_string(mods.join("usage-limits/main.js")).unwrap(), "theirs");
+        assert_eq!(std::fs::read_dir(mods.join("usage-limits")).unwrap().count(), 1);
+        assert!(!mods.join("usage-limits-edited").exists());
+        assert!(mods.join("limits/main.js").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

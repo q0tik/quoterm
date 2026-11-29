@@ -1007,6 +1007,20 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `spaces` sidebar nests worktree spaces under their repo's and shows each
   space's repo, branch, ahead/behind and uncommitted changes). Shipped mods
   are Quoterm's; duplicate with `mod.clone` before editing.
+- `limits` (Quoterm): the usage limits of Claude, Codex and Antigravity
+  (5-hour, weekly, per model) as a status bar, with a panel on hover
+  (fold, refresh, settings: which providers and windows go on the bar and
+  in the panel). Not in any shipped layout (`"place": "none"`): put it in a
+  block yourself, e.g. `{ "id": "limits", "type": "block", "size":
+  { "weight": 2 }, "min": 130, "content": { "mod": "limits" } }` in your own
+  layout's 28 px status row. It asks each CLI (`claude`, `codex app-server`,
+  `agy`), never reads their tokens, and keeps parsed readings only in
+  shared `"quoterm.limits.state"` (choices: `"quoterm.limits.prefs"`;
+  `setShared("quoterm.limits.refresh", Date.now())` asks for a new reading).
+  Props: `claudeAccounts: [{ configDir, name? }]` for more Claude logins,
+  `border: false` to drop the line above the bar. It is a fork of
+  herdr-usage-limits (MIT); a `usage-limits` mod you installed yourself is
+  left alone, and its readings and choices are copied once.
 
 ### Terminal link handlers
 
@@ -1134,7 +1148,15 @@ Rules:
   `mods/workspace-chrome/spinner.svg`), or `.loop("opacity", { from:
   0.4, to: 1, period: 1200 })` (also width, height, left, top), and
   `.transition(...)` for changes: they run without your script and stop
-  when not shown. Timers are for data (a clock, a fetch), and only as often
+  when not shown. A transition adopts its first value at once; give it
+  `from` to animate an element in as it appears: `.opacity(1).transition(
+  "opacity", { duration: 160, from: 0 })` fades a panel in each time it
+  opens, `.w(n).transition("width", { duration: 550, from: 0 })` grows a
+  bar from empty. A `HoverCard`'s content is built each time the card opens,
+  so an entrance in it plays on every open. Give such an element a stable
+  `.id(...)`. Later changes start from the current value. With reduced
+  motion a transition shows its value at once and a `.loop(...)` stays at
+  the element's own value. Timers are for data (a clock, a fetch), and only as often
   as what they show changes. Mod timers keep running while the window is
   hidden. To pause a stream or poll, check `window()?.visible` in the timer
   and stop when it turns false. Read it in `render` and restart when true.
