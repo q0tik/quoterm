@@ -238,6 +238,8 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
                 // QUOTERM: Settings → Accounts reads who Claude is signed in to; nobody here.
                 "readTextFile" if first == "/fixture/.claude.json" => Some(Value::Null),
+                // QUOTERM: the New menu and Settings read the accounts registry; none added.
+                "readTextFile" if first == "/fixture/app/accounts.json" => Some(Value::Null),
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))

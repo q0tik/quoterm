@@ -38,6 +38,9 @@ export default class Settings extends View {
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
     this.fontInput.on("change", (_e, cx) => { this.filter = this.fontInput.value(); cx.notify(); });
     this.renameInput = InputState.new();
+    // QUOTERM: Accounts → Add Claude account; state can't be made during render.
+    this.accountName = InputState.new({ placeholder: "Name, e.g. Work" });
+    this.accountName.on("submit", (_e, cx) => this.accounts?.add(cx));
     this.renameInput.on("focus", (_e, cx) => { this.renameFocused = true; cx.notify(); });
     this.renameInput.on("blur", (_e, cx) => { this.renameFocused = false; cx.notify(); });
     this.renameInput.on("change", (_e, cx) => { if (this.machineEdit?.action === "rename") this.machineEdit.name = this.renameInput.value(); cx.notify(); });

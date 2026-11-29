@@ -57,6 +57,8 @@ test("Claude's account is its oauthAccount, and nothing else from the file", () 
   assert.equal(claudeIdentity("{ half"), null);
   assert.equal(claudeAccountFile(claude, HOME), "/home/pat/.claude.json");
   assert.equal(claudeAccountFile({ ...claude, configDir: "~/.claude-work/" }, HOME), "/home/pat/.claude-work/.claude.json");
+  assert.equal(claudeAccountFile({ ...claude, configDir: "~/.claude" }, HOME), "/home/pat/.claude.json", "the CLI's own login");
+  assert.equal(claudeAccountFile({ ...claude, configDir: "/home/pat/.claude/" }, HOME), "/home/pat/.claude.json");
 });
 
 test("Codex's account comes from its app-server, without ids", () => {

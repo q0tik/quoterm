@@ -14,16 +14,26 @@
 // and kept on this page only: never in shared state, storage or logs. No token
 // or credential file is read: Claude's account is `oauthAccount` in its
 // .claude.json, Codex's comes from its app-server (`account/read`).
+//
+// More Claude accounts: Add makes the account's own folder (claude-folder.sh:
+// private, linked to what it shares with ~/.claude), writes it to the
+// registry (accounts.json, mirrored in shared "quoterm.accounts"; no secrets)
+// and opens a tab running `claude auth login` with CLAUDE_CONFIG_DIR set to
+// that folder; the CLI signs in and keeps its tokens itself. The Default
+// account is what the New menu and Start Claude here use; claude typed in a
+// shell stays on ~/.claude.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { appHome, home, layout, readTextFile, setShared, shared } from "herdr";
+import { v_flex, h_flex, Input } from "gpui-base";
+import { appHome, closeOverlay, exec, home, layout, props, readTextFile, run, setShared, shared, writeTextFile } from "herdr";
 import { runSh } from "./accounts/limits/io/sh.js";
 import { crashedState, fetchedState, NEVER_FETCHED } from "./accounts/limits/lib/fetch-state.js";
 import {
   KEY_PREFS, KEY_REFRESH, KEY_STATE, LIMITS_MOD, MOD_REFRESH_WAIT_MS,
   accountGroups, claudeAccountFile, claudeIdentity, codexIdentity, findLimitsMod, kindOf, modReads, providersIn, refreshCooling, wantsReading,
 } from "./accounts/model.js";
+import { KEY_ACCOUNTS, REGISTRY_FILE, addAccount, argvAs, parseRegistry, registryData, registryText, setDefault, setHidden } from "./accounts/limits/lib/registry.js";
+import { sharedClaudeConfig } from "./accounts/claude-config.js";
 
 const TICK_MS = 1000;
 const REDRAW_EVERY_MS = 15 * 1000;
@@ -35,6 +45,10 @@ const DIMMED = 0.55;
 const nowS = () => Math.floor(Date.now() / 1000);
 const states = () => shared(KEY_STATE) ?? {};
 const helper = (name) => `${appHome()}/mods/${LIMITS_MOD}/${name}`;
+const registryFile = () => `${appHome()}/${REGISTRY_FILE}`;
+const CLAUDE_FOLDER = "frame/settings/accounts/claude-folder.sh";
+const SHARING = "Each account keeps its own history: /resume lists only the sessions started on it. Settings, CLAUDE.md, skills, agents, commands, hooks and plugins are shared with ~/.claude (linked); MCP servers are copied when the account is added. claude typed in a shell stays on ~/.claude, and agents already running stay where they are.";
+const sameData = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 function levelColor(lv, t) {
   if (lv === "hot") return t.ansi1 ?? t.blocked;
@@ -43,7 +57,7 @@ function levelColor(lv, t) {
 }
 
 class Accounts {
-  constructor() {
+  constructor(nameInput) {
     this.identities = {}; // provider id -> who is signed in; this page only
     this.fetching = {}; // provider id -> this page runs its helper
     this.waiting = {}; // provider id -> { since, seen }: asked the mod to read
@@ -51,6 +65,115 @@ class Accounts {
     this.shown = false;
     this.ticking = false;
     this.drawnAt = 0;
+    this.registry = parseRegistry(shared(KEY_ACCOUNTS) ?? null);
+    this.registryRaw = undefined; // accounts.json as last read; undefined: not read yet
+    this.adding = null; // { busy } while the name form is open
+    this.problem = null; // what went wrong with the last account change
+    this.showHidden = false;
+    this.nameInput = nameInput; // made by the settings view (frame/settings/main.js)
+  }
+
+  // The registry --------------------------------------------------------
+
+  async loadRegistry() {
+    let raw = null;
+    try {
+      raw = await readTextFile(registryFile());
+    } catch {}
+    this.registryRaw = raw;
+    this.registry = parseRegistry(raw);
+    // accounts.json is the record; shared state mirrors it for the bar and the New menu.
+    if (!sameData(registryData(this.registry), registryData(parseRegistry(shared(KEY_ACCOUNTS) ?? null)))) setShared(KEY_ACCOUNTS, registryData(this.registry));
+  }
+
+  async save(next) {
+    if (this.registryRaw === undefined) await this.loadRegistry();
+    const text = registryText(next);
+    try {
+      await writeTextFile(registryFile(), text, this.registryRaw);
+    } catch {
+      await this.loadRegistry();
+      throw new Error("accounts.json changed meanwhile: look again and retry");
+    }
+    this.registryRaw = text;
+    this.registry = parseRegistry(text);
+    setShared(KEY_ACCOUNTS, registryData(this.registry));
+  }
+
+  change(cx, work) {
+    this.problem = null;
+    cx.spawn(async (later) => {
+      try {
+        await work();
+      } catch (e) {
+        this.problem = String(e?.message ?? e);
+      }
+      later.notify();
+    });
+    cx.notify();
+  }
+
+  accountOf(p) {
+    return this.registry.accounts.find((a) => a.id === p.id) ?? null;
+  }
+
+  // A tab running `argv` as account `a` (null: the CLI's own login), over this page.
+  inTab(a, argv) {
+    closeOverlay(props()?.overlay);
+    run("tab.new", { argv: argvAs(a, argv, home()) });
+  }
+
+  startClaude(p) {
+    this.inTab(this.accountOf(p), ["claude"]);
+  }
+
+  signIn(account) {
+    this.inTab(account, ["claude", "auth", "login"]);
+  }
+
+  makeDefault(p, cx) {
+    this.change(cx, () => this.save(setDefault(this.registry, "claude", p.id)));
+  }
+
+  hide(id, hidden, cx) {
+    this.change(cx, () => this.save(setHidden(this.registry, id, hidden)));
+  }
+
+  openForm(cx) {
+    this.adding = { busy: false };
+    this.problem = null;
+    this.nameInput.set_value("");
+    this.nameInput.focus();
+    cx.notify();
+  }
+
+  // Name → its own folder → the registry → a sign-in tab.
+  add(cx) {
+    if (!this.adding || this.adding.busy) return;
+    const name = this.nameInput.value();
+    this.adding.busy = true;
+    this.change(cx, async () => {
+      try {
+        if (this.registryRaw === undefined) await this.loadRegistry();
+        const { reg, account } = addAccount(this.registry, "claude", name, home());
+        const made = await exec("sh", [`${appHome()}/${CLAUDE_FOLDER}`, account.configDir]);
+        if (made.code !== 0) throw new Error(`Couldn't make the account's folder: ${made.stderr.trim() || `exit ${made.code}`}`);
+        await this.seedClaudeConfig(account.configDir);
+        await this.save(reg);
+        this.adding = null;
+        this.signIn(account);
+      } finally {
+        if (this.adding) this.adding.busy = false;
+      }
+    });
+  }
+
+  // The person's choices and MCP servers from ~/.claude.json, before the CLI writes its own.
+  async seedClaudeConfig(dir) {
+    try {
+      const text = sharedClaudeConfig(await readTextFile(`${home()}/.claude.json`));
+      if (text) await writeTextFile(`${dir}/.claude.json`, text, null);
+    } catch {}
   }
 
   limitsMod() {
@@ -58,12 +181,13 @@ class Accounts {
   }
 
   providers() {
-    return providersIn(this.limitsMod());
+    return providersIn(this.limitsMod(), this.registry, home());
   }
 
   // The page opened (again): read who is signed in, and readings older than
   // the mod's own interval.
-  open(cx) {
+  async open(cx) {
+    await this.loadRegistry();
     const now = nowS();
     const st = states();
     const providers = this.providers();
@@ -166,26 +290,80 @@ class Accounts {
       .when(a.hint != null, (e) => e.child(div().text_size(12.5).text_color(t.dim).child(a.hint)));
   }
 
-  account(t, a) {
+  action(t, id, label, f, { primary = false } = {}) {
+    return div().id(id).flex_none().px(10).py(3).rounded(6).cursor_pointer().text_size(12)
+      .when(primary, (e) => e.bg(t.accent).text_color(t.accent_foreground).hover((s) => s.opacity(0.9)))
+      .when(!primary, (e) => e.border_1().border_color(t.border).bg(t.background).text_color(t.foreground).hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => f(cx))
+      .child(label);
+  }
+
+  // What a Claude account can do: be the default, start Claude, sign in, hide.
+  claudeActions(t, a, p) {
+    const added = this.accountOf(p);
+    return h_flex().id(`st-acc-actions-${a.id}`).gap(6).items_center().flex_wrap()
+      .when(added != null && a.state === "signed-out", (e) => e.child(this.action(t, `st-acc-signin-${a.id}`, "Sign in", () => this.signIn(added), { primary: true })))
+      .when(!a.isDefault, (e) => e.child(this.action(t, `st-acc-make-default-${a.id}`, "Make default", (cx) => this.makeDefault(p, cx))))
+      .child(this.action(t, `st-acc-start-${a.id}`, "Start Claude", () => this.startClaude(p)))
+      .child(div().flex_1())
+      .when(added != null, (e) => e.child(this.action(t, `st-acc-hide-${a.id}`, "Hide", (cx) => this.hide(a.id, true, cx))));
+  }
+
+  account(t, a, p, multi) {
     const head = h_flex().gap(8).items_center()
       .child(div().min_w(0).truncate().text_size(14).text_color(a.title ? t.foreground : t.muted).child(a.title ?? a.name))
       .when(a.plan != null, (e) => e.child(div().flex_none().px(6).py(1).rounded(4).bg(t.background).text_size(11).text_color(t.accent).child(a.plan)))
       .child(div().flex_1())
       .when(a.reading, (e) => e.child(svg(SPINNER).size(12).flex_none().text_color(t.working).spin(900)))
-      .when(a.isDefault && a.title != null, (e) => e.child(div().id(`st-acc-default-${a.id}`).flex_none().px(7).py(1).rounded(9).border_1().border_color(t.accent)
+      .when(a.isDefault && (a.title != null || multi), (e) => e.child(div().id(`st-acc-default-${a.id}`).flex_none().px(7).py(1).rounded(9).border_1().border_color(t.accent)
         .tooltip("Agents Quoterm starts use this account").text_size(11).text_color(t.accent).child("Default")));
     return v_flex().id(`st-acc-${a.id}`).w_full().p(14).gap(10).rounded(8).border_1().border_color(t.border).bg(t.raised)
       .child(v_flex().gap(2).child(head)
         .when(a.detail != null, (e) => e.child(div().min_w(0).truncate().text_size(12.5).text_color(t.dim).child(a.detail))))
       .when(a.state !== "ok", (e) => e.child(this.status(t, a)))
       .when(a.rows.length > 0, (e) => e.child(v_flex().gap(8).opacity(a.dim ? DIMMED : 1).children(a.rows.map((r) => this.windowRow(t, a, r)))))
-      .when(a.note != null, (e) => e.child(div().text_size(12).text_color(t.dim).child(a.note)));
+      .when(a.note != null, (e) => e.child(div().text_size(12).text_color(t.dim).child(a.note)))
+      .when(a.kind === "claude" && p != null, (e) => e.child(this.claudeActions(t, a, p)));
   }
 
-  group(t, g) {
+  addForm(t) {
+    if (!this.adding) {
+      return h_flex().gap(8).items_center()
+        .child(this.action(t, "st-acc-add-claude", "Add Claude account…", (cx) => this.openForm(cx)));
+    }
+    const busy = this.adding.busy;
+    return v_flex().id("st-acc-add-form").gap(6).p(12).rounded(8).border_1().border_color(t.border).bg(t.raised)
+      .child(div().text_size(12.5).text_color(t.dim).child("A name for the account. Quoterm makes its own folder, then a tab runs claude auth login for it: sign in there."))
+      .child(h_flex().gap(6).items_center()
+        .child(Input.new(this.nameInput).flex_1().min_w(0).h(30).px(10).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground))
+        .child(this.action(t, "st-acc-add-cancel", "Cancel", (cx) => { this.adding = null; this.problem = null; cx.notify(); }))
+        .child(busy
+          ? h_flex().gap(6).items_center().px(10).child(svg(SPINNER).size(12).text_color(t.working).spin(900)).child(div().text_size(12).text_color(t.dim).child("Adding…"))
+          : this.action(t, "st-acc-add-confirm", "Add and sign in", (cx) => this.add(cx), { primary: true })));
+  }
+
+  hiddenList(t, g) {
+    if (g.hidden.length === 0) return div();
+    const toggle = div().id(`st-acc-hidden-${g.id}`).cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => { this.showHidden = !this.showHidden; cx.notify(); })
+      .child(`${g.hidden.length} hidden ${g.hidden.length === 1 ? "account" : "accounts"} · ${this.showHidden ? "hide list" : "show"}`);
+    return v_flex().gap(6).child(toggle)
+      .when(this.showHidden, (e) => e.children(g.hidden.map((a) => h_flex().id(`st-acc-hidden-row-${a.id}`).gap(8).items_center().px(12).py(6).rounded(7).border_1().border_color(t.border)
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(a.name))
+        .child(this.action(t, `st-acc-unhide-${a.id}`, "Show again", (cx) => this.hide(a.id, false, cx))))));
+  }
+
+  group(t, g, providers) {
+    const multi = g.accounts.length > 1;
+    const claude = g.id === "claude";
     return v_flex().id(`st-acc-group-${g.id}`).w_full().gap(8).pt(14)
       .child(div().text_size(12).font_semibold().text_color(t.dim).child(g.name.toUpperCase()))
-      .children(g.accounts.map((a) => this.account(t, a)));
+      .children(g.accounts.map((a) => this.account(t, a, providers.find((p) => p.id === a.id), multi)))
+      .when(claude, (e) => e
+        .child(this.hiddenList(t, g))
+        .child(this.addForm(t))
+        .when(this.problem != null, (e) => e.child(div().id("st-acc-problem").text_size(12.5).text_color(t.blocked).child(this.problem)))
+        .child(div().id("st-acc-sharing").text_size(12).line_height("17px").text_color(t.dim).child(SHARING)));
   }
 
   render(view, t, cx) {
@@ -199,14 +377,14 @@ class Accounts {
       // setShared() are refused: open once the render is over.
       cx.spawn(async (acx) => {
         await acx.sleep(0);
-        this.open(acx);
+        await this.open(acx);
       });
     }
     this.drawnAt = Date.now();
     const st = states();
     const providers = this.providers();
     const reading = Object.fromEntries(providers.map((p) => [p.id, this.readingNow(p, st) || Boolean(this.reading[p.id])]));
-    const groups = accountGroups(providers, st, this.identities, nowS(), { reading, home: home() });
+    const groups = accountGroups(providers, st, this.identities, nowS(), { reading, home: home(), registry: this.registry });
     const busy = Object.values(reading).some(Boolean);
     const refresh = div().id("st-acc-refresh").flex_none().flex().items_center().gap(6).px(12).py(5).rounded(7).border_1().border_color(t.border).bg(t.raised)
       .cursor_pointer().text_size(13).text_color(t.foreground).hover((s) => s.bg(t.hover))
@@ -218,13 +396,13 @@ class Accounts {
         .child(v_flex().flex_1().min_w(0)
           .child(div().pt(6).pb(8).text_size(12).font_semibold().text_color(t.dim).child("ACCOUNTS"))
           .child(div().text_size(12.5).line_height("18px").text_color(t.dim)
-            .child("The account each CLI is signed in to, its plan and how much of each limit is used. Agents Quoterm starts use the Default account. Read from the CLIs themselves: Quoterm never reads their tokens.")))
+            .child("The account each CLI is signed in to, its plan and how much of each limit is used. Agents Quoterm starts (the New menu, Start Claude here) use the Default account. Read from the CLIs themselves: Quoterm never reads their tokens.")))
         .child(div().pt(4).child(refresh)))
-      .children(groups.map((g) => this.group(t, g)));
+      .children(groups.map((g) => this.group(t, g, providers)));
   }
 }
 
 export function accountsSection(view, t, cx) {
-  view.accounts ??= new Accounts();
+  view.accounts ??= new Accounts(view.accountName);
   return view.accounts.render(view, t, cx);
 }
