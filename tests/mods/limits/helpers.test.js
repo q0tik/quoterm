@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HERE, writeTool } from "./_util.js";
@@ -37,8 +37,7 @@ test("claude helper: CLI that never answers → exit 1 within 20 s and no leftov
 function slowSleepPath() {
   const dir = mkdtempSync(join(tmpdir(), "ul-slow-sleep-"));
   const stub = join(dir, "sleep");
-  writeFileSync(stub, "#!/bin/sh\nexec /bin/sleep \"$(awk -v s=\"$1\" 'BEGIN { print s * 4 }')\"\n");
-  chmodSync(stub, 0o755);
+  writeTool(stub, "#!/bin/sh\nexec /bin/sleep \"$(awk -v s=\"$1\" 'BEGIN { print s * 4 }')\"\n");
   return `${dir}:${process.env.PATH}`;
 }
 
