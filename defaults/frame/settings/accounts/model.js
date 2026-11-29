@@ -9,7 +9,7 @@ import { providersFor } from "./limits/providers/index.js";
 import { effectivePrefs, inPanel, isShown } from "./limits/lib/prefs.js";
 import { ago, level, pace, timeLeft } from "./limits/lib/format.js";
 import { jsonLines } from "./limits/lib/report.js";
-import { accountsOf, defaultAccount } from "./limits/lib/registry.js";
+import { accountsOf, argvAs, defaultAccount } from "./limits/lib/registry.js";
 
 // The limits mod's keys (defaults/mods/limits/actions.js).
 export const KEY_STATE = "quoterm.limits.state";
@@ -31,10 +31,25 @@ const KINDS = [
 
 const SIGN_IN = {
   claude: "Run claude in a terminal and sign in with /login, then refresh.",
-  added: "Sign in opens a tab running claude auth login for this account.",
   codex: "Run codex login in a terminal, then refresh.",
   agy: "Run agy in a terminal to sign in, then refresh.",
 };
+// An account added in Settings signs in from its own button.
+const SIGN_IN_ADDED = {
+  claude: "Sign in opens a tab running claude auth login for this account.",
+  codex: "Sign in opens a tab running codex login for this account.",
+};
+/** The CLIs Quoterm adds accounts for. */
+export const ACCOUNT_KINDS = ["claude", "codex"];
+// What Start runs (as the New menu does) and what signs an added account in.
+export const AGENT_RUN = { claude: ["claude"], codex: ["codex", "--no-daemon"] };
+export const SIGN_IN_RUN = { claude: ["claude", "auth", "login"], codex: ["codex", "login"] };
+
+/** The tab Start opens: `kind`'s agent as `account` (null: the CLI's own login). */
+export const startArgv = (kind, account, home) => argvAs(account, AGENT_RUN[kind], home);
+
+/** The tab Sign in opens for an added account: its CLI's login with its folder set. */
+export const signInArgv = (account, home) => argvAs(account, SIGN_IN_RUN[account.provider], home);
 const INSTALL = {
   claude: "Install Claude Code (claude), then refresh.",
   codex: "Install the Codex CLI (codex), then refresh.",
@@ -46,7 +61,7 @@ const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const capitalized = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export const kindOf = (p) => (p.configDir != null || p.id === "claude" ? "claude" : p.id);
+export const kindOf = (p) => p.provider ?? (p.configDir != null ? "claude" : p.id);
 
 // The shipped mod, or the copy Herdr makes of it when the person edited it
 // (`limits-edited`, `limits-edited-2`, ...): same code, same shared keys.
@@ -121,6 +136,12 @@ export function claudeIdentity(fileText) {
   return { email: text(a.emailAddress), name: text(a.displayName), org: text(a.organizationName), kind: null };
 }
 
+/** What the Codex helpers take for `p`: an added account's CODEX_HOME; nothing for Codex's own. */
+export function codexHomeArgs(p, home) {
+  const dir = p.configDir ? expandHome(p.configDir, home) : null;
+  return dir && dir !== `${home}/.codex` ? [dir] : [];
+}
+
 /** The account Codex's app-server names in `account/read`: type, email, plan. */
 export function codexIdentity(result) {
   if (result?.code === 127) return { notInstalled: true };
@@ -135,10 +156,11 @@ export function codexIdentity(result) {
 
 /** The account agents Quoterm starts use: the default chosen here, else the CLI's own login. */
 export function isDefault(p, home, registry = null) {
-  if (kindOf(p) !== "claude") return true;
-  const chosen = defaultAccount(registry, "claude");
+  const kind = kindOf(p);
+  if (!ACCOUNT_KINDS.includes(kind)) return true;
+  const chosen = defaultAccount(registry, kind);
   if (!chosen.primary) return p.id === chosen.id;
-  return p.configDir == null || expandHome(p.configDir, home) === `${home}/.claude`;
+  return p.configDir == null || expandHome(p.configDir, home) === expandHome(chosen.configDir, home);
 }
 
 const passed = (w, now) => w.resetsAt != null && w.resetsAt <= now;
@@ -207,7 +229,7 @@ export function accountView(p, st, identity, now, { reading = false, home = "", 
     return { ...base, state: "old-version", message: report.message, hint: UPDATE[kind] ?? null };
   }
   if (identity?.signedOut || report?.problem === "signed-out") {
-    return { ...base, title: null, detail: null, state: "signed-out", message: "Not signed in", hint: SIGN_IN[added ? "added" : kind] };
+    return { ...base, title: null, detail: null, state: "signed-out", message: "Not signed in", hint: (added ? SIGN_IN_ADDED : SIGN_IN)[kind] };
   }
   if (!report) return { ...base, state: "loading", plan, message: reading ? "Reading limits…" : "No reading yet" };
   const last = lastGood ? `Last reading ${ago(lastGood.observedAt, now)}` : null;

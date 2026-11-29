@@ -46,11 +46,23 @@ Settings → Accounts gives each added Claude account its own folder, as
 (`src/main/claude-accounts/profiles/setup/`). Two lists follow Orca's:
 the entries of `~/.claude` that stay the account's own (login, history,
 runtime state; `claude-profile-provisioning.ts`), kept private by
-`defaults/frame/settings/accounts/claude-folder.sh`, and the `.claude.json`
+`defaults/frame/settings/accounts/account-folder.sh`, and the `.claude.json`
 keys a new account starts with (`claude-profile-state.ts`, without
 `apiKeyHelper`), in `defaults/frame/settings/accounts/claude-config.js`.
 Quoterm links the shared entries instead of copying them. Orca's license
 is below.
+
+## Orca — Codex accounts
+
+Settings → Accounts gives each added Codex account its own `CODEX_HOME` and
+signs it in with `codex login` there, as Orca does
+(`src/main/codex-accounts/managed-homes/`, `login/codex-login-session.ts`).
+Like Orca (`codex-daemon-socket-path-guard.ts`), Quoterm keeps that folder's
+path short enough for Codex's daemon socket
+(`app-server-control/app-server-control.sock`, `slugRoom` in
+`defaults/mods/limits/lib/registry.js`). No Orca code is copied: Quoterm
+links `config.toml` and the other shared settings instead of mirroring them.
+Orca's license is below.
 
 ## Orca — the Codex app-server flags
 

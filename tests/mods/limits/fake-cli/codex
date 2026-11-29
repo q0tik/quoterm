@@ -6,7 +6,7 @@ while read -r line; do
   case "$line" in
     *'"id":1,'*) echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
     *'"id":2,'*)
-      echo '{"jsonrpc":"2.0","id":2,"result":{"rateLimits":{"primary":{"usedPercent":5}}}}' ;;
+      echo "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"rateLimits\":{\"primary\":{\"usedPercent\":5}},\"home\":\"${CODEX_HOME-<unset>}\"}}" ;;
     *'"id":3,'*)
       if [ "$SIGNED_OUT" = "1" ]; then account=null; else account='{"type":"chatgpt","email":"pat@example.com","planType":"plus"}'; fi
       echo "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"account\":$account,\"home\":\"${CODEX_HOME:-}\"}}" ;;

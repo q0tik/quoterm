@@ -734,7 +734,7 @@ The main ones:
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
-  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings, and adds more Claude accounts (see Accounts below); settings edit the same files you do).
+  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings, and adds more Claude and Codex accounts (see Accounts below); settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
@@ -1017,8 +1017,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `agy`), never reads their tokens, and keeps parsed readings only in
   shared `"quoterm.limits.state"` (choices: `"quoterm.limits.prefs"`;
   `setShared("quoterm.limits.refresh", Date.now())` asks for a new reading).
-  It shows the Claude accounts added in Settings → Accounts (shared
-  `"quoterm.accounts"`); props: `claudeAccounts: [{ configDir, name? }]`
+  It shows the Claude and Codex accounts added in Settings → Accounts (shared
+  `"quoterm.accounts"`), each read with its own folder, and marks the one the
+  focused agent runs on; props: `claudeAccounts: [{ configDir, name? }]`
   for more Claude logins of your own,
   `border: false` to drop the line above the bar. It is a fork of
   herdr-usage-limits (MIT); a `usage-limits` mod you installed yourself is
@@ -1059,6 +1060,28 @@ mirrors the file into shared `"quoterm.accounts"` (the New menu and the
 `limits` bar read that); after editing the file by hand, open Accounts or the
 New menu once. Start an agent on an account yourself the same way:
 `run("tab.new", { argv: ["env", "CLAUDE_CONFIG_DIR=<folder>", "claude"] })`.
+
+Codex accounts work the same way, with `CODEX_HOME`. Add makes
+`~/.local/share/quoterm/accounts/codex/<name>` (0700; a short name, so
+Codex's daemon socket path fits), links in `config.toml` (settings, MCP
+servers, trusted projects), `AGENTS.md`, `AGENTS.override.md`, `hooks.json`,
+`skills`, `rules`, `prompts` and `plugins` from `~/.codex` (never `auth.json`,
+sessions, history, logs, databases or caches), and opens a tab running
+`env CODEX_HOME=<folder> codex login`. Codex keeps the tokens in that folder's
+`auth.json`; Quoterm never reads it, nor `~/.codex/auth.json`. Codex's own
+login (`~/.codex`) is the first account; `defaults.codex` is what the New
+menu and Start Codex use: `["env", "CODEX_HOME=<folder>", "codex",
+"--no-daemon"]`, or plain `codex --no-daemon` without a default. `codex`
+typed in a shell stays on `~/.codex`; each account's `codex resume` lists only
+its own sessions.
+
+Both CLIs save their settings through the links (Claude `settings.json`,
+Codex `config.toml`), so a change made on any account reaches `~/.claude` or
+`~/.codex`. When a shared setting has become an account's own file anyway, or
+a new one appeared in `~/.claude` / `~/.codex`, Accounts says so with **Link
+again** (the file is kept as `<name>.own`; folders are never replaced). The
+folder script is `frame/settings/accounts/account-folder.sh make|check|link
+<claude|codex> <folder>`.
 
 ### Terminal link handlers
 

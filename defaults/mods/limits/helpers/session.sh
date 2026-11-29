@@ -53,8 +53,44 @@ claude() {
   done
 }
 
+# QUOTERM: the Codex account (CODEX_HOME) whose files the agent holds open,
+# named by its place among the given folders; its session is read there.
+open_files() {
+  for p in "$pid" $(pgrep -P "$pid" 2>/dev/null); do
+    case "$p" in '' | *[!0-9]*) continue ;; esac
+    LC_ALL=C lsof -nP -Fn -p "$p" 2>/dev/null | sed -n 's/^n//p'
+  done
+}
+
+codex_account() {
+  files=$(open_files)
+  [ -n "$files" ] || return 0
+  place=0
+  for d in "$@"; do
+    place=$((place + 1))
+    d=$(expanded_home "$d")
+    real=$(cd "$d" 2>/dev/null && pwd -P) || continue
+    if printf '%s\n' "$files" | grep -qF -e "$d/" -e "$real/"; then
+      CODEX_HOME=$d
+      export CODEX_HOME
+      echo "account=$place"
+      return 0
+    fi
+  done
+}
+
+codex() {
+  selected=${3:-}
+  identity=${4:-}
+  if [ $# -gt 4 ]; then
+    shift 4
+    codex_account "$@"
+  fi
+  exec python3 -I "$here/codex-session.py" "$pid" "$selected" "$identity"
+}
+
 case "$app" in
   claude) shift 2; claude "$@" ;;
-  codex) exec python3 -I "$here/codex-session.py" "$pid" "${3:-}" "${4:-}" ;;
+  codex) codex "$@" ;;
   *) exit "$NO_READING" ;;
 esac

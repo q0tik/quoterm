@@ -8,6 +8,25 @@ NEWEST_LOGS=30
 
 CODEX=$(command -v "${HERDR_USAGE_CODEX_BIN:-codex}" 2>/dev/null) || exit "$NOT_INSTALLED"
 
+# QUOTERM: $1, an account's CODEX_HOME (Settings → Accounts): its app-server
+# reads that login's limits, and its own sessions are the fallback. ~/.codex is
+# Codex's own default, read as before.
+if [ -n "${1:-}" ]; then
+  case $1 in
+    -*) exit "$NO_READING" ;;
+    \~) home_dir=$HOME ;;
+    \~/*) home_dir="$HOME/${1#\~/}" ;;
+    *) home_dir=$1 ;;
+  esac
+  home_dir=${home_dir%/}
+  if [ "$home_dir" = "$HOME/.codex" ]; then
+    unset CODEX_HOME
+  else
+    CODEX_HOME=$home_dir
+    export CODEX_HOME
+  fi
+fi
+
 answered() { grep -q '"id":2' "$1" 2>/dev/null; }
 
 requests_held_open_until_answered() {

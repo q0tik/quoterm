@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  PRIMARY, accountsOf, addAccount, agentArgv, argvAs, defaultAccount, parseRegistry, registryData, registryText, setDefault, setHidden,
+  PRIMARY, accountsOf, addAccount, agentArgv, agentProvider, argvAs, defaultAccount, parseRegistry, registryData, registryText, setDefault, setHidden, slugRoom,
 } from "../../../defaults/mods/limits/lib/registry.js";
 import { providersFor } from "../../../defaults/mods/limits/providers/index.js";
 
@@ -65,7 +65,8 @@ test("registry: the CLI's own login can't be hidden, replaced or written over", 
       { id: "claude-x", provider: "claude", name: "X", configDir: "relative/dir" },
       { id: "claude-y", provider: "claude", name: "Y", configDir: "-rf" },
       { id: "Bad Id", provider: "claude", name: "Z", configDir: "/z" },
-      { id: "codex-a", provider: "codex", name: "Later", configDir: "/c" },
+      { id: "codex", provider: "codex", name: "Mine", configDir: "/elsewhere" },
+      { id: "agy-a", provider: "agy", name: "Later", configDir: "/c" },
     ],
     defaults: { claude: "claude" },
   });
@@ -118,4 +119,82 @@ test("limits bar: the registry's Claude accounts, the CLI's own login first, the
   const hidden = setHidden(reg, "claude-work", true);
   assert.deepEqual(providersFor({}, hidden, HOME).map((p) => p.id), ["claude", "codex", "agy"]);
   assert.deepEqual(providersFor({ claudeAccounts: [{ configDir: "~/.claude" }, { configDir: "~/.claude-old" }] }, hidden, HOME).map((p) => p.id), ["claude", "claude-old", "codex", "agy"]);
+});
+
+// QUOTERM: Codex accounts, each its own CODEX_HOME.
+const CODEX = { key: "codex", name: "Codex", run: ["codex", "--no-daemon"] };
+
+test("registry, codex: Codex's own login first and the default; an added account gets its own CODEX_HOME folder", () => {
+  assert.deepEqual(ids(accountsOf(EMPTY, "codex")), ["codex"]);
+  assert.equal(defaultAccount(EMPTY, "codex"), PRIMARY.codex);
+  assert.equal(Object.isFrozen(PRIMARY.codex), true);
+  const { reg, account } = addAccount(EMPTY, "codex", "Work", HOME);
+  assert.deepEqual(account, { id: "codex-work", provider: "codex", name: "Work", configDir: `${HOME}/.local/share/quoterm/accounts/codex/work`, hidden: false, primary: false });
+  assert.deepEqual(ids(accountsOf(reg, "codex")), ["codex", "codex-work"]);
+  assert.deepEqual(ids(accountsOf(reg, "claude")), ["claude"], "the CLIs' accounts don't mix");
+  assert.throws(() => addAccount(reg, "codex", "codex", HOME), /already/, "Codex's own login is named Codex");
+  // A Claude account and a Codex account may share a name.
+  assert.equal(addAccount(addAccount(EMPTY, "claude", "Work", HOME).reg, "codex", "Work", HOME).account.id, "codex-work");
+  const chosen = setDefault(reg, "codex", "codex-work");
+  assert.deepEqual(chosen.defaults, { codex: "codex-work" });
+  assert.equal(defaultAccount(chosen, "claude"), PRIMARY.claude);
+  assert.deepEqual(setHidden(chosen, "codex-work", true).defaults, {});
+});
+
+test("registry, codex: the folder stays short enough for Codex's daemon socket (103 bytes)", () => {
+  const socket = (dir) => Buffer.byteLength(`${dir}/app-server-control/app-server-control.sock`);
+  assert.equal(slugRoom(HOME, "claude"), 24);
+  assert.equal(slugRoom(HOME, "codex"), 103 - Buffer.byteLength(`${HOME}/.local/share/quoterm/accounts/codex/`) - 43);
+  for (const home of [HOME, "/Users/pat-smith", "/home/ünïcødé"]) {
+    let reg = EMPTY;
+    for (const name of ["A very long account name for work", "A very long account name for work too", "Рабочий"]) {
+      const added = addAccount(reg, "codex", name, home);
+      assert.ok(socket(added.account.configDir) <= 103, `${added.account.configDir}: ${socket(added.account.configDir)}`);
+      assert.match(added.account.id, /^codex-[a-z0-9]+(-[a-z0-9]+)*$/);
+      reg = added.reg;
+    }
+    assert.equal(new Set(reg.accounts.map((a) => a.configDir)).size, 3, "each its own folder");
+    assert.equal(parseRegistry(registryText(reg)).accounts.length, 3, "valid ids, read back");
+  }
+  // A home too long for any name: the shortest folder, still its own.
+  const long = "/Users/someone-with-a-very-long-name";
+  assert.equal(slugRoom(long, "codex"), 1);
+  const first = addAccount(EMPTY, "codex", "Work", long);
+  assert.equal(first.account.configDir.split("/").pop(), "w");
+  assert.equal(addAccount(first.reg, "codex", "Wide", long).account.configDir.split("/").pop(), "w-2");
+});
+
+test("argv, codex: an added default through env CODEX_HOME, Codex's own login as is", () => {
+  const { reg, account } = addAccount(EMPTY, "codex", "Work", HOME);
+  const chosen = setDefault(reg, "codex", account.id);
+  assert.deepEqual(agentArgv(CODEX, chosen, HOME), ["env", `CODEX_HOME=${account.configDir}`, "codex", "--no-daemon"]);
+  assert.deepEqual(agentArgv(CODEX, reg, HOME), ["codex", "--no-daemon"]);
+  assert.deepEqual(agentArgv(CODEX, setHidden(chosen, account.id, true), HOME), ["codex", "--no-daemon"]);
+  assert.deepEqual(agentArgv(CLAUDE, chosen, HOME), ["claude"], "Claude stays on its own default");
+  assert.deepEqual(argvAs(account, ["codex", "login"], HOME), ["env", `CODEX_HOME=${account.configDir}`, "codex", "login"]);
+  assert.deepEqual(argvAs(PRIMARY.codex, ["codex"], HOME), ["codex"]);
+  assert.equal(agentProvider("codex"), "codex");
+  assert.equal(agentProvider("pi"), null);
+});
+
+test("registry, codex: accounts.json holds no token or email", () => {
+  const { reg } = addAccount(EMPTY, "codex", "Work", HOME);
+  const text = registryText(setDefault(reg, "codex", "codex-work"));
+  assert.deepEqual(JSON.parse(text).accounts, [{ id: "codex-work", provider: "codex", name: "Work", configDir: `${HOME}/.local/share/quoterm/accounts/codex/work`, hidden: false }]);
+  const extra = parseRegistry({ accounts: [{ ...JSON.parse(text).accounts[0], email: "pat@example.com", tokens: { access_token: "eyJx" }, OPENAI_API_KEY: "sk-x" }], defaults: { codex: "codex-work" } });
+  assert.doesNotMatch(registryText(extra), /pat@example|eyJx|sk-x|token|email|KEY/);
+});
+
+test("limits bar, codex: two Codex accounts or more → each its own group, Codex's own first without a tag", () => {
+  assert.deepEqual(providersFor({}, parseRegistry(null), HOME).map((p) => p.id), ["claude", "codex", "agy"]);
+  const { reg } = addAccount(EMPTY, "codex", "Codex Work", HOME);
+  const ps = providersFor({}, reg, HOME);
+  assert.deepEqual(ps.map((p) => [p.id, p.provider, p.configDir ?? null, p.tag ?? null, p.args ?? null]), [
+    ["claude", "claude", null, null, null],
+    ["codex", "codex", "~/.codex", null, ["~/.codex"]],
+    ["codex-codex-work", "codex", `${HOME}/.local/share/quoterm/accounts/codex/codex-work`, "work", [`${HOME}/.local/share/quoterm/accounts/codex/codex-work`]],
+    ["agy", "agy", null, null, null],
+  ]);
+  assert.equal(ps[2].helper, "helpers/codex-limits.sh");
+  assert.deepEqual(providersFor({}, setHidden(reg, "codex-codex-work", true), HOME).map((p) => p.id), ["claude", "codex", "agy"]);
 });

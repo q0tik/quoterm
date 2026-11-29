@@ -3,7 +3,7 @@
 // folder): https://github.com/nozikov/herdr-usage-limits
 import { View } from "gpui-kit";
 import { focused, home, theme, props, shared, setShared } from "herdr";
-import { activeAccountId, claudeConfigDirs, marksActiveAccount, providersFor } from "./providers/index.js";
+import { accountDirs, activeAccountId, marksActiveAccount, providersFor } from "./providers/index.js";
 import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
 import { runProviderHelper, readTerminalSession } from "./io/helpers.js";
 import { PANEL, barModel, cardModel, chooseDensity, sessionNumbersWidth, wanted } from "./lib/view.js";
@@ -50,7 +50,7 @@ export default class Limits extends View {
     return effectivePrefs(shared(KEY_PREFS), props());
   }
 
-  // QUOTERM: the Claude accounts follow Settings → Accounts (shared
+  // QUOTERM: the Claude and Codex accounts follow Settings → Accounts (shared
   // "quoterm.accounts"); a new account is read on the next tick.
   followAccounts() {
     const seen = shared(KEY_ACCOUNTS);
@@ -104,14 +104,15 @@ export default class Limits extends View {
     if (!terminal) return this.forgetSession();
     this.sessionBusy = true;
     cx.spawn(async (later) => {
-      const read = await readTerminalSession(terminal, { claudeDirs: claudeConfigDirs(this.providers), numbers });
+      const dirs = { claude: accountDirs(this.providers, "claude"), codex: accountDirs(this.providers, "codex") };
+      const read = await readTerminalSession(terminal, { accountDirs: dirs, numbers });
       this.sessionBusy = false;
       if (terminal !== this.terminal || sessionRevision !== this.sessionRevision) return this.readSession(later);
       const keep = sessionWanted(this.prefs());
       this.session = keep ? read.session : null;
       this.sessionChoices = keep ? read.choices : null;
       this.sessionManual = read.manual;
-      this.activeAccount = activeAccountId(this.providers, read.account);
+      this.activeAccount = activeAccountId(this.providers, read.account, read.app);
       return later.notify();
     });
     return undefined;

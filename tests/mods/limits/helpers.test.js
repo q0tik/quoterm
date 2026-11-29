@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +65,25 @@ test("codex helper: app-server answers through the pipe → prints the id 2 line
 test("codex helper: app-server that never answers → exit 1 within 20 s and no leftover process", { timeout: 30000 }, () => {
   const r = run("codex-limits.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX, HANG: "1", CODEX_HOME: mkdtempSync(join(tmpdir(), "codex-home-")) });
   assertGaveUpInTime(r, "sleep 60", "hung app-server left running");
+});
+
+// QUOTERM: an added Codex account's limits come from its own CODEX_HOME.
+test("codex helper: an account's folder → CODEX_HOME, ~/ expanded; ~/.codex → Codex's own default", () => {
+  const homeOf = (args, env = {}) => JSON.parse(run("codex-limits.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX, HOME: "/home/demo", ...env }, args).stdout.trim()).result.home;
+  assert.equal(homeOf(["/home/demo/.local/share/quoterm/accounts/codex/work"]), "/home/demo/.local/share/quoterm/accounts/codex/work");
+  assert.equal(homeOf(["~/other-codex/"]), "/home/demo/other-codex");
+  assert.equal(homeOf(["~/.codex"], { CODEX_HOME: "/elsewhere" }), "<unset>");
+  assert.equal(homeOf([], { CODEX_HOME: "/elsewhere" }), "/elsewhere", "no folder → as Herdr runs it");
+  assert.deepEqual([run("codex-limits.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX }, ["--help"]).status], [1]);
+});
+
+test("codex helper: the app-server failing, an account's own session logs are the fallback", { timeout: 30000 }, () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-account-"));
+  mkdirSync(join(home, "sessions"));
+  writeFileSync(join(home, "sessions", "rollout.jsonl"), `${JSON.stringify({ timestamp: "2026-11-29T10:00:00Z", payload: { rate_limits: { primary: { used_percent: 42 } } } })}\n`);
+  const r = run("codex-limits.sh", { HERDR_USAGE_CODEX_BIN: "/usr/bin/false", CODEX_HOME: mkdtempSync(join(tmpdir(), "codex-home-")) }, [home]);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /"used_percent":42/);
 });
 
 // QUOTERM: Settings → Accounts asks which account Codex is signed in to.
@@ -148,6 +167,42 @@ test("session helper, codex: the file its app-server holds open, last usage and 
   const r = session(["codex", "123"], { PATH: `${fakeTools(rollout)}:${process.env.PATH}` });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, "tokens=115225 window=475000 calls=2 compactions=0\n");
+});
+
+// QUOTERM: the Codex account (CODEX_HOME) an agent runs on: the folder its files are open in.
+test("session helper, codex: account folders given → the one the agent's files are open in, by place; its session read there", () => {
+  const home = mkdtempSync(join(tmpdir(), "ul-codex-"));
+  const day = join(home, "sessions", "2026", "11", "04");
+  mkdirSync(day, { recursive: true });
+  const rollout = join(day, "rollout-2026-11-04T12-55-35-abc.jsonl");
+  copyFileSync(join(HERE, "fixtures", "codex-rollout.jsonl"), rollout);
+  const other = mkdtempSync(join(tmpdir(), "ul-codex-"));
+  const r = session(["codex", "123", "", "", other, home], { PATH: `${fakeTools(rollout)}:${process.env.PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "account=2\ntokens=115225 window=475000 calls=2 compactions=0\n");
+  // None of the folders: no account line, the numbers as before.
+  const none = session(["codex", "123", "", "", other], { PATH: `${fakeTools(rollout)}:${process.env.PATH}` });
+  assert.equal(none.stdout, "tokens=115225 window=475000 calls=2 compactions=0\n");
+});
+
+test("session helper, codex: a real process holding its CODEX_HOME's database open is named, with ~/ folders", { timeout: 20000 }, () => {
+  const home = mkdtempSync(join(tmpdir(), "ul-home-"));
+  const account = join(home, ".local", "share", "quoterm", "accounts", "codex", "work");
+  mkdirSync(account, { recursive: true });
+  mkdirSync(join(home, ".codex"));
+  writeFileSync(join(account, "logs_2.sqlite"), "");
+  const agent = spawn("sh", ["-c", `exec 3<"${join(account, "logs_2.sqlite")}"; exec sleep 15`], { stdio: "ignore" });
+  try {
+    let r;
+    for (let i = 0; i < 20; i += 1) {
+      r = session(["codex", String(agent.pid), "", "", "~/.codex", "~/.local/share/quoterm/accounts/codex/work"], { HOME: home });
+      if (r.stdout.startsWith("account=")) break;
+      spawnSync("sleep", ["0.1"]);
+    }
+    assert.match(r.stdout, /^account=2\n/);
+  } finally {
+    agent.kill();
+  }
 });
 
 test("session helper, codex: no open session file → exit 1, never a guess", () => {

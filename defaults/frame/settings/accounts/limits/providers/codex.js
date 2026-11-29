@@ -58,10 +58,19 @@ export function parse(text, now) {
   return errorReport(RPC_SOURCE, "No reply from Codex", now);
 }
 
-export default {
+const codex = {
   id: "codex",
+  provider: "codex",
   name: "Codex",
   icon: "icons/codex.svg",
   helper: "helpers/codex-limits.sh",
   parse,
 };
+
+export default codex;
+
+// QUOTERM: a Codex account added in Settings → Accounts: its helpers run with
+// CODEX_HOME set to the account's folder.
+export function codexAccount({ id, name, configDir }, tag) {
+  return { ...codex, id, name, configDir, args: [configDir], ...(tag ? { tag } : {}) };
+}

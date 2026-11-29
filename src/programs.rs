@@ -457,6 +457,9 @@ mod tests {
         // QUOTERM: an account's agent, started through env with its config folder.
         assert_eq!(key(None, &["env", "CLAUDE_CONFIG_DIR=/home/pat/.local/share/quoterm/accounts/claude/pi", "claude"]), "claude");
         assert_eq!(key(None, &["/usr/bin/env", "A=1", "B_2=codex", "codex", "--no-daemon"]), "codex");
+        // QUOTERM: a Codex account's agent and its sign-in tab, started through env with its CODEX_HOME.
+        assert_eq!(key(None, &["env", "CODEX_HOME=/home/pat/.local/share/quoterm/accounts/codex/work", "codex", "--no-daemon"]), "codex");
+        assert_eq!(key(None, &["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", "env", "CODEX_HOME=/x/codex/work", "codex", "login"]), "codex");
         assert_eq!(key(None, &["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", "env", "CLAUDE_CONFIG_DIR=/x/claude/amp", "claude", "auth", "login"]), "claude");
         assert_eq!(key(None, &["/bin/zsh", "-ic", "\"$@\"; exec \"$0\" -i", "/bin/zsh", "vi", "x"]), "vim");
         assert_eq!(key(None, &["/usr/bin/fish", "-ic", "command $argv[2..]; exec $argv[1] -i", "/usr/bin/fish", "vi", "x"]), "vim");

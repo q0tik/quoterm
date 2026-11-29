@@ -5,6 +5,8 @@ use super::*;
 const CLAUDE_EMAIL: &str = "person@example.com";
 const CODEX_EMAIL: &str = "codex-person@example.com";
 const HELPERS: &str = "/fixture/app/mods/limits/helpers/";
+// QUOTERM: the page's own script making and checking an added account's folder.
+const FOLDER_SCRIPT: &str = "/fixture/app/frame/settings/accounts/account-folder.sh";
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -76,7 +78,8 @@ struct Run {
 }
 
 /// Opens Settings on `values`, lets what it starts finish, then describes it.
-/// `files` answers readTextFile; `execs` answers each limits helper by name.
+/// `files` answers readTextFile; `execs` answers each limits helper by name,
+/// or by its name and arguments ("codex-account.sh /dir") when given so.
 fn opened(cx: &mut TestAppContext, staged: &Staged, mut values: BTreeMap<String, Value>, files: BTreeMap<String, Value>, execs: BTreeMap<&'static str, Value>) -> Run {
     let calls = Rc::new(RefCell::new(Calls::default()));
     if let Some(Value::Object(seed)) = values.remove("shared") {
@@ -103,9 +106,10 @@ fn opened(cx: &mut TestAppContext, staged: &Staged, mut values: BTreeMap<String,
     let exec = move |a: &herdr_shell::HostArguments| {
         let args = a.get(1).map(from_host).unwrap_or(Value::Null);
         let script = args.get(0).and_then(Value::as_str).unwrap_or("").to_owned();
-        let name = script.strip_prefix(HELPERS).map(str::to_owned);
+        let name = script.strip_prefix(HELPERS).map(str::to_owned).or_else(|| (script == FOLDER_SCRIPT).then(|| "account-folder.sh".to_owned()));
+        let rest: Vec<&str> = args.as_array().map(|a| a.iter().skip(1).filter_map(Value::as_str).collect()).unwrap_or_default();
         let reply = match (a.string(0)?, &name) {
-            ("sh", Some(name)) => execs.get(name.as_str()).cloned(),
+            ("sh", Some(name)) => execs.get(format!("{name} {}", rest.join(" ")).as_str()).or_else(|| execs.get(name.as_str())).cloned(),
             _ => None,
         };
         if let Some(name) = &name {
@@ -372,11 +376,11 @@ fn accounts_list_each_claude_account_with_what_it_can_do(cx: &mut TestAppContext
         (format!("{WORK_DIR}/.claude.json"), Value::Null),
         ("/fixture/app/accounts.json".into(), json!(registry(None).to_string())),
     ]);
-    let run = opened(cx, &staged, values, files, BTreeMap::from([("codex-account.sh", codex_account(true))]));
+    let run = opened(cx, &staged, values, files, BTreeMap::from([("codex-account.sh", codex_account(true)), ("account-folder.sh", linked())]));
     assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
     for id in [
         "st-acc-claude", "st-acc-claude-work", "st-acc-default-claude", "st-acc-start-claude", "st-acc-start-claude-work",
-        "st-acc-make-default-claude-work", "st-acc-signin-claude-work", "st-acc-hide-claude-work", "st-acc-add-claude", "st-acc-sharing",
+        "st-acc-make-default-claude-work", "st-acc-signin-claude-work", "st-acc-hide-claude-work", "st-acc-add-claude", "st-acc-sharing-claude",
     ] {
         assert!(run.tree.contains(id), "{id}: {}", run.tree);
     }
@@ -401,10 +405,86 @@ fn accounts_list_each_claude_account_with_what_it_can_do(cx: &mut TestAppContext
         (format!("{WORK_DIR}/.claude.json"), claude_file(true)),
         ("/fixture/app/accounts.json".into(), json!(registry(Some("claude-work")).to_string())),
     ]);
-    let execs = BTreeMap::from([("codex-account.sh", codex_account(true)), ("claude-usage.sh", MISSING()), ("codex-limits.sh", MISSING()), ("agy-limits.sh", MISSING())]);
+    let execs = BTreeMap::from([("codex-account.sh", codex_account(true)), ("claude-usage.sh", MISSING()), ("codex-limits.sh", MISSING()), ("agy-limits.sh", MISSING()), ("account-folder.sh", linked())]);
     let run = opened(cx, &staged, values, files, execs);
     assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
     assert!(run.tree.contains("st-acc-default-claude-work") && run.tree.contains("st-acc-make-default-claude\""), "{}", run.tree);
+}
+
+/// account-folder.sh check: every shared setting linked.
+fn linked() -> Value {
+    json!({"code":0, "stdout":"", "stderr":""})
+}
+
+const CODEX_WORK_DIR: &str = "/fixture/.local/share/quoterm/accounts/codex/work";
+
+fn codex_registry(default: Option<&str>) -> Value {
+    let defaults = default.map(|id| json!({"codex": id})).unwrap_or_else(|| json!({}));
+    json!({"version":1, "accounts":[{"id":"codex-work", "provider":"codex", "name":"Work", "configDir":CODEX_WORK_DIR, "hidden":false}], "defaults":defaults})
+}
+
+/// Two Codex accounts from accounts.json: Codex's own login signed in, the
+/// added one not yet (its own CODEX_HOME asked). Each can start Codex; the
+/// added one signs in with codex login, becomes the default or hides; the page
+/// says history stays apart; nothing read from Codex lands in shared state.
+#[gpui::test]
+fn accounts_list_each_codex_account_with_what_it_can_do(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    let staged = Staged::new();
+    let now = now();
+    let mut values = accounts_values();
+    values.insert("shared".into(), json!({"quoterm.limits.state": {
+        "claude": good(report("ok", None, Some("max"), now, claude_windows(now))),
+        "codex": good(report("ok", None, Some("plus"), now, codex_windows(now))),
+        "agy": good(report("ok", None, None, now, agy_windows(now))),
+    }}));
+    let files = BTreeMap::from([("/fixture/.claude.json".into(), claude_file(true)), ("/fixture/app/accounts.json".into(), json!(codex_registry(None).to_string()))]);
+    let not_logged_in = json!({"code":0, "stdout":format!("{}\n", json!({"id":2, "error":{"message":"Not logged in"}})), "stderr":""});
+    let execs = BTreeMap::from([
+        ("codex-account.sh", codex_account(true)),
+        ("codex-account.sh /fixture/.local/share/quoterm/accounts/codex/work", codex_account(false)),
+        ("codex-limits.sh /fixture/.local/share/quoterm/accounts/codex/work", not_logged_in),
+        ("account-folder.sh", linked()),
+    ]);
+    let run = opened(cx, &staged, values, files, execs.clone());
+    assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
+    assert!(run.helpers.contains(&"codex-limits.sh".to_owned()), "the added account's limits are read: {:?}", run.helpers);
+    for id in [
+        "st-acc-codex\"", "st-acc-codex-work", "st-acc-default-codex\"", "st-acc-start-codex\"", "st-acc-start-codex-work", "st-acc-make-default-codex-work",
+        "st-acc-signin-codex-work", "st-acc-hide-codex-work", "st-acc-add-codex", "st-acc-sharing-codex", "st-acc-add-claude",
+    ] {
+        assert!(run.tree.contains(id), "{id}: {}", run.tree);
+    }
+    for id in ["st-acc-make-default-codex\"", "st-acc-hide-codex\"", "st-acc-signin-codex\"", "st-acc-default-codex-work", "st-acc-links-codex-work"] {
+        assert!(!run.tree.contains(id), "{id}: {}", run.tree);
+    }
+    for text in ["Start Codex", "Sign in opens a tab running codex login", "codex resume lists only the sessions started on it", "Not signed in", CODEX_EMAIL] {
+        assert!(run.tree.contains(text), "{text}: {}", run.tree);
+    }
+    assert_eq!(run.shared["quoterm.accounts"], codex_registry(None));
+    let saved = serde_json::to_string(&run.shared).unwrap();
+    for secret in [CLAUDE_EMAIL, CODEX_EMAIL, "Pat Person", "user-not-shown", "token"] {
+        assert!(!saved.contains(secret), "{secret} in shared state: {saved}");
+        assert!(!run.store.contains(secret), "{secret} in storage: {}", run.store);
+    }
+
+    // The added account the default, and its config.toml its own copy: said, with Link again.
+    let mut values = accounts_values();
+    values.insert("shared".into(), json!({"quoterm.limits.state": {}}));
+    let files = BTreeMap::from([("/fixture/.claude.json".into(), claude_file(true)), ("/fixture/app/accounts.json".into(), json!(codex_registry(Some("codex-work")).to_string()))]);
+    let mut execs = execs;
+    execs.extend([
+        ("account-folder.sh", json!({"code":0, "stdout":"copy config.toml\nmissing prompts\n", "stderr":""})),
+        ("claude-usage.sh", MISSING()),
+        ("codex-limits.sh", MISSING()),
+        ("agy-limits.sh", MISSING()),
+    ]);
+    let run = opened(cx, &staged, values, files, execs);
+    assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
+    assert!(run.tree.contains("st-acc-default-codex-work") && run.tree.contains("st-acc-make-default-codex\""), "{}", run.tree);
+    for text in ["st-acc-relink-codex-work", "Not shared with ~/.codex: config.toml (its own copy), prompts (not linked)."] {
+        assert!(run.tree.contains(text), "{text}: {}", run.tree);
+    }
 }
 
 /// The page can't import the limits mod (a mod imports only its own files), so

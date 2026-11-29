@@ -22,18 +22,22 @@ function bindingFor(app, terminal, pid) {
   return codexBinding(shared(KEY_BINDINGS), terminal, pid, shared("patchbay.chat.bindings"), shared("patchbay.sessions")?.boot);
 }
 
-export async function readTerminalSession(terminal, { claudeDirs = [], numbers = true } = {}) {
+// QUOTERM: `accountDirs` per mode ("claude", "codex"): the folders of a CLI's
+// accounts, when it has several; the helper names the one the agent is on.
+export async function readTerminalSession(terminal, { accountDirs = {}, numbers = true } = {}) {
   try {
     const info = JSON.parse((await exec("hc", ["get", terminal])).stdout);
     const app = SESSION_MODE_BY_APP[info.status?.app];
     const pid = info.foreground?.pid;
-    if (!app || !pid || (!numbers && app !== CLAUDE_MODE)) return NO_SESSION;
+    const dirs = accountDirs[app] ?? [];
+    if (!app || !pid || (!numbers && app !== CLAUDE_MODE && dirs.length === 0)) return NO_SESSION;
     const binding = bindingFor(app, terminal, pid);
     const args = [helperPath("helpers/session.sh"), app, String(pid)];
-    if (binding) args.push(binding.id, binding.identity);
-    if (app === CLAUDE_MODE) args.push(...claudeDirs);
+    if (app === CLAUDE_MODE) args.push(...(binding ? [binding.id, binding.identity] : []), ...dirs);
+    else if (dirs.length > 0) args.push(binding?.id ?? "", binding?.identity ?? "", ...dirs);
+    else if (binding) args.push(binding.id, binding.identity);
     const result = await runSh(args, { timeout: SESSION_HELPER_DEADLINE_MS });
-    return sessionReadResult(result, app, binding, pid, folderName(info.cwd));
+    return { ...sessionReadResult(result, app, binding, pid, folderName(info.cwd)), app };
   } catch {
     return NO_SESSION;
   }

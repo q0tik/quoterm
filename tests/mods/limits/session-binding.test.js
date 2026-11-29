@@ -45,10 +45,24 @@ test("session account: Claude's helper names the account in use, with or without
   assert.equal(r.session.data.tokens, 5);
   assert.equal(sessionAccount({ code: 1, stdout: "account=1\n" }, "claude"), 1);
   assert.equal(sessionAccount({ code: 0, stdout: "tokens=5 calls=1\n" }, "claude"), null);
-  assert.equal(sessionAccount({ code: 0, stdout: "account=2\n" }, "codex"), null);
+  assert.equal(sessionAccount({ code: 0, stdout: "account=2\n" }, "agy"), null);
   assert.equal(sessionAccount({ code: 124, stdout: "account=2\n" }, "claude"), null);
   assert.equal(sessionAccount({ code: 0, stdout: "account=0\n" }, "claude"), null);
   assert.equal(sessionAccount({ code: 0, stdout: "xaccount=2\n" }, "claude"), null);
+});
+
+// QUOTERM: Codex's helper names the account too, also beside a list of its sessions.
+test("session account: Codex's helper names the account first, before numbers or session choices", () => {
+  const read = sessionReadResult({ code: 0, stdout: "account=2\ntokens=5 window=100 calls=1 compactions=0\n" }, "codex", null, 123, "p");
+  assert.deepEqual([read.account, read.session.data.tokens], [2, 5]);
+  const choices = JSON.stringify({ pid: 123, identity: "Mon Nov 30 10:00:00 2026", choices: [{ id: "01a22878-5d0e-79f2-b245-de5b590f832e", title: "fix" }] });
+  const listed = sessionReadResult({ code: 2, stdout: `account=1\n${choices}\n` }, "codex", null, 123, "p");
+  assert.deepEqual([listed.account, listed.choices?.choices.length], [1, 1]);
+  assert.equal(sessionAccount({ code: 1, stdout: "account=3\n" }, "codex"), 3);
+  // A session title can't pose as the account line.
+  const posing = JSON.stringify({ pid: 123, identity: "x", choices: [{ id: "01a22878-5d0e-79f2-b245-de5b590f832e", title: "a\naccount=2" }] });
+  assert.equal(sessionAccount({ code: 2, stdout: `${posing}\n` }, "codex"), null);
+  assert.equal(sessionAccount({ code: 0, stdout: "tokens=5\naccount=2\n" }, "codex"), null);
 });
 
 test("session account: no account line keeps the result as before", () => {
