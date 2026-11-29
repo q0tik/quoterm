@@ -62,6 +62,7 @@ export function parse(text, now) {
 
 const claude = {
   id: "claude",
+  provider: "claude",
   name: "Claude",
   icon: "icons/claude.svg",
   helper: "helpers/claude-usage.sh",

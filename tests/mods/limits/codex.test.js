@@ -59,3 +59,12 @@ test("garbage → status error", () => {
   assert.equal(codex.parse("{}", NOW).status, "error");
   assert.equal(codex.parse("nope", NOW).status, "error");
 });
+
+// QUOTERM: an added account's CODEX_HOME before anyone signed in to it.
+test("an app-server asking for authentication → signed out, not an error; other errors stay errors", () => {
+  const line = (message) => `${JSON.stringify({ error: { code: -32600, message }, id: 2 })}\n`;
+  const out = codex.parse(line("codex account authentication required to read rate limits"), NOW);
+  assert.deepEqual([out.status, out.problem, out.message], ["unavailable", "signed-out", "Sign in to Codex to see its limits"]);
+  const broken = codex.parse(line("rate limit backend unavailable"), NOW);
+  assert.deepEqual([broken.status, broken.problem, broken.message], ["error", undefined, "rate limit backend unavailable"]);
+});

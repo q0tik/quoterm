@@ -1,7 +1,6 @@
 const FIRST_ID = "claude";
 const FIRST_NAME = "Claude";
 const SLUG = /^[a-z0-9-]+$/;
-const LEADING_CLAUDE = /^claude/i;
 const FOLDER_PREFIX = /^\.?claude/i;
 
 const text = (v) => (typeof v === "string" ? v.trim() : "");
@@ -40,7 +39,8 @@ export function claudeAccounts(list, takenIds = []) {
   return out;
 }
 
-export function accountTag(name) {
-  const tag = text(name).replace(LEADING_CLAUDE, "").trim().toLowerCase();
+// The bar's tag beside the CLI's icon: the account's name without the CLI's.
+export function accountTag(name, cli = "claude") {
+  const tag = text(name).slice(text(name).toLowerCase().startsWith(cli) ? cli.length : 0).trim().toLowerCase();
   return tag || null;
 }

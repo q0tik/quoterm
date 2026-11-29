@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  accountGroups, accountView, claudeAccountFile, claudeIdentity, codexIdentity, findLimitsMod, isDefault, modReads, providersIn, refreshCooling, wantsReading, windowRow,
+  accountGroups, accountView, claudeAccountFile, claudeIdentity, codexHomeArgs, codexIdentity, findLimitsMod, isDefault, kindOf, linkFindings, linkNote, modReads, providersIn, refreshCooling, signInArgv, startArgv, wantsReading, windowRow,
 } from "../../../defaults/frame/settings/accounts/model.js";
 
 const NOW = 1793779000;
@@ -123,4 +123,59 @@ test("accounts are grouped under their CLI, Claude first", () => {
   const groups = accountGroups(providers, {}, {}, NOW, { home: HOME });
   assert.deepEqual(groups.map((g) => [g.id, g.accounts.map((a) => a.id)]), [["claude", ["claude", "claude-work"]], ["codex", ["codex"]], ["agy", ["agy"]]]);
   assert.deepEqual(groups[0].accounts.map((a) => a.isDefault), [true, false]);
+});
+
+// QUOTERM: Codex accounts added in Settings, each its own CODEX_HOME.
+test("Codex accounts: under the Codex group, the default chosen here, each asked with its own CODEX_HOME", async () => {
+  const { addAccount, parseRegistry, setDefault } = await import("../../../defaults/frame/settings/accounts/limits/lib/registry.js");
+  const { reg, account } = addAccount(parseRegistry(null), "codex", "Work", HOME);
+  const providers = providersIn(null, reg, HOME);
+  assert.deepEqual(providers.map((p) => [p.id, kindOf(p)]), [["claude", "claude"], ["codex", "codex"], ["codex-work", "codex"], ["agy", "agy"]]);
+  const [, own, work] = providers;
+  assert.deepEqual(codexHomeArgs(own, HOME), [], "Codex's own login: no CODEX_HOME, as before");
+  assert.deepEqual(codexHomeArgs(work, HOME), [account.configDir]);
+  assert.deepEqual(codexHomeArgs(codex, HOME), []);
+  assert.deepEqual([isDefault(own, HOME, reg), isDefault(work, HOME, reg)], [true, false]);
+  const chosen = setDefault(reg, "codex", "codex-work");
+  assert.deepEqual([isDefault(own, HOME, chosen), isDefault(work, HOME, chosen)], [false, true]);
+  const groups = accountGroups(providers, {}, { "codex-work": { signedOut: true } }, NOW, { home: HOME, registry: chosen });
+  const codexGroup = groups.find((g) => g.id === "codex");
+  assert.deepEqual(codexGroup.accounts.map((a) => [a.id, a.kind, a.isDefault, a.added]), [["codex", "codex", false, false], ["codex-work", "codex", true, true]]);
+  const signedOut = codexGroup.accounts[1];
+  assert.deepEqual([signedOut.state, signedOut.message], ["signed-out", "Not signed in"]);
+  assert.match(signedOut.hint, /codex login/);
+  assert.equal(groups.find((g) => g.id === "claude").accounts.length, 1);
+});
+
+test("Start and Sign in: the account's folder through env, the CLI's own login as is", async () => {
+  const { PRIMARY, addAccount, parseRegistry } = await import("../../../defaults/frame/settings/accounts/limits/lib/registry.js");
+  const codexWork = addAccount(parseRegistry(null), "codex", "Work", HOME).account;
+  const claudeWork = addAccount(parseRegistry(null), "claude", "Work", HOME).account;
+  assert.deepEqual(startArgv("codex", codexWork, HOME), ["env", `CODEX_HOME=${codexWork.configDir}`, "codex", "--no-daemon"]);
+  assert.deepEqual(startArgv("codex", null, HOME), ["codex", "--no-daemon"]);
+  assert.deepEqual(startArgv("claude", claudeWork, HOME), ["env", `CLAUDE_CONFIG_DIR=${claudeWork.configDir}`, "claude"]);
+  assert.deepEqual(signInArgv(codexWork, HOME), ["env", `CODEX_HOME=${codexWork.configDir}`, "codex", "login"]);
+  assert.deepEqual(signInArgv(claudeWork, HOME), ["env", `CLAUDE_CONFIG_DIR=${claudeWork.configDir}`, "claude", "auth", "login"]);
+  assert.deepEqual(signInArgv(PRIMARY.codex, HOME), ["codex", "login"]);
+  assert.ok(!signInArgv(codexWork, HOME).includes("--device-auth"), "the browser sign-in, not device auth");
+});
+
+// QUOTERM: what an added account says when its shared settings aren't linked.
+test("link note: Link again only when it fixes something; a folder or a taken .own says what to do by hand; a shared folder is refused", () => {
+  const W = "/home/pat/.local/share/quoterm/accounts/codex/work";
+  const check = (stdout, code = 0, stderr = "") => linkNote(linkFindings({ code, stdout, stderr }), "~/.codex", W);
+  assert.equal(check(""), null, "all linked");
+  assert.equal(linkNote(linkFindings({ code: 1, stdout: "", stderr: "" }), "~/.codex", W), null, "check couldn't run: nothing said");
+  assert.deepEqual(check("copy config.toml\nmissing prompts\n"), { text: "Not shared with ~/.codex: config.toml (its own copy), prompts (not linked).", relink: true, manual: [] });
+  const stuck = check("folder skills\ntaken AGENTS.md\n");
+  assert.equal(stuck.relink, false, "no button that would do nothing");
+  assert.equal(stuck.text, "Not shared with ~/.codex: skills (its own folder), AGENTS.md (its own copy).");
+  assert.deepEqual(stuck.manual, [
+    `skills is this account's own folder, and Link again never replaces a folder: move ${W}/skills somewhere else by hand, then Link again.`,
+    `AGENTS.md is this account's own copy, but AGENTS.md.own is already there: move ${W}/AGENTS.md.own away by hand, then Link again.`,
+  ]);
+  const both = check("copy config.toml\nfolder skills\n");
+  assert.deepEqual([both.relink, both.manual.length], [true, 1]);
+  const refused = check("", 2, "account-folder: /home/pat/.codex is /home/pat/.codex or inside it: give the account a folder of its own\n");
+  assert.deepEqual(refused, { text: "/home/pat/.codex is /home/pat/.codex or inside it: give the account a folder of its own", relink: false, manual: [] });
 });

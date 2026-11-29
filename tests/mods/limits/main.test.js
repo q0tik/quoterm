@@ -233,3 +233,33 @@ test("props.border false drops the line above the bar, for a layout whose status
     assert.equal(lined(s.frames[0].tree), want, JSON.stringify(props));
   }
 });
+
+// QUOTERM: with Codex accounts from Settings → Accounts, the focused Codex
+// agent's account is asked of session.sh by its folders and marked on the bar.
+test("a Codex agent on an added account: session.sh gets Codex's folders, the bar marks that account", async () => {
+  const { KEY_ACCOUNTS } = await import("../../../defaults/mods/limits/lib/registry.js");
+  const work = { id: "codex-work", provider: "codex", name: "Work", configDir: "/home/pat/.local/share/quoterm/accounts/codex/work", hidden: false };
+  const asked = [];
+  const limitsFor = (args) => {
+    asked.push(args.slice(1));
+    return ok(read("codex-app-server.plus.json"));
+  };
+  const sessionHelper = (args) => {
+    asked.push(args.slice(1));
+    return { code: 1, stdout: "account=2\n" };
+  };
+  const s = session({
+    helpers: { ...ALL_OK, "codex-limits.sh": limitsFor, "session.sh": sessionHelper },
+    terminal: { status: { app: "codex" }, foreground: { pid: 52 }, cwd: "/work/demo" },
+    shared: { [KEY_ACCOUNTS]: { version: 1, accounts: [work], defaults: {} } },
+  });
+  s.start();
+  await s.frame("first render");
+  await s.frame("session read");
+  assert.deepEqual(asked.filter((a) => a[0] !== "codex").sort(), [["/home/pat/.local/share/quoterm/accounts/codex/work"], ["~/.codex"]], "each account's limits from its own CODEX_HOME");
+  assert.deepEqual(asked.find((a) => a[0] === "codex"), ["codex", "52", "", "", "~/.codex", work.configDir]);
+  const groups = (tree) => JSON.stringify(tree);
+  const last = groups(s.frames.at(-1).tree);
+  assert.match(last, /ul-codex-work/);
+  assert.equal(s.view.activeAccount, "codex-work");
+});

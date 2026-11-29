@@ -2,7 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, appHome, home, readTextFile } from "herdr";
 // QUOTERM: agents start on the account Settings → Accounts made the default.
-import { KEY_ACCOUNTS, REGISTRY_FILE, agentArgv, defaultAccount, parseRegistry, registryData } from "./registry.js";
+import { KEY_ACCOUNTS, REGISTRY_FILE, agentArgv, agentProvider, defaultAccount, parseRegistry, registryData } from "./registry.js";
 
 // The last agents each machine reported, shown at once while knownAgents() checks again.
 const KNOWN = "new-menu.agents";
@@ -58,7 +58,7 @@ export default class NewMenu extends View {
     const space = spaces().find(s => s.active);
     const registry = this.local ? parseRegistry(shared(KEY_ACCOUNTS) ?? null) : null; // QUOTERM
     const startAgent = agent => run("tab.new", { space: space?.id, argv: agentArgv(agent, registry, home()) });
-    const accountOf = a => { const d = a.key === "claude" && registry ? defaultAccount(registry, "claude") : null; return d && !d.primary ? d.name : null; };
+    const accountOf = a => { const p = registry ? agentProvider(a.key) : null; const d = p ? defaultAccount(registry, p) : null; return d && !d.primary ? d.name : null; };
     const installed = this.agents.filter(a => a.installed);
     const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
     return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)

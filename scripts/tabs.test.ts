@@ -177,6 +177,41 @@ test("the + menu starts Claude on the default account through env, and as is on 
   }
 });
 
+// QUOTERM: Codex starts on its default account the same way, with CODEX_HOME.
+test("the + menu starts Codex on its default account through env CODEX_HOME, and as is on Codex's own login", async () => {
+  const menuSource = await readFile(new URL("../defaults/mods/new-menu/main.js", import.meta.url), "utf8");
+  const work = { id: "codex-work", provider: "codex", name: "Work", configDir: "/home/pat/.local/share/quoterm/accounts/codex/work", hidden: false };
+  const launch = (accounts: unknown) => {
+    const launches: string[][] = [];
+    const globals = {
+      ...values, ...registry, home: () => "/home/pat", appHome: () => "/app", readTextFile: async () => null,
+      shared: (key: string) => (key === registry.KEY_ACCOUNTS ? accounts : null),
+      v_flex: element, keys: () => [], props: () => ({}), closeOverlay() {},
+      run(command: string, args: { argv: string[] }) {
+        expect(command).toBe("tab.new");
+        launches.push(args.argv);
+      },
+    };
+    const Menu = new Function(...Object.keys(globals), menuSource.replace(/^import .*;\n/gm, "").replace("export default class NewMenu", "return class NewMenu"))(...Object.values(globals));
+    const menu = new Menu();
+    menu.local = true;
+    menu.agents = [{ ...claude.program, run: ["claude"], installed: true }, { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: true }];
+    const root: Element = menu.render();
+    (root.findById("claude")!.calls.on_click[0] as () => void)();
+    (root.findById("codex")!.calls.on_click[0] as () => void)();
+    return { launches, shown: root.findById("account-codex"), claudeShown: root.findById("account-claude") };
+  };
+  const chosen = launch({ version: 1, accounts: [work], defaults: { codex: "codex-work" } });
+  expect(chosen.launches).toEqual([["claude"], ["env", `CODEX_HOME=${work.configDir}`, "codex", "--no-daemon"]]);
+  expect(chosen.shown).toBeTruthy();
+  expect(chosen.claudeShown).toBeFalsy();
+  for (const accounts of [{ version: 1, accounts: [work], defaults: {} }, { version: 1, accounts: [{ ...work, hidden: true }], defaults: { codex: "codex-work" } }]) {
+    const plain = launch(accounts);
+    expect(plain.launches).toEqual([["claude"], ["codex", "--no-daemon"]]);
+    expect(plain.shown).toBeFalsy();
+  }
+});
+
 test("a tab Herdr named after its agent follows the agent's session title", () => {
   expect(label({ name: "Claude Code", named: true }, claude)).toBe("my-task");
   expect(label({ name: "", named: false }, claude)).toBe("my-task");

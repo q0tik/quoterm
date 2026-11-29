@@ -34,21 +34,25 @@ export function parseSessionChoices(text, pid) {
   } catch { return null; }
 }
 
-const ACCOUNT_LINE = /(?:^|\s)account=([1-9]\d{0,2})(?:\s|$)/;
-const ACCOUNT_EXIT_CODES = [0, NO_READING_EXIT_CODE];
+// The helper's first line, before anything read from a session (a title can't pose as it).
+const ACCOUNT_LINE = /^account=([1-9]\d{0,2})(?:\n|$)/;
+// QUOTERM: Codex names its account too, also beside a list of its sessions.
+const ACCOUNT_EXIT_CODES = { claude: [0, NO_READING_EXIT_CODE], codex: [0, NO_READING_EXIT_CODE, CHOICES_EXIT_CODE] };
 
 export function sessionAccount(result, app) {
-  if (app !== "claude" || !ACCOUNT_EXIT_CODES.includes(result.code)) return null;
+  if (!ACCOUNT_EXIT_CODES[app]?.includes(result.code)) return null;
   const m = ACCOUNT_LINE.exec(result.stdout ?? "");
   return m ? Number(m[1]) : null;
 }
+
+const withoutAccount = (text) => (text ?? "").replace(/^account=\d+\n/, "");
 
 export function sessionReadResult(result, app, binding, pid, title) {
   const data = result.code === 0 ? parseSession(result.stdout, app) : null;
   const account = sessionAccount(result, app);
   return {
     session: data ? { data, title } : null,
-    choices: app === "codex" && result.code === CHOICES_EXIT_CODE ? parseSessionChoices(result.stdout, pid) : null,
+    choices: app === "codex" && result.code === CHOICES_EXIT_CODE ? parseSessionChoices(withoutAccount(result.stdout), pid) : null,
     manual: Boolean(binding?.manual),
     ...(account != null ? { account } : {}),
   };

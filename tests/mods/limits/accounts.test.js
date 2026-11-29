@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { accountTag, claudeAccounts } from "../../../defaults/mods/limits/lib/accounts.js";
-import { PROVIDERS, activeAccountId, claudeConfigDirs, providersFor } from "../../../defaults/mods/limits/providers/index.js";
+import { PROVIDERS, accountDirs, activeAccountId, claudeConfigDirs, marksActiveAccount, providersFor } from "../../../defaults/mods/limits/providers/index.js";
 import { barModel, cardModel, chooseDensity } from "../../../defaults/mods/limits/lib/view.js";
 import { effectivePrefs } from "../../../defaults/mods/limits/lib/prefs.js";
 import { settingsRows, spendBarOn } from "../../../defaults/mods/limits/lib/settings.js";
@@ -82,6 +82,28 @@ test("active account: the place session.sh names, only with two accounts or more
   assert.equal(activeAccountId(ps, null), null);
   assert.equal(activeAccountId(providersFor({ claudeAccounts: [{ configDir: "~/.claude-work" }] }), 1), null);
   assert.equal(activeAccountId(PROVIDERS, 1), null);
+});
+
+// QUOTERM: Codex accounts from Settings → Accounts; the helper names them by place among Codex's.
+test("active account, codex: the place among Codex's accounts, apart from Claude's", async () => {
+  const { addAccount, parseRegistry } = await import("../../../defaults/mods/limits/lib/registry.js");
+  const reg = addAccount(parseRegistry(null), "codex", "Work", "/home/pat").reg;
+  const ps = providersFor(TWO, reg, "/home/pat");
+  assert.deepEqual(accountDirs(ps, "codex"), ["~/.codex", "/home/pat/.local/share/quoterm/accounts/codex/work"]);
+  assert.deepEqual(accountDirs(ps, "claude"), ["~/.claude", "~/.claude-work"]);
+  assert.equal(activeAccountId(ps, 2, "codex"), "codex-work");
+  assert.equal(activeAccountId(ps, 1, "codex"), "codex");
+  assert.equal(activeAccountId(ps, 2, "claude"), "claude-work");
+  assert.equal(activeAccountId(ps, 2, "agy"), null);
+  // Codex's accounts alone mark the bar; one Codex login doesn't.
+  const codexOnly = providersFor({}, reg, "/home/pat");
+  assert.equal(marksActiveAccount(codexOnly), true);
+  assert.equal(marksActiveAccount(codexOnly, "claude"), false);
+  assert.equal(activeAccountId(codexOnly, 2, "claude"), null);
+  assert.equal(marksActiveAccount(providersFor({}, parseRegistry(null), "/home/pat")), false);
+  const states = { codex: { report: reading(10), lastGood: null, installed: true }, "codex-work": { report: reading(70), lastGood: null, installed: true } };
+  const groups = barModel(states, effectivePrefs(), NOW, codexOnly, "codex-work").groups.filter((g) => g.providerId.startsWith("codex"));
+  assert.deepEqual(groups.map((g) => [g.providerId, g.tag ?? null, g.active ?? false]), [["codex", null, false], ["codex-work", "work", true]]);
 });
 
 const reading = (percent) => ({ status: "ok", plan: "max", observedAt: NOW, source: "t", windows: [{ id: "session", short: "5h", long: "5-hour", percent, resetsAt: null, durationSec: null }] });

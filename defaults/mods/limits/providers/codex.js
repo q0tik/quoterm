@@ -1,4 +1,4 @@
-import { isPercent, makeWindow, okReport, errorReport, toEpoch, jsonLines } from "../lib/report.js";
+import { isPercent, makeWindow, okReport, errorReport, unavailableReport, toEpoch, jsonLines } from "../lib/report.js";
 
 const RPC_SOURCE = "codex app-server";
 const DEFAULT_LIMIT = "codex";
@@ -49,19 +49,37 @@ function failingWithLoggedSnapshot(snap, now) {
   return { ...failed, fallback: okReport("Codex session log", now, windows, r.plan_type ?? null, at) };
 }
 
+// QUOTERM: a Codex home nobody signed in to yet (an account added in
+// Settings → Accounts) answers that it needs authentication: signed out, not broken.
+const NEEDS_SIGN_IN = /authentication required|not (signed|logged) in/i;
+
+function rpcError(message, now) {
+  if (NEEDS_SIGN_IN.test(message)) return { ...unavailableReport(RPC_SOURCE, "Sign in to Codex to see its limits", now), problem: "signed-out" };
+  return errorReport(RPC_SOURCE, message, now);
+}
+
 export function parse(text, now) {
   for (const m of jsonLines(text)) {
     if (m.id === RPC_REPLY_ID && m.result) return fromRpc(m.result, now);
-    if (m.id === RPC_REPLY_ID && m.error) return errorReport(RPC_SOURCE, String(m.error.message ?? "Codex error"), now);
+    if (m.id === RPC_REPLY_ID && m.error) return rpcError(String(m.error.message ?? "Codex error"), now);
     if (m.snapshot) return failingWithLoggedSnapshot(m.snapshot, now);
   }
   return errorReport(RPC_SOURCE, "No reply from Codex", now);
 }
 
-export default {
+const codex = {
   id: "codex",
+  provider: "codex",
   name: "Codex",
   icon: "icons/codex.svg",
   helper: "helpers/codex-limits.sh",
   parse,
 };
+
+export default codex;
+
+// QUOTERM: a Codex account added in Settings → Accounts: its helpers run with
+// CODEX_HOME set to the account's folder.
+export function codexAccount({ id, name, configDir }, tag) {
+  return { ...codex, id, name, configDir, args: [configDir], ...(tag ? { tag } : {}) };
+}

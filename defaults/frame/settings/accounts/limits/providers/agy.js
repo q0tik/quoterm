@@ -74,6 +74,7 @@ export function parse(text, now) {
 
 export default {
   id: "agy",
+  provider: "agy",
   name: "Antigravity",
   icon: "icons/antigravity.svg",
   helper: "helpers/agy-limits.sh",
