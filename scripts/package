@@ -72,7 +72,7 @@ if [[ $os == linux || $os == windows ]]; then
 else
   app="$work/Quoterm.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  cp "$bin/herdr-app" "$app/Contents/MacOS/Herdr"
+  cp "$bin/herdr-app" "$app/Contents/MacOS/Quoterm"
   cp assets/icons/Herdr.icns "$app/Contents/Resources/Herdr.icns"
   cp LICENSE THIRD-PARTY-NOTICES "$app/Contents/Resources/"
   notices_path=Quoterm.app/Contents/Resources/THIRD-PARTY-NOTICES
@@ -80,7 +80,7 @@ else
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <key>CFBundleExecutable</key><string>Herdr</string>
+    <key>CFBundleExecutable</key><string>Quoterm</string>
     <key>CFBundleIdentifier</key><string>dev.herdr.app</string>
     <key>CFBundleName</key><string>Quoterm</string>
     <key>CFBundleDisplayName</key><string>Quoterm</string>

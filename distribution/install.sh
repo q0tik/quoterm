@@ -136,7 +136,7 @@ else
   fi
   rm -rf "$app"
   mv "$tmp/Quoterm.app" "$app"
-  ln -sfn "$app/Contents/MacOS/Herdr" "$bin/herdr-app"
+  ln -sfn "$app/Contents/MacOS/Quoterm" "$bin/herdr-app"
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" 2>/dev/null || true
 fi
 

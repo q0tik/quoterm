@@ -3,9 +3,9 @@
 use std::io;
 use std::path::Path;
 
-/// The bundle Quoterm ships as (the executable inside keeps Herdr's name).
+/// The bundle Quoterm ships as.
 fn quoterm_bundle(exe: &Path) -> bool {
-    exe.is_absolute() && exe.ends_with("Quoterm.app/Contents/MacOS/Herdr")
+    exe.is_absolute() && exe.ends_with("Quoterm.app/Contents/MacOS/Quoterm")
 }
 
 /// A link this app may take over: one to Quoterm, or to a Herdr.app (earlier
@@ -56,7 +56,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("herdr-cli-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
-        let exe = home.join("Applications/Quoterm.app/Contents/MacOS/Herdr");
+        let exe = home.join("Applications/Quoterm.app/Contents/MacOS/Quoterm");
         let link = home.join(".local/bin/herdr-app");
         ensure(&home, &exe).unwrap();
         assert_eq!(std::fs::read_link(&link).unwrap(), exe);
@@ -66,7 +66,7 @@ mod tests {
 
         for old in [
             home.join("old/Herdr.app/Contents/MacOS/Herdr"),
-            home.join("old/Quoterm.app/Contents/MacOS/Herdr"),
+            home.join("old/Quoterm.app/Contents/MacOS/Quoterm"),
             "/Applications/Herdr.app/Contents/MacOS/Herdr".into(),
             "../../Applications/Herdr.app/Contents/MacOS/Herdr".into(),
             "/Volumes/Herdr/Herdr.app/Contents/MacOS/Herdr".into(),
@@ -98,9 +98,9 @@ mod tests {
         std::fs::remove_file(&link).unwrap();
 
         for skipped in [
-            "/Volumes/Quoterm/Quoterm.app/Contents/MacOS/Herdr",
-            "/private/var/folders/AppTranslocation/random/d/Quoterm.app/Contents/MacOS/Herdr",
-            "/work/target/debug/Quoterm.app/Contents/MacOS/Herdr",
+            "/Volumes/Quoterm/Quoterm.app/Contents/MacOS/Quoterm",
+            "/private/var/folders/AppTranslocation/random/d/Quoterm.app/Contents/MacOS/Quoterm",
+            "/work/target/debug/Quoterm.app/Contents/MacOS/Quoterm",
             // An older Herdr.app no longer installs the link.
             "/Applications/Herdr.app/Contents/MacOS/Herdr",
             "/work/target/debug/herdr-app",

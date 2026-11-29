@@ -8,16 +8,16 @@ cargo build --release
 app="$HOME/Applications/Quoterm.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$HOME/.local/bin"
 # Replace atomically so installing does not interrupt a running Quoterm.
-cp target/release/herdr-app "$app/Contents/MacOS/Herdr.new"
-mv -f "$app/Contents/MacOS/Herdr.new" "$app/Contents/MacOS/Herdr"
-chmod +x "$app/Contents/MacOS/Herdr"
+cp target/release/herdr-app "$app/Contents/MacOS/Quoterm.new"
+mv -f "$app/Contents/MacOS/Quoterm.new" "$app/Contents/MacOS/Quoterm"
+chmod +x "$app/Contents/MacOS/Quoterm"
 cp assets/icons/Herdr.icns "$app/Contents/Resources/Herdr.icns"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <key>CFBundleExecutable</key><string>Herdr</string>
+    <key>CFBundleExecutable</key><string>Quoterm</string>
     <key>CFBundleIdentifier</key><string>dev.herdr.app</string>
     <key>CFBundleName</key><string>Quoterm</string>
     <key>CFBundleDisplayName</key><string>Quoterm</string>
@@ -35,7 +35,7 @@ PLIST
 # Finder does not inherit a login shell's PATH; hc must still be discoverable.
 /usr/libexec/PlistBuddy -c "Add :LSEnvironment:PATH string $HOME/.local/bin:/opt/homebrew/bin:$PATH" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
-ln -sfn "$app/Contents/MacOS/Herdr" "$HOME/.local/bin/herdr-app"
+ln -sfn "$app/Contents/MacOS/Quoterm" "$HOME/.local/bin/herdr-app"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
 echo "Installed $app. Quit and reopen Quoterm to use the new build."
 # Earlier Quoterm builds installed as Herdr.app. It is left alone: an
