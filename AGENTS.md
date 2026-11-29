@@ -33,7 +33,7 @@ Keep it current when changing agent-facing behavior.
 
 ## The guide users' agents read
 
-`defaults/AGENTS.md` is written into every user's `~/.config/herdr-app` on
+`defaults/AGENTS.md` is written into every user's `~/.config/quoterm` on
 every start: it's how their agents learn what the app can do. A change to
 what users or agents can do (a command, a setting, a layout or mod
 feature, a file) updates it in the same commit. `cargo test` checks that it
@@ -64,12 +64,12 @@ checked on those systems, not only by cross-compiling.
 
 `just build`, `just test` (what CI runs, on Linux), `just check` (the tests).
 `just install` builds and installs the desktop app using the platform installer.
-On Windows it updates `%LOCALAPPDATA%\Programs\herdr-app` and the Start menu;
-quit and reopen Herdr to use the new build. Windows recipes use PowerShell by default;
+On Windows it updates `%LOCALAPPDATA%\Programs\Quoterm` and the Start menu;
+quit and reopen Quoterm to use the new build. Windows recipes use PowerShell by default;
 `just --shell pwsh --shell-arg -Command <recipe>` uses pwsh.
 
 Never run a bare `target/*/herdr-app` (no arguments) on a machine where you
-also use the app without `HERDR_APP_HOME` pointing at a scratch home: it
+also use the app without `QUOTERM_HOME` (or `HERDR_APP_HOME`) pointing at a scratch home: it
 opens a second window on your real setup. Subcommands and `--help` only
 talk.
 

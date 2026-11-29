@@ -1,6 +1,6 @@
 // herdr-caffeinate's glyphs: Lucide icons (ISC, ui/icons/LICENSE-Lucide.txt) drawn at stroke width 1.5 like
 // Herdr's own icons (Quoterm fork; lazuli's set uses 1.75). `svg(iconPath(name))` tints them with the text color (H/AGENTS.md, "Images and SVGs are
-// referenced from ~/.config/herdr-app"). Keys follow the C3 shared-state values, so a view looks a glyph up
+// referenced from ~/.config/quoterm"). Keys follow the C3 shared-state values, so a view looks a glyph up
 // by the value it shows: one glyph per mode, closed-lid status and block reason.
 
 /** ui/icons/ as a path in the app home, where `svg()` resolves it. */

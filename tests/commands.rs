@@ -26,6 +26,7 @@ export default class Probe extends View {
         let output = Command::new(env!("CARGO_BIN_EXE_herdr-app"))
             .arg("check").arg(&module)
             .env("HERDR_APP_HOME", &home)
+            .env_remove("QUOTERM_HOME")
             .env("HC_SESSION", format!("check-shared-{}", std::process::id()))
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_STATE_HOME", root.join("state"))
@@ -50,6 +51,7 @@ fn commands_need_no_window_or_app_home() {
     let output = Command::new(env!("CARGO_BIN_EXE_herdr-app"))
         .arg("commands")
         .env("HERDR_APP_HOME", &home)
+        .env_remove("QUOTERM_HOME")
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));

@@ -47,7 +47,7 @@ Push-Location "$PSScriptRoot\.."
 try {
     cargo build --release --locked --target-dir target
     if ($LASTEXITCODE) { throw "Quoterm build failed (exit $LASTEXITCODE)." }
-    $dir = Join-Path $env:LOCALAPPDATA "Programs\herdr-app"
+    $dir = Join-Path $env:LOCALAPPDATA "Programs\Quoterm"
     Install-HerdrAppFiles "target\release\herdr-app.exe" "assets\icons\herdr-ui-icon-clean.svg" $dir
 } finally {
     Pop-Location
@@ -82,3 +82,9 @@ try {
 }
 if (($env:Path -split ";") -notcontains $dir) { $env:Path += ";$dir" }
 Write-Host "Installed herdr-app. Quit and reopen Quoterm to use the new build."
+# Earlier builds installed into Programs\herdr-app, where Herdr installs too.
+# That folder is left alone, but a herdr-app.exe in it may come first on PATH.
+$earlier = Join-Path $env:LOCALAPPDATA "Programs\herdr-app"
+if (Test-Path "$earlier\herdr-app.exe") {
+    Write-Host "note: $earlier\herdr-app.exe is still there (Herdr, or an older Quoterm build). If it is an older Quoterm, remove that folder and its PATH entry."
+}

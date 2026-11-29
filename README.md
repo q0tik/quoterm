@@ -11,7 +11,7 @@ The app does not update itself until Quoterm publishes its own releases; herdr-c
 
 On macOS the app lives in `~/Applications/Quoterm.app` (Apple Silicon; Intel Macs build from source the same way).
 On Linux `just install` adds Quoterm to your apps and links `herdr-app` in `~/.local/bin`; Linux needs a desktop session and a working Vulkan driver.
-On Windows it installs to `%LOCALAPPDATA%\Programs\herdr-app`, adds that folder to your user PATH, and puts Quoterm in the Start menu.
+On Windows it installs to `%LOCALAPPDATA%\Programs\Quoterm`, adds that folder to your user PATH, and puts Quoterm in the Start menu.
 
 Quoterm needs [herdr-core](https://github.com/herdrdev/herdr-core). The app can help install or update a core it cannot use.
 

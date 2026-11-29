@@ -81,7 +81,7 @@ else
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>Quoterm</string>
-    <key>CFBundleIdentifier</key><string>dev.herdr.app</string>
+    <key>CFBundleIdentifier</key><string>tech.quot.quoterm</string>
     <key>CFBundleName</key><string>Quoterm</string>
     <key>CFBundleDisplayName</key><string>Quoterm</string>
     <key>CFBundleIconFile</key><string>Herdr</string>

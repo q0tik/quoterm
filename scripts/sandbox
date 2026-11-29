@@ -24,6 +24,8 @@ name=${HERDR_APP_SANDBOX:-sandbox}
 root=/var/tmp/herdr-app-$name
 bin=${HERDR_APP_BIN:-$here/../target/debug/herdr-app}
 export HC_SESSION=herdr-app-$name HERDR_APP_HOME=$root/home
+# QUOTERM_HOME would win over the sandbox home.
+unset QUOTERM_HOME
 # The core's state (machines, terminals) lives and dies with the sandbox:
 # a machine added in one run must not follow the next one there.
 export XDG_STATE_HOME=$root/state

@@ -80,7 +80,8 @@ async function clip(scene: string, v: string) {
   const script = join(root, "scripts/notes-clips", scene + ".sh");
   if (!await Bun.file(script).exists()) throw new Error(`unknown scene: ${scene}`);
   const name = `notes-clip-${scene}-${process.pid}`;
-  const env = { ...process.env, HERDR_APP_SANDBOX: name, HERDR_APP_HOME: `/var/tmp/herdr-app-${name}/home` };
+  const home = `/var/tmp/herdr-app-${name}/home`;
+  const env = { ...process.env, HERDR_APP_SANDBOX: name, QUOTERM_HOME: home, HERDR_APP_HOME: home };
   const frames = await mkdtemp("/var/tmp/herdr-notes-frames-");
   const pointerFile = join(frames, "pointer.json");
   const crop = (await Bun.$`bash ${script} crop`.cwd(root).quiet().text()).trim();

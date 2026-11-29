@@ -77,7 +77,7 @@ Mac이 잠들 수 없는 상태로 남는 일은 없습니다.
 
 ## 설치
 
-아래 경로는 Herdr 앱 홈이 `~/.config/herdr-app`이라고 가정합니다(아니면 `HERDR_APP_HOME`). 이름은 바꿀 수 없습니다. 모드는
+아래 경로는 Herdr 앱 홈이 `~/.config/quoterm`이라고 가정합니다(아니면 `HERDR_APP_HOME`). 이름은 바꿀 수 없습니다. 모드는
 반드시 `mods/herdr-caffeinate`에 있어야 합니다.
 
 1. 이 저장소를 클론하고, 덮어쓸 것이 없는지 확인합니다.
@@ -85,7 +85,7 @@ Mac이 잠들 수 없는 상태로 남는 일은 없습니다.
    ```sh
    git clone https://github.com/Lapis0875/herdr-caffeinate.git
    cd herdr-caffeinate
-   APP=~/.config/herdr-app
+   APP=~/.config/quoterm
    [ -e "$APP/mods/herdr-caffeinate" ] && echo "already there: $APP/mods/herdr-caffeinate"
    ```
 
@@ -135,7 +135,7 @@ Mac이 잠들 수 없는 상태로 남는 일은 없습니다.
 5. 모드를 점검합니다.
 
    ```sh
-   herdr-app check ~/.config/herdr-app/mods/herdr-caffeinate
+   herdr-app check ~/.config/quoterm/mods/herdr-caffeinate
    ```
 
 6. 칩이 보이는 상태에서 써 봅니다.
@@ -161,7 +161,7 @@ sudoers 규칙 하나가 허용하는 정확히 두 명령만 `sudo -n`(대화 �
 
 메뉴에서 **설치…**를 누릅니다(또는 `herdr-app do herdr-caffeinate.install`). Herdr가 `herdr-caffeinate install`이라는 탭을
 열고 그 안에서 `bin/install.sh`를 내 계정으로 실행합니다. `sudo`가 관리자 암호를 **한 번** 묻습니다. 직접 실행해도 됩니다:
-`/bin/sh ~/.config/herdr-app/mods/herdr-caffeinate/bin/install.sh`. root로는 실행을 거부합니다.
+`/bin/sh ~/.config/quoterm/mods/herdr-caffeinate/bin/install.sh`. root로는 실행을 거부합니다.
 
 순서대로 하는 일:
 
@@ -230,7 +230,7 @@ sudoers 규칙 하나가 허용하는 정확히 두 명령만 `sudo -n`(대화 �
 ### 도우미 제거
 
 메뉴에서 **제거…**를 누릅니다(또는 `herdr-app do herdr-caffeinate.uninstall`, 또는
-`/bin/sh ~/.config/herdr-app/mods/herdr-caffeinate/bin/uninstall.sh`). 내 계정으로 돌고, 단계마다 `sudo`를 씁니다.
+`/bin/sh ~/.config/quoterm/mods/herdr-caffeinate/bin/uninstall.sh`). 내 계정으로 돌고, 단계마다 `sudo`를 씁니다.
 
 1. `~/.herdr/herdr-caffeinate/claim`이 있거나, `/var/db/herdr-caffeinate/armed`가 있는데 그보다 오래되지 않은
    `~/.herdr/herdr-caffeinate/released`가 없고(덮개 닫힘이 켜져 있을 수 있음) `SleepDisabled`가 0이 아니면
@@ -306,7 +306,7 @@ claim과 `released`를 지우므로 비어 있습니다). `rm -r ~/.herdr/herdr-
 
 같은 폴더에 모드가 쓰는 파일이 둘 더 있습니다. `runtime.json`(돌고 있는 세션과 끝날 시각, 프로세스의 pid와 명령, 전원
 어댑터 트리거의 상태, `toggle`이 돌아갈 마지막 켬/에이전트 모드)과 `state.json`(아래 공유 상태의 사본, 스크립트용:
-`jq . ~/.config/herdr-app/data/herdr-caffeinate/state.json`)입니다.
+`jq . ~/.config/quoterm/data/herdr-caffeinate/state.json`)입니다.
 
 다른 모드는 공유 키 `herdr-caffeinate.state`를 읽습니다.
 
@@ -479,14 +479,14 @@ root 안전장치는 검사를 통과한 폴더 하나에 있는 claim과 `relea
 3. 레이아웃에서 칩 블록을 지우고 파일을 지웁니다.
 
    ```sh
-   APP=~/.config/herdr-app
+   APP=~/.config/quoterm
    rm -r "$APP/mods/herdr-caffeinate"
    rm -rf ~/.herdr/herdr-caffeinate
    ```
 
 4. `keys.json`의 `global` 섹션에서 `cmd-shift-a` 항목을 손으로, 또는 `jq 'del(.global["cmd-shift-a"])'`로 지웁니다.
 5. Herdr 앱 홈의 `data/herdr-caffeinate/`에는 설정이 있습니다. 더 필요 없으면
-   `rm -r ~/.config/herdr-app/data/herdr-caffeinate`로 지우세요. lazuli는 다음에 시작할 때부터 칩을 그리지 않습니다.
+   `rm -r ~/.config/quoterm/data/herdr-caffeinate`로 지우세요. lazuli는 다음에 시작할 때부터 칩을 그리지 않습니다.
 
 ## 개발
 
