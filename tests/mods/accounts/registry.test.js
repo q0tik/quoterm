@@ -1,0 +1,121 @@
+// QUOTERM: the accounts registry (defaults/mods/limits/lib/registry.js): what
+// accounts.json holds, and how agents start on an account.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  PRIMARY, accountsOf, addAccount, agentArgv, argvAs, defaultAccount, parseRegistry, registryData, registryText, setDefault, setHidden,
+} from "../../../defaults/mods/limits/lib/registry.js";
+import { providersFor } from "../../../defaults/mods/limits/providers/index.js";
+
+const HOME = "/home/pat";
+const EMPTY = parseRegistry(null);
+const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
+const ids = (list) => list.map((a) => a.id);
+
+test("registry: nothing written yet → only the CLI's own login, the default", () => {
+  for (const source of [null, undefined, "", "not json", "[]", "{}", { accounts: "nope" }]) {
+    const reg = parseRegistry(source);
+    assert.deepEqual(reg, { version: 1, accounts: [], defaults: {} }, JSON.stringify(source));
+    assert.deepEqual(ids(accountsOf(reg, "claude")), ["claude"]);
+    assert.equal(defaultAccount(reg, "claude"), PRIMARY.claude);
+  }
+});
+
+test("registry: add → own folder under ~/.local/share/quoterm, unique ids and folders, names checked", () => {
+  const { reg, account } = addAccount(EMPTY, "claude", "  Work  ", HOME);
+  assert.deepEqual(account, { id: "claude-work", provider: "claude", name: "Work", configDir: `${HOME}/.local/share/quoterm/accounts/claude/work`, hidden: false, primary: false });
+  assert.deepEqual(ids(accountsOf(reg, "claude")), ["claude", "claude-work"]);
+  assert.equal(EMPTY.accounts.length, 0, "the registry given is not changed");
+  // Another name that slugs the same gets the next folder.
+  const second = addAccount(reg, "claude", "work!", HOME).account;
+  assert.deepEqual([second.id, second.configDir.split("/").pop()], ["claude-work-2", "work-2"]);
+  // Names without Latin letters still get a folder.
+  assert.equal(addAccount(EMPTY, "claude", "Рабочий", HOME).account.id, "claude-account");
+  assert.throws(() => addAccount(reg, "claude", "  ", HOME), /name/);
+  assert.throws(() => addAccount(reg, "claude", "WORK", HOME), /already/);
+  assert.throws(() => addAccount(reg, "claude", "claude", HOME), /already/, "the CLI's own login is named Claude");
+  assert.throws(() => addAccount(reg, "nope", "x", HOME), /can't add/);
+});
+
+test("registry: default → only a visible added account; the CLI's own login clears it", () => {
+  const { reg } = addAccount(EMPTY, "claude", "Work", HOME);
+  const chosen = setDefault(reg, "claude", "claude-work");
+  assert.equal(defaultAccount(chosen, "claude").id, "claude-work");
+  assert.deepEqual(chosen.defaults, { claude: "claude-work" });
+  assert.deepEqual(setDefault(chosen, "claude", "claude").defaults, {});
+  assert.equal(setDefault(reg, "claude", "missing"), reg);
+  assert.equal(setDefault(setHidden(reg, "claude-work", true), "claude", "claude-work").defaults.claude, undefined);
+});
+
+test("registry: hide → out of the lists and no longer the default; shown again on request", () => {
+  const { reg } = addAccount(EMPTY, "claude", "Work", HOME);
+  const hidden = setHidden(setDefault(reg, "claude", "claude-work"), "claude-work", true);
+  assert.deepEqual(ids(accountsOf(hidden, "claude")), ["claude"]);
+  assert.deepEqual(ids(accountsOf(hidden, "claude", { hidden: true })), ["claude", "claude-work"]);
+  assert.equal(defaultAccount(hidden, "claude"), PRIMARY.claude);
+  assert.deepEqual(ids(accountsOf(setHidden(hidden, "claude-work", false), "claude")), ["claude", "claude-work"]);
+  // A hidden default written by hand falls back too.
+  assert.equal(defaultAccount(parseRegistry({ accounts: [{ ...hidden.accounts[0] }], defaults: { claude: "claude-work" } }), "claude"), PRIMARY.claude);
+});
+
+test("registry: the CLI's own login can't be hidden, replaced or written over", () => {
+  const forged = parseRegistry({
+    accounts: [
+      { id: "claude", provider: "claude", name: "Mine", configDir: "/elsewhere", hidden: true },
+      { id: "claude-x", provider: "claude", name: "X", configDir: "relative/dir" },
+      { id: "claude-y", provider: "claude", name: "Y", configDir: "-rf" },
+      { id: "Bad Id", provider: "claude", name: "Z", configDir: "/z" },
+      { id: "codex-a", provider: "codex", name: "Later", configDir: "/c" },
+    ],
+    defaults: { claude: "claude" },
+  });
+  assert.deepEqual(forged.accounts, []);
+  assert.deepEqual(forged.defaults, {});
+  assert.equal(accountsOf(forged, "claude")[0], PRIMARY.claude);
+  assert.equal(setHidden(forged, "claude", true), forged);
+  assert.equal(accountsOf(setHidden(forged, "claude", true), "claude")[0].hidden, false);
+  assert.equal(Object.isFrozen(PRIMARY.claude), true);
+});
+
+test("registry: accounts.json keeps the added accounts only, round trip, no secrets", () => {
+  const { reg } = addAccount(EMPTY, "claude", "Work", HOME);
+  const text = registryText(setDefault(reg, "claude", "claude-work"));
+  assert.deepEqual(JSON.parse(text), {
+    version: 1,
+    accounts: [{ id: "claude-work", provider: "claude", name: "Work", configDir: `${HOME}/.local/share/quoterm/accounts/claude/work`, hidden: false }],
+    defaults: { claude: "claude-work" },
+  });
+  assert.deepEqual(registryData(parseRegistry(text)), JSON.parse(text));
+  // Anything else written by hand is dropped, not carried along.
+  const extra = parseRegistry({ accounts: [{ ...JSON.parse(text).accounts[0], email: "pat@example.com", token: "sk-ant-x" }], defaults: {} });
+  assert.doesNotMatch(registryText(extra), /pat@example|sk-ant|token|email/);
+});
+
+test("argv: an added account through env CLAUDE_CONFIG_DIR, the CLI's own login as is", () => {
+  const { reg, account } = addAccount(EMPTY, "claude", "Work", HOME);
+  const chosen = setDefault(reg, "claude", account.id);
+  assert.deepEqual(agentArgv(CLAUDE, chosen, HOME), ["env", `CLAUDE_CONFIG_DIR=${account.configDir}`, "claude"]);
+  assert.deepEqual(agentArgv(CLAUDE, reg, HOME), ["claude"]);
+  assert.deepEqual(agentArgv(CLAUDE, null, HOME), ["claude"]);
+  assert.deepEqual(agentArgv({ key: "codex", run: ["codex", "--no-daemon"] }, chosen, HOME), ["codex", "--no-daemon"]);
+  assert.deepEqual(argvAs(account, ["claude", "auth", "login"], HOME), ["env", `CLAUDE_CONFIG_DIR=${account.configDir}`, "claude", "auth", "login"]);
+  assert.deepEqual(argvAs(PRIMARY.claude, ["claude"], HOME), ["claude"]);
+});
+
+test("limits bar: the registry's Claude accounts, the CLI's own login first, then the prop's others", () => {
+  const { reg } = addAccount(EMPTY, "claude", "Work", HOME);
+  const ps = providersFor({}, reg, HOME);
+  assert.deepEqual(ps.map((p) => [p.id, p.name, p.configDir, p.tag ?? null]), [
+    ["claude", "Claude", "~/.claude", null],
+    ["claude-work", "Work", `${HOME}/.local/share/quoterm/accounts/claude/work`, "work"],
+    ["codex", "Codex", undefined, null],
+    ["agy", "Antigravity", undefined, null],
+  ]);
+  // The prop's own list adds what the registry lacks; the same folder isn't listed twice.
+  const both = providersFor({ claudeAccounts: [{ configDir: "~/.claude" }, { configDir: "~/.claude-old", name: "Old" }, { configDir: `${HOME}/.local/share/quoterm/accounts/claude/work/` }] }, reg, HOME);
+  assert.deepEqual(both.map((p) => p.id), ["claude", "claude-work", "claude-old", "codex", "agy"]);
+  // Only the CLI's own login (all hidden): the prop decides, as before.
+  const hidden = setHidden(reg, "claude-work", true);
+  assert.deepEqual(providersFor({}, hidden, HOME).map((p) => p.id), ["claude", "codex", "agy"]);
+  assert.deepEqual(providersFor({ claudeAccounts: [{ configDir: "~/.claude" }, { configDir: "~/.claude-old" }] }, hidden, HOME).map((p) => p.id), ["claude", "claude-old", "codex", "agy"]);
+});

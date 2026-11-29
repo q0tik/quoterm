@@ -734,7 +734,7 @@ The main ones:
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
-  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows, read only, the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings; settings edit the same files you do).
+  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings, and adds more Claude accounts (see Accounts below); settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
@@ -1017,7 +1017,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `agy`), never reads their tokens, and keeps parsed readings only in
   shared `"quoterm.limits.state"` (choices: `"quoterm.limits.prefs"`;
   `setShared("quoterm.limits.refresh", Date.now())` asks for a new reading).
-  Props: `claudeAccounts: [{ configDir, name? }]` for more Claude logins,
+  It shows the Claude accounts added in Settings → Accounts (shared
+  `"quoterm.accounts"`); props: `claudeAccounts: [{ configDir, name? }]`
+  for more Claude logins of your own,
   `border: false` to drop the line above the bar. It is a fork of
   herdr-usage-limits (MIT); a `usage-limits` mod you installed yourself is
   left alone, and its readings and choices are copied once. Settings →
@@ -1025,6 +1027,38 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   to; where this mod isn't in the layout, that page runs its helpers itself
   (on opening and on Refresh only). Account emails stay on that page, never
   in shared state.
+
+### Accounts (Quoterm)
+
+Settings → Accounts can add more Claude accounts. Add asks a name, makes the
+account's own folder `~/.local/share/quoterm/accounts/claude/<name>` (0700:
+its `CLAUDE_CONFIG_DIR`), links in what it shares with `~/.claude` (settings,
+`CLAUDE.md`, skills, agents, commands, hooks, plugins; never the login,
+history, sessions or caches), copies your choices and MCP servers from
+`~/.claude.json` once, and opens a tab running `env CLAUDE_CONFIG_DIR=<folder>
+claude auth login`: sign in there. Claude keeps the tokens (on macOS in the
+Keychain); Quoterm never reads them.
+
+`accounts.json` in this folder lists the added accounts, without secrets:
+
+```json
+{ "version": 1,
+  "accounts": [{ "id": "claude-work", "provider": "claude", "name": "Work",
+                 "configDir": "/home/you/.local/share/quoterm/accounts/claude/work", "hidden": false }],
+  "defaults": { "claude": "claude-work" } }
+```
+
+The Claude CLI's own login (`~/.claude`) is always the first account; it can't
+be hidden or removed. `defaults.claude` is the account agents Quoterm starts
+use (the New menu, Start Claude in Accounts): such an agent runs as
+`["env", "CLAUDE_CONFIG_DIR=<folder>", "claude"]`; with no default (or a
+hidden one) it runs as plain `claude`. `claude` typed in a shell stays on
+`~/.claude`, and agents already running stay on their account. Each account
+has its own history: `/resume` lists only the sessions started on it. Settings
+mirrors the file into shared `"quoterm.accounts"` (the New menu and the
+`limits` bar read that); after editing the file by hand, open Accounts or the
+New menu once. Start an agent on an account yourself the same way:
+`run("tab.new", { argv: ["env", "CLAUDE_CONFIG_DIR=<folder>", "claude"] })`.
 
 ### Terminal link handlers
 

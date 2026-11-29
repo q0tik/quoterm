@@ -2,7 +2,7 @@
 // Based on herdr-usage-limits by Anton Nozikov (MIT, see LICENSE in this
 // folder): https://github.com/nozikov/herdr-usage-limits
 import { View } from "gpui-kit";
-import { focused, theme, props, shared, setShared } from "herdr";
+import { focused, home, theme, props, shared, setShared } from "herdr";
 import { activeAccountId, claudeConfigDirs, marksActiveAccount, providersFor } from "./providers/index.js";
 import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
 import { runProviderHelper, readTerminalSession } from "./io/helpers.js";
@@ -11,6 +11,7 @@ import { effectivePrefs, inPanel } from "./lib/prefs.js";
 import { sessionOnBar, sessionView } from "./lib/session.js";
 import { NEVER_FETCHED, crashedState, fetchedState } from "./lib/fetch-state.js";
 import { migrateLegacyKeys } from "./lib/migrate.js";
+import { KEY_ACCOUNTS, parseRegistry } from "./lib/registry.js";
 import { statusBar } from "./ui/bar.js";
 import { limitsPanel } from "./ui/panel.js";
 import { settingsPanel } from "./ui/settings.js";
@@ -32,11 +33,12 @@ export default class Limits extends View {
     migrateLegacyKeys(shared, setShared);
     Object.assign(this, {
       width: 0, panel: PANEL.LIMITS, leftAtMs: null, hovered: null,
-      providers: providersFor(props()), activeAccount: null,
+      providers: [], accountsSeen: undefined, activeAccount: null,
       terminal: null, session: null, sessionReadAtMs: 0, sessionBusy: false, sessionChoices: null,
       sessionChoosing: false, sessionManual: false, sessionRevision: 0,
       lastFetchAtS: {}, fetching: {}, unwanted: {},
     });
+    this.followAccounts();
     this.act = viewActions(this);
     this.sessionWas = sessionWanted(this.prefs());
     this.seenRefresh = shared(KEY_REFRESH) ?? 0;
@@ -46,6 +48,20 @@ export default class Limits extends View {
 
   prefs() {
     return effectivePrefs(shared(KEY_PREFS), props());
+  }
+
+  // QUOTERM: the Claude accounts follow Settings → Accounts (shared
+  // "quoterm.accounts"); a new account is read on the next tick.
+  followAccounts() {
+    const seen = shared(KEY_ACCOUNTS);
+    if (seen === this.accountsSeen) return false;
+    this.accountsSeen = seen;
+    const next = providersFor(props(), parseRegistry(seen ?? null), home());
+    const same = next.map((p) => `${p.id}=${p.configDir ?? ""}:${p.name}`).join("\n") === this.providers.map((p) => `${p.id}=${p.configDir ?? ""}:${p.name}`).join("\n");
+    if (same) return false;
+    this.providers = next;
+    this.activeAccount = null;
+    return true;
   }
 
   tick(cx, force) {
@@ -140,6 +156,13 @@ export default class Limits extends View {
 
   render(cx) {
     const prefs = this.prefs();
+    if (this.followAccounts()) {
+      this.sessionRevision += 1;
+      cx.spawn(async (later) => {
+        await later.sleep(0);
+        this.tick(later, false);
+      });
+    }
     this.followFocus(cx, prefs);
     this.fetchNewlyWanted(cx, prefs);
     const t = theme();

@@ -2,6 +2,7 @@ import claude, { claudeAccount } from "./claude.js";
 import codex from "./codex.js";
 import agy from "./agy.js";
 import { accountTag, claudeAccounts } from "../lib/accounts.js";
+import { accountsOf as registered, expandHome } from "../lib/registry.js";
 
 export const PROVIDERS = [claude, codex, agy];
 
@@ -10,8 +11,20 @@ const MARKED_FROM_ACCOUNTS = 2;
 
 const asProvider = (account, i) => claudeAccount(account, i === 0 ? null : accountTag(account.name));
 
-export function providersFor(props) {
-  const accounts = claudeAccounts(props?.claudeAccounts, OTHERS.map((p) => p.id));
+// QUOTERM: the Claude accounts added in Settings → Accounts (the registry,
+// shared "quoterm.accounts"), then any more the `claudeAccounts` prop lists.
+function listedAccounts(props, registry, home) {
+  const taken = OTHERS.map((p) => p.id);
+  const added = registered(registry, "claude").map(({ id, name, configDir }) => ({ id, name, configDir }));
+  const fromProps = claudeAccounts(props?.claudeAccounts, taken);
+  if (added.length < 2) return fromProps;
+  const dir = (d) => (home ? expandHome(d, home) : d);
+  const extra = fromProps.filter((a) => !added.some((b) => b.id === a.id || dir(b.configDir) === dir(a.configDir)));
+  return [...added, ...extra];
+}
+
+export function providersFor(props, registry = null, home = "") {
+  const accounts = listedAccounts(props, registry, home);
   if (accounts.length === 0) return PROVIDERS;
   return [...accounts.map(asProvider), ...OTHERS];
 }

@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import * as registry from "../defaults/mods/new-menu/registry.js";
 
 // Exercise the shipped tab bar's wheel handler without a window or a core.
 type Handler = (event: unknown) => void;
@@ -116,7 +117,8 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
   const menuSource = await readFile(new URL("../defaults/mods/new-menu/main.js", import.meta.url), "utf8");
   const launches: { name?: string; space: string; argv: string[] }[] = [];
   const globals = {
-    ...values, v_flex: element, keys: () => [], props: () => ({}), closeOverlay() {},
+    ...values, ...registry, home: () => "/home/pat", appHome: () => "/app", readTextFile: async () => null,
+    v_flex: element, keys: () => [], props: () => ({}), closeOverlay() {},
     run(command: string, args: typeof launches[number]) {
       expect(command).toBe("tab.new");
       launches.push(args);
@@ -137,6 +139,41 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
     expect(label(tab, { program: claude.program })).toBe("Claude Code");
     expect(label(tab, { program: { name: "bash" } })).toBe("bash");
     expect(label(tab, { program: { key: "codex", name: "Codex", agent: true } })).toBe("Codex");
+  }
+});
+
+// QUOTERM: Claude starts on the account Settings → Accounts made the default.
+test("the + menu starts Claude on the default account through env, and as is on the CLI's own login", async () => {
+  const menuSource = await readFile(new URL("../defaults/mods/new-menu/main.js", import.meta.url), "utf8");
+  const work = { id: "claude-work", provider: "claude", name: "Work", configDir: "/home/pat/.local/share/quoterm/accounts/claude/work", hidden: false };
+  const launch = (accounts: unknown, local = true) => {
+    const launches: string[][] = [];
+    const globals = {
+      ...values, ...registry, home: () => "/home/pat", appHome: () => "/app", readTextFile: async () => null,
+      shared: (key: string) => (key === registry.KEY_ACCOUNTS ? accounts : null),
+      v_flex: element, keys: () => [], props: () => ({}), closeOverlay() {},
+      run(command: string, args: { argv: string[] }) {
+        expect(command).toBe("tab.new");
+        launches.push(args.argv);
+      },
+    };
+    const Menu = new Function(...Object.keys(globals), menuSource.replace(/^import .*;\n/gm, "").replace("export default class NewMenu", "return class NewMenu"))(...Object.values(globals));
+    const menu = new Menu();
+    menu.local = local;
+    menu.agents = [{ ...claude.program, run: ["claude"], installed: true }, { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: true }];
+    const root: Element = menu.render();
+    (root.findById("claude")!.calls.on_click[0] as () => void)();
+    (root.findById("codex")!.calls.on_click[0] as () => void)();
+    return { launches, shown: root.findById("account-claude") };
+  };
+  const chosen = launch({ version: 1, accounts: [work], defaults: { claude: "claude-work" } });
+  expect(chosen.launches).toEqual([["env", `CLAUDE_CONFIG_DIR=${work.configDir}`, "claude"], ["codex", "--no-daemon"]]);
+  expect(chosen.shown).toBeTruthy();
+  // No default chosen, a hidden default, no registry, or a space on another machine: as is.
+  for (const [accounts, local] of [[{ version: 1, accounts: [work], defaults: {} }, true], [{ version: 1, accounts: [{ ...work, hidden: true }], defaults: { claude: "claude-work" } }, true], [null, true], [{ version: 1, accounts: [work], defaults: { claude: "claude-work" } }, false]] as const) {
+    const plain = launch(accounts, local);
+    expect(plain.launches).toEqual([["claude"], ["codex", "--no-daemon"]]);
+    expect(plain.shown).toBeFalsy();
   }
 });
 

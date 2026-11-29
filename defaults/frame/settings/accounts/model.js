@@ -9,6 +9,7 @@ import { providersFor } from "./limits/providers/index.js";
 import { effectivePrefs, inPanel, isShown } from "./limits/lib/prefs.js";
 import { ago, level, pace, timeLeft } from "./limits/lib/format.js";
 import { jsonLines } from "./limits/lib/report.js";
+import { accountsOf, defaultAccount } from "./limits/lib/registry.js";
 
 // The limits mod's keys (defaults/mods/limits/actions.js).
 export const KEY_STATE = "quoterm.limits.state";
@@ -30,6 +31,7 @@ const KINDS = [
 
 const SIGN_IN = {
   claude: "Run claude in a terminal and sign in with /login, then refresh.",
+  added: "Sign in opens a tab running claude auth login for this account.",
   codex: "Run codex login in a terminal, then refresh.",
   agy: "Run agy in a terminal to sign in, then refresh.",
 };
@@ -69,8 +71,14 @@ export function findLimitsMod(node) {
   return null;
 }
 
-/** The accounts to show: the limits mod's own list (its `claudeAccounts` prop). */
-export const providersIn = (limitsMod) => providersFor(limitsMod?.props);
+/** The accounts to show: those added here (the registry), then the limits mod's `claudeAccounts` prop. */
+export const providersIn = (limitsMod, registry = null, home = "") => providersFor(limitsMod?.props, registry, home);
+
+/** The added accounts someone hid: listed apart, to show again. */
+export const hiddenAccounts = (registry, provider) => accountsOf(registry, provider, { hidden: true }).filter((a) => a.hidden);
+
+/** An account added in Settings (it has a registry entry), not the CLI's own login. */
+export const addedAccount = (registry, id) => registry?.accounts?.find((a) => a.id === id && !a.hidden) ?? null;
 
 /** The limits mod reads `p` itself: it is in the layout and shows `p` somewhere. */
 export function modReads(limitsMod, savedPrefs, p) {
@@ -94,7 +102,9 @@ export function expandHome(dir, home) {
 
 /** Where Claude keeps the account it is signed in to (no tokens there). */
 export function claudeAccountFile(p, home) {
-  return p.configDir ? `${expandHome(p.configDir, home)}/.claude.json` : `${home}/.claude.json`;
+  const dir = p.configDir ? expandHome(p.configDir, home) : null;
+  // The CLI's own login (~/.claude) keeps it beside the folder, in ~/.claude.json.
+  return dir && dir !== `${home}/.claude` ? `${dir}/.claude.json` : `${home}/.claude.json`;
 }
 
 /** The account a Claude config names: only its name, email and organization. */
@@ -123,10 +133,12 @@ export function codexIdentity(result) {
   return { email: text(a.email), name: null, org: text(a.workspaceName), kind: "ChatGPT", plan: text(a.planType) };
 }
 
-/** The account Quoterm's agents use: the CLI's own login, not a config of its own. */
-export function isDefault(p, home) {
-  if (p.configDir == null) return true;
-  return expandHome(p.configDir, home) === `${home}/.claude`;
+/** The account agents Quoterm starts use: the default chosen here, else the CLI's own login. */
+export function isDefault(p, home, registry = null) {
+  if (kindOf(p) !== "claude") return true;
+  const chosen = defaultAccount(registry, "claude");
+  if (!chosen.primary) return p.id === chosen.id;
+  return p.configDir == null || expandHome(p.configDir, home) === `${home}/.claude`;
 }
 
 const passed = (w, now) => w.resetsAt != null && w.resetsAt <= now;
@@ -173,11 +185,15 @@ function planOf(report, lastGood, identity) {
  * One account as the section draws it. `state`: "loading", "not-installed",
  * "signed-out", "old-version", "unavailable", "error" or "ok".
  */
-export function accountView(p, st, identity, now, { reading = false, home = "" } = {}) {
+export function accountView(p, st, identity, now, { reading = false, home = "", registry = null } = {}) {
   const kind = kindOf(p);
   const report = st?.report ?? null;
   const lastGood = st?.lastGood ?? null;
-  const base = { id: p.id, kind, name: p.name, reading, isDefault: isDefault(p, home), plan: null, rows: [], dim: false, note: null, hint: null, message: null, ...who(kind, identity, report) };
+  const added = addedAccount(registry, p.id) != null;
+  const base = {
+    id: p.id, kind, name: p.name, reading, isDefault: isDefault(p, home, registry), added, plan: null, rows: [], dim: false, note: null, hint: null, message: null,
+    ...who(kind, identity, report),
+  };
   if (st?.installed === false || identity?.notInstalled) {
     return { ...base, title: null, detail: null, state: "not-installed", message: `${KINDS.find((k) => k.id === kind).cli} isn't installed`, hint: INSTALL[kind] };
   }
@@ -191,7 +207,7 @@ export function accountView(p, st, identity, now, { reading = false, home = "" }
     return { ...base, state: "old-version", message: report.message, hint: UPDATE[kind] ?? null };
   }
   if (identity?.signedOut || report?.problem === "signed-out") {
-    return { ...base, title: null, detail: null, state: "signed-out", message: "Not signed in", hint: SIGN_IN[kind] };
+    return { ...base, title: null, detail: null, state: "signed-out", message: "Not signed in", hint: SIGN_IN[added ? "added" : kind] };
   }
   if (!report) return { ...base, state: "loading", plan, message: reading ? "Reading limits…" : "No reading yet" };
   const last = lastGood ? `Last reading ${ago(lastGood.observedAt, now)}` : null;
@@ -200,10 +216,11 @@ export function accountView(p, st, identity, now, { reading = false, home = "" }
 }
 
 /** Every account, grouped under its CLI in a fixed order. */
-export function accountGroups(providers, states, identities, now, { reading = {}, home = "" } = {}) {
+export function accountGroups(providers, states, identities, now, { reading = {}, home = "", registry = null } = {}) {
   return KINDS.map((k) => ({
     id: k.id,
     name: k.name,
-    accounts: providers.filter((p) => kindOf(p) === k.id).map((p) => accountView(p, states?.[p.id], identities?.[p.id], now, { reading: Boolean(reading[p.id]), home })),
+    accounts: providers.filter((p) => kindOf(p) === k.id).map((p) => accountView(p, states?.[p.id], identities?.[p.id], now, { reading: Boolean(reading[p.id]), home, registry })),
+    hidden: hiddenAccounts(registry, k.id),
   })).filter((g) => g.accounts.length > 0);
 }

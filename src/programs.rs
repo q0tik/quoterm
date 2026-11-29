@@ -338,7 +338,8 @@ fn resolve(t: &Table, app: Option<&str>, argv: &[String]) -> Value {
     };
     // `node .../vite.js dev`, `npx vite`, `uv run pytest`: the program they run, when it's known.
     if t.interpreters.iter().any(|i| i == first) {
-        for arg in argv[1..].iter().filter(|a| !a.starts_with('-')) {
+        // QUOTERM: `env NAME=value cmd` (Quoterm starts an account's agent so) runs cmd, not value.
+        for arg in argv[1..].iter().filter(|a| !a.starts_with('-') && !is_assignment(a)) {
             // A script's name without its extension (`vite.js`), never a module path (`http.server`).
             let name = base(arg);
             let stem = [".js", ".mjs", ".cjs", ".ts", ".py", ".rb"].iter().find_map(|x| name.strip_suffix(x)).unwrap_or(name);
@@ -357,6 +358,13 @@ fn resolve(t: &Table, app: Option<&str>, argv: &[String]) -> Value {
     e.tile = Some(hash_color(first).into());
     e.color = Some("#ffffff".into());
     shown("program", &e, Some(first), false, false)
+}
+
+/// `NAME=value`, as `env` takes it.
+fn is_assignment(arg: &str) -> bool {
+    arg.split_once('=').is_some_and(|(name, _)| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
 }
 
 fn shown(key: &str, e: &Entry, name: Option<&str>, shell: bool, agent: bool) -> Value {
@@ -446,6 +454,10 @@ mod tests {
         assert_eq!(key(None, &["python3", "-m", "http.server", "8799"]), "python");
         assert_eq!(key(None, &["uv", "run", "pytest"]), "pytest");
         assert_eq!(key(None, &["mytool"]), "program");
+        // QUOTERM: an account's agent, started through env with its config folder.
+        assert_eq!(key(None, &["env", "CLAUDE_CONFIG_DIR=/home/pat/.local/share/quoterm/accounts/claude/pi", "claude"]), "claude");
+        assert_eq!(key(None, &["/usr/bin/env", "A=1", "B_2=codex", "codex", "--no-daemon"]), "codex");
+        assert_eq!(key(None, &["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", "env", "CLAUDE_CONFIG_DIR=/x/claude/amp", "claude", "auth", "login"]), "claude");
         assert_eq!(key(None, &["/bin/zsh", "-ic", "\"$@\"; exec \"$0\" -i", "/bin/zsh", "vi", "x"]), "vim");
         assert_eq!(key(None, &["/usr/bin/fish", "-ic", "command $argv[2..]; exec $argv[1] -i", "/usr/bin/fish", "vi", "x"]), "vim");
         // macOS starts agents from a login shell (`-lic`, then `exec fish -li`).

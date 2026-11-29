@@ -87,10 +87,11 @@ fn opened(cx: &mut TestAppContext, staged: &Staged, mut values: BTreeMap<String,
     let (missed, log) = (unexpected.clone(), helpers.clone());
     let read = move |a: &herdr_shell::HostArguments| {
         let path = a.string(0)?;
-        let reply = if path == "/fixture/app/settings.json" {
-            Some(Value::Null)
-        } else {
-            files.get(path).cloned()
+        // No settings.json, and no accounts added (accounts.json) unless a test gives one.
+        let reply = match files.get(path) {
+            Some(v) => Some(v.clone()),
+            None if path == "/fixture/app/settings.json" || path == "/fixture/app/accounts.json" => Some(Value::Null),
+            None => None,
         };
         let result = reply.map(|v| to_host(&v)).ok_or_else(|| {
             missed.borrow_mut().push(format!("read {path}"));
@@ -343,6 +344,69 @@ fn accounts_ask_the_limits_mod_when_it_is_in_the_layout(cx: &mut TestAppContext)
     }
 }
 
+const WORK_DIR: &str = "/fixture/.local/share/quoterm/accounts/claude/work";
+
+fn registry(default: Option<&str>) -> Value {
+    let defaults = default.map(|id| json!({"claude": id})).unwrap_or_else(|| json!({}));
+    json!({"version":1, "accounts":[{"id":"claude-work", "provider":"claude", "name":"Work", "configDir":WORK_DIR, "hidden":false}], "defaults":defaults})
+}
+
+/// Two Claude accounts from accounts.json: the CLI's own login signed in, the
+/// added one not yet. Each can start Claude; the added one signs in or hides;
+/// the page says history stays apart, and mirrors the registry (no emails) for
+/// the bar and the New menu.
+#[gpui::test]
+fn accounts_list_each_claude_account_with_what_it_can_do(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    let staged = Staged::new();
+    let now = now();
+    let mut values = accounts_values();
+    values.insert("shared".into(), json!({"quoterm.limits.state": {
+        "claude": good(report("ok", None, Some("max"), now, claude_windows(now))),
+        "claude-work": {"report":report("error", Some("Not logged in"), None, now, json!([])), "lastGood":null, "installed":true},
+        "codex": good(report("ok", None, Some("plus"), now, codex_windows(now))),
+        "agy": good(report("ok", None, None, now, agy_windows(now))),
+    }}));
+    let files = BTreeMap::from([
+        ("/fixture/.claude.json".into(), claude_file(true)),
+        (format!("{WORK_DIR}/.claude.json"), Value::Null),
+        ("/fixture/app/accounts.json".into(), json!(registry(None).to_string())),
+    ]);
+    let run = opened(cx, &staged, values, files, BTreeMap::from([("codex-account.sh", codex_account(true))]));
+    assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
+    for id in [
+        "st-acc-claude", "st-acc-claude-work", "st-acc-default-claude", "st-acc-start-claude", "st-acc-start-claude-work",
+        "st-acc-make-default-claude-work", "st-acc-signin-claude-work", "st-acc-hide-claude-work", "st-acc-add-claude", "st-acc-sharing",
+    ] {
+        assert!(run.tree.contains(id), "{id}: {}", run.tree);
+    }
+    // The CLI's own login is the default; it can be neither hidden nor signed in from here.
+    for id in ["st-acc-make-default-claude\"", "st-acc-hide-claude\"", "st-acc-signin-claude\"", "st-acc-default-claude-work"] {
+        assert!(!run.tree.contains(id), "{id}: {}", run.tree);
+    }
+    assert!(run.tree.contains("Sign in opens a tab running claude auth login"), "{}", run.tree);
+    assert!(run.tree.contains("keeps its own history"), "{}", run.tree);
+    assert_eq!(run.shared["quoterm.accounts"], registry(None));
+    let saved = serde_json::to_string(&run.shared).unwrap();
+    for secret in [CLAUDE_EMAIL, CODEX_EMAIL, "Pat Person", "uuid-not-shown", "sk-ant", "token"] {
+        assert!(!saved.contains(secret), "{secret} in shared state: {saved}");
+        assert!(!run.store.contains(secret), "{secret} in storage: {}", run.store);
+    }
+
+    // With the added account the default, the badge moves to it.
+    let mut values = accounts_values();
+    values.insert("shared".into(), json!({"quoterm.limits.state": {}}));
+    let files = BTreeMap::from([
+        ("/fixture/.claude.json".into(), claude_file(true)),
+        (format!("{WORK_DIR}/.claude.json"), claude_file(true)),
+        ("/fixture/app/accounts.json".into(), json!(registry(Some("claude-work")).to_string())),
+    ]);
+    let execs = BTreeMap::from([("codex-account.sh", codex_account(true)), ("claude-usage.sh", MISSING()), ("codex-limits.sh", MISSING()), ("agy-limits.sh", MISSING())]);
+    let run = opened(cx, &staged, values, files, execs);
+    assert!(run.unexpected.is_empty(), "{:?}", run.unexpected);
+    assert!(run.tree.contains("st-acc-default-claude-work") && run.tree.contains("st-acc-make-default-claude\""), "{}", run.tree);
+}
+
 /// The page can't import the limits mod (a mod imports only its own files), so
 /// it ships exact copies of the files it uses. Copy them again when this fails.
 #[test]
@@ -355,4 +419,7 @@ fn accounts_copies_of_the_limits_mod_match_it() {
         let (_, shipped) = DEFAULT_MODS.iter().find(|(p, _)| *p == original).unwrap_or_else(|| panic!("{path} copies no {original}"));
         assert!(shipped == bytes, "defaults/frame/{path} differs from defaults/mods/{original}: copy it again");
     }
+    // QUOTERM: the New menu starts agents on the registry's default account.
+    let file = |p: &str| DEFAULT_MODS.iter().find(|(path, _)| *path == p).map(|(_, b)| *b).unwrap_or_else(|| panic!("no {p}"));
+    assert!(file("new-menu/registry.js") == file("limits/lib/registry.js"), "defaults/mods/new-menu/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
 }

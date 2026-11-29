@@ -51,6 +51,7 @@ export const theme = () => THEME;
 export const props = () => host.props;
 export const focused = () => host.focused;
 export const appHome = () => "/app";
+export const home = () => "/home/pat";
 export const shared = (key) => host.shared[key] ?? null;
 export const setShared = (key, value) => {
   host.sets.push([key, value]);

@@ -39,6 +39,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Orca — what a Claude account shares
+
+Settings → Accounts gives each added Claude account its own folder, as
+[Orca](https://github.com/stablyai/orca) does
+(`src/main/claude-accounts/profiles/setup/`). Two lists follow Orca's:
+the entries of `~/.claude` that stay the account's own (login, history,
+runtime state; `claude-profile-provisioning.ts`), kept private by
+`defaults/frame/settings/accounts/claude-folder.sh`, and the `.claude.json`
+keys a new account starts with (`claude-profile-state.ts`, without
+`apiKeyHelper`), in `defaults/frame/settings/accounts/claude-config.js`.
+Quoterm links the shared entries instead of copying them. Orca's license
+is below.
+
 ## Orca — the Codex app-server flags
 
 `defaults/mods/limits/helpers/codex-limits.sh` starts its short-lived
