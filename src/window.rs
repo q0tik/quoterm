@@ -9,6 +9,7 @@ mod floats;
 mod movable;
 mod pane_drag;
 mod pane_size;
+mod splash;
 mod titlebar;
 
 use crate::layout::{Axis, Background as Paint, Content, Divider, Fit, HeaderContent, Kind, Line, Node, PaneFrame, Size as Span};
@@ -403,6 +404,10 @@ pub struct AppWindow {
     /// A window (`kind: "window"` overlay) being pressed or dragged.
     win_drag: Option<movable::WinDrag>,
     float_anims: HashMap<String, floats::FloatAnim>,
+    /// The startup animation while it plays (window/splash.rs), and what
+    /// opens as it fades (Welcome, What's New).
+    splash: Option<splash::Splash>,
+    after_splash: Vec<Box<dyn FnOnce(&mut Self, &mut Window, &mut Context<Self>)>>,
     float_reveal: HashMap<String, floats::Reveal>,
     float_hover: HashSet<String>,
     /// Bumped on every hover change, so a delayed leave knows it's still current.
@@ -539,6 +544,8 @@ impl AppWindow {
             pane_grip_rows: RefCell::default(),
             win_drag: None,
             float_anims: HashMap::new(),
+            splash: None,
+            after_splash: Vec::new(),
             float_reveal: HashMap::new(),
             float_hover: HashSet::new(),
             float_leave: HashMap::new(),
@@ -842,17 +849,32 @@ impl AppWindow {
         {
             mods::set_shared("space.colors".into(), c);
         }
+        // The startup animation plays over the first frames; Welcome and
+        // What's New open as it fades, so they show through it instead of popping up over it.
+        let win98 = w.layout_name == "win98" || w.visible().1.iter().any(|(_, i)| i.name == "win98");
+        if splash::wanted(settings::get().startup_animation, splash::reduce_motion(cx), win98, splash::first_window()) {
+            w.splash = Some(splash::Splash::default());
+        }
         let first_install = mods::shared("frame.welcomed").is_none();
         crate::update_notes::started(first_install);
         if first_install {
-            cx.defer_in(window, |this, window, cx| this.open_welcome(window, cx));
+            w.after_splash(window, cx, |this, window, cx| this.open_welcome(window, cx));
         } else if !crate::update_notes::spotlights().is_empty() {
-            cx.defer_in(window, |this, window, cx| this.open_whats_new(false, window, cx));
+            w.after_splash(window, cx, |this, window, cx| this.open_whats_new(false, window, cx));
         } else {
             w.update_success = crate::update_notes::changed();
         }
         crate::telemetry::window_open();
         w
+    }
+
+    /// Runs `f` once the startup animation starts fading (next frame if none plays).
+    fn after_splash(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        if self.splash.is_none() {
+            cx.defer_in(window, f);
+        } else {
+            self.after_splash.push(Box::new(f));
+        }
     }
 
     /// What telemetry.rs counts: how much is open, never what's in it.
@@ -5794,6 +5816,16 @@ impl Render for AppWindow {
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);
+        // Over everything, without a hitbox: input goes to the window under it.
+        let splash = self.splash.as_mut().and_then(|s| s.element(window));
+        if splash.is_none() {
+            self.splash = None;
+        }
+        if self.splash.as_ref().is_none_or(|s| s.fading()) {
+            for f in std::mem::take(&mut self.after_splash) {
+                cx.defer_in(window, f);
+            }
+        }
         div()
             .id("herdr")
             .track_focus(&self.focus)
@@ -5875,6 +5907,7 @@ impl Render for AppWindow {
             .children(tracker)
             .children(win_tracker)
             .child(pane_drag)
+            .children(splash)
             .child(crate::bench::frame_end())
     }
 }

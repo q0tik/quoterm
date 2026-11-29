@@ -1339,7 +1339,10 @@ fn settings_sections_and_updates(cx: &mut TestAppContext) {
     for section in ["look", "alerts", "privacy", "updates"] {
         let mut p = props();
         p["section"] = json!(section);
-        describe(cx, &staged, "frame/settings", true, p, updates("current", "current"), None).unwrap();
+        let tree = describe(cx, &staged, "frame/settings", true, p, updates("current", "current"), None).unwrap();
+        if section == "look" {
+            assert!(tree.contains("st-startup-animation") && tree.contains("Startup animation"), "the startup animation switch: {tree}");
+        }
     }
     for app in ["manual", "source", "current", "ready"] {
         for core in ["current", "ready", "error", "managed", "updating"] {
