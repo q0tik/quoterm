@@ -243,7 +243,8 @@ function compose(t, bot, ctx, c) {
     const text = s.draft.value().trim();
     if (!text || s.busy) return;
     act(bot, ctx, cx, "send", async () => {
-      const r = await core.sendDirect(bot.id, c.thread, text, ctx.hc);
+      // Before the first letter there is no direct thread: `bot:<id>` alone opens it (§3.2).
+      const r = await core.sendDirect(bot.id, c?.thread ?? null, text, ctx.hc);
       if (r.ok) s.draft.set_value("");
       return r;
     }, null);
@@ -308,6 +309,8 @@ export function render(bot, ctx, now = Date.now()) {
     .children(KINDS.map(({ kind, title, empty }) => {
       const list = groups[kind];
       return section(t, list.length ? `${title} · ${list.length}` : title,
-        ...(list.length ? list.map((c) => row(t, bot, ctx, c, now)) : [div().id(`bot-conversations-none-${kind}`).px(8).text_size(12).text_color(t.dim).child(empty)]));
+        ...(list.length ? list.map((c) => row(t, bot, ctx, c, now)) : [div().id(`bot-conversations-none-${kind}`).px(8).text_size(12).text_color(t.dim).child(empty)]),
+        // No direct conversation yet: the first letter opens it.
+        ...(kind === "direct" && !list.length && !rec.paused ? [compose(t, bot, ctx, null)] : []));
     }));
 }

@@ -17,7 +17,7 @@ const recent = (a, b) => (b.owed > 0) - (a.owed > 0) || (b.unread > 0) - (a.unre
 
 /** Kinds of conversation, in the order the tab lists them (§3.1). */
 export const KINDS = [
-  { kind: "direct", title: "Direct", empty: "No direct conversation yet: write to the bot, or open it with Terminal." },
+  { kind: "direct", title: "Direct", empty: "No direct conversation yet: your first letter below opens it, or Open above starts its terminal." },
   { kind: "task", title: "Tasks", empty: "No tasks. A task is its own conversation: hc item add from the bot, or New task." },
   { kind: "routine", title: "Routines", empty: "No routine has run yet." },
   { kind: "ask", title: "Asks", empty: "No asks from other bots." },

@@ -242,6 +242,19 @@ test("Mail opens the direct conversation's letters with marks, and writes into i
   assert.equal(ctx.state.draft.value(), "", "sent: the draft empties");
 });
 
+test("no direct conversation yet: the first letter goes to bot:<id> and opens it", async () => {
+  const fresh = clone(CTO);
+  fresh.conversations = fresh.conversations.filter((c) => c.kind !== "direct");
+  coreWith({ "bots show": ok(fresh) });
+  await tick();
+  const t = tree();
+  assert.ok(byId(t, "bot-conversations-none-direct"));
+  assert.ok(byId(t, "bot-conversations-compose"));
+  ctx.state.draft.set_value("Привет");
+  await click("bot-conversations-send");
+  assert.ok(calls().includes("mail send --json -- bot:cto Привет"), calls().join("\n"));
+});
+
 test("a refused letter keeps the draft and says why", async () => {
   coreWith({ "mail send": refuse("direct_owner_only"), "mail ls --conversation bot:cto#th7": ok(DIRECT_MAIL) });
   await tick();
