@@ -168,3 +168,26 @@ export function recipients(terminals, agents) {
     .map((t) => ({ address: t.address, status: typeof t.status === "object" ? t.status.state ?? null : t.status }))
     .sort((a, b) => rank(a.address) - rank(b.address));
 }
+
+/** How many conversations the summary for other mods keeps: every unread one,
+ *  then the latest. */
+export const PEERS_KEEP = 60;
+
+/** The owner's conversations in short, for other mods (the bots panel reads it
+ *  from shared "quoterm.mail.peers"): each one's agent, unread count, latest
+ *  time, first line and labels. Never the letters themselves. */
+export function peers(data) {
+  // Unread first, then the latest, as conversations() sorts them.
+  const list = conversations(data);
+  const kept = list.slice(0, Math.max(PEERS_KEEP, list.filter((c) => c.unread > 0).length));
+  return {
+    threads: kept.map((c) => ({
+      id: c.id,
+      peer: c.peer,
+      unread: c.unread,
+      at: c.at,
+      title: firstLine(c.messages[0]?.text, 60),
+      labels: c.labels,
+    })),
+  };
+}

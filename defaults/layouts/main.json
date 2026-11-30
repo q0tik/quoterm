@@ -43,6 +43,20 @@
           "type": "column",
           "children": [
             {
+              "id": "bots",
+              "type": "block",
+              "size": {
+                "weight": 0.7
+              },
+              "min": 90,
+              "content": {
+                "mod": "bots",
+                "props": {
+                  "place": "left"
+                }
+              }
+            },
+            {
               "id": "spaces",
               "type": "block",
               "size": {
@@ -159,6 +173,16 @@
                       "type": "block",
                       "content": {
                         "mod": "changes"
+                      }
+                    },
+                    {
+                      "id": "bots-panel",
+                      "type": "block",
+                      "content": {
+                        "mod": "bots",
+                        "props": {
+                          "place": "right"
+                        }
                       }
                     }
                   ]

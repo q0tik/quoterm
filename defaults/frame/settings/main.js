@@ -5,6 +5,8 @@ import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
 import { hc, run, theme, themes, fonts, updates, telemetry, settings, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
 // QUOTERM: Settings → Accounts.
 import { accountsSection } from "./accounts.js";
+// QUOTERM: Settings → Bots.
+import { botsSection } from "./bots.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -16,6 +18,7 @@ const SECTIONS = [
   { id: "updates", title: "Updates", icon: "refresh" },
   { id: "privacy", title: "Privacy", icon: "shield" },
   { id: "accounts", title: "Accounts", icon: "users" }, // QUOTERM
+  { id: "bots", title: "Bots", icon: "bot" }, // QUOTERM
 ];
 
 const LOOKS = { main: "Quoterm", terminals: "Terminals", win98: "Quoterm 98" };
@@ -1009,6 +1012,8 @@ export default class Settings extends View {
                           ? this.privacy(t)
                         : this.section === "accounts" // QUOTERM
                           ? accountsSection(this, t, cx)
+                        : this.section === "bots" // QUOTERM
+                          ? botsSection(this, t, cx)
                           : this.updates(t),
                   ),
               ),
