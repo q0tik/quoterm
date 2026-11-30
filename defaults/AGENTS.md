@@ -1050,22 +1050,29 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   the right of the status bar (block `mail` in the `status` row): an envelope
   with the unread count, the same count on the Dock icon (`setBadge`), and a
   notification for each conversation with new mail; clicking it opens that
-  conversation. The Mail window (the envelope, Cmd-Shift-M / Ctrl-Shift-M,
-  the palette's Mail, `mod.open {name: "mail"}`; `mail.open` and
-  `mail.open-<thread>` need the bar copy) lists conversations, unread first,
-  with their `card=` label; an open one shows the person's letters with ✓
-  (typed into the agent) and ✓✓ (read or answered), "returned" with why when
-  the agent was gone, and what each answer answers. Opening a conversation
-  marks its mail to the person read (`hc mail ack`) while the window is
-  visible. The answer field sends `hc mail reply <the agent's last letter>`;
-  once that is answered, `hc mail send <agent> --in <thread>`. + writes a new
-  letter to an agent on this computer. It reads the owner's mailbox with
-  `hc mail ls --mailbox owner` every few seconds (faster while the window is
-  open) and keeps only agents' names, in shared `"quoterm.mail.names"`, so a
-  conversation with an agent that has gone still says who it was. Your own
-  layout: add `{ "id": "mail", "type": "block", "size": { "px": 52 },
-  "content": { "mod": "mail" } }` beside your status bar. A core without
-  mail shows nothing.
+  conversation (an open window switches to it). The Mail window
+  (`mod.open {name: "mail"}`: the envelope, Cmd-Shift-M / Ctrl-Shift-M, which
+  close it again, and the palette's Mail; `mail.open` and `mail.open-<thread>`
+  go through the bar copy) lists conversations, unread first, with their
+  `card=` label; an open one shows the person's letters with ✓ (typed into
+  the agent) and ✓✓ (read or answered), "returned" with why when the agent
+  was gone, and what each answer answers. Mail to the person is marked read
+  (`hc mail ack`) only while its conversation is open and the window is
+  visible and active. The answer field sends `hc mail reply <the agent's last
+  letter>`; once that is answered, `hc mail send <agent> --in <thread>`. Each
+  conversation and the new letter keep their own draft. + writes a new letter
+  to any agent on this computer that reports status, in a space or not
+  (`hc run --bg` ones too); nobody is chosen until the person picks one. It
+  reads the owner's mailbox with `hc mail ls --mailbox owner` every few
+  seconds (faster while the window is open) and keeps only agents' names, in
+  shared `"quoterm.mail.names"`, so a conversation with an agent that has gone
+  still says who it was (`"quoterm.mail.window"` and `"quoterm.mail.show"`
+  pass the open window and a conversation to show between its copies). Your
+  own layout: add `{ "id": "mail", "type": "block", "size": { "px": 52 },
+  "content": { "mod": "mail" } }` beside your status bar. A core without mail
+  shows nothing. A Quoterm started inside a core terminal (with
+  `HC_TERMINAL_ID` set) is taken for that terminal and refused; the window
+  says so.
 
 ### Accounts (Quoterm)
 
