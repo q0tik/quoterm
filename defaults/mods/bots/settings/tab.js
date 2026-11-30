@@ -134,6 +134,7 @@ export default {
   // Someone else changed the files (the bot, a hand edit) while nothing here was edited: show theirs.
   tick(bot, ctx, cx) {
     const { state } = ctx;
+    avatar.tick?.(bot, { ...ctx, state: state.avatar }, cx);
     if (state.saved && bot.text !== state.base.text) {
       release(state);
       fill(bot, state);

@@ -280,6 +280,14 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 {
                     Some(json!({"code":0,"stdout":"","stderr":""}))
                 }
+                // QUOTERM: the bots panel finds the core's config folder and lists the bot folders in it: none here.
+                "exec"
+                    if first == "sh"
+                        && a.get(1).map(from_host).and_then(|v| v.get(1).and_then(Value::as_str).map(|s| s.contains("XDG_CONFIG_HOME") || s.contains("bot.md")))
+                            == Some(true) =>
+                {
+                    Some(json!({"code":0,"stdout":"","stderr":""}))
+                }
                 // QUOTERM: and reads which program the focused terminal runs (none known here).
                 "exec" if first == "hc" && a.get(1).map(from_host).and_then(|v| v.get(0).cloned()) == Some(json!("get")) => {
                     Some(json!({"code":0,"stdout":"{}","stderr":""}))
