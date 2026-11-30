@@ -1,0 +1,251 @@
+// Bots (Quoterm): the person's named agents, as Orca lists its bots above the
+// projects. Each shows its status and unread mail; under it, its conversations
+// and helpers. Settings → Bots turns the panel off or moves it: on the left
+// above the projects (block `bots`) or as a tab at the top right (`bots-panel`).
+import { View, div, image, svg } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { agents, layout, props, run, shared, terminals, theme } from "herdr";
+import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
+import { PREF, placeCommands, pref } from "./lib/place.js";
+
+/** Conversations shown under a bot; the rest are in the Mail window. */
+const THREADS = 3;
+
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// The program's icon from the app's table: a one-color glyph or a picture.
+function icon(p, size, color) {
+  if (!p?.icon) return svg("mods/bots/bot.svg").size(size).flex_none().text_color(color);
+  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
+}
+
+/** Opens a bot's (or a helper's) terminal: its pane, or a peek when it has none. */
+export function openTerminal(b) {
+  if (b.pane) run("pane.focus", { pane: b.pane });
+  else if (b.address) run("terminal.peek", { terminal: b.address });
+}
+
+/** Opens a conversation in the Mail window, through the mail mod's bar. */
+export const openThread = (id) => run(`mail.open-${id}`);
+
+export default class Bots extends View {
+  init() {
+    this.place = props()?.place === "right" ? "right" : "left";
+    try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
+    this.applied = null;
+  }
+
+  fold(id, cx) {
+    this.folded.has(id) ? this.folded.delete(id) : this.folded.add(id);
+    localStorage.setItem("folded", JSON.stringify([...this.folded]));
+    cx.notify();
+  }
+
+  // Once per start and per change of the choice, the layout follows it: a
+  // layout reset or an older click doesn't keep the bots where they no longer go.
+  follow(choice) {
+    const key = JSON.stringify(choice);
+    if (key === this.applied) return;
+    this.applied = key;
+    for (const [name, args] of placeCommands(layout(), choice)) run(name, args);
+  }
+
+  status(t, s, compact = false) {
+    if (s === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+    if (s === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+    if (s === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
+    if (s === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+    return div().size(7).mx(3).flex_none().rounded(4).bg(s === "done" ? t.done : t.dim + "00");
+  }
+
+  unread(t, b) {
+    return h_flex()
+      .id(`bot-unread-${b.id}`)
+      .flex_none()
+      .h(18)
+      .px(5)
+      .gap(3)
+      .rounded(5)
+      .items_center()
+      .bg(t.accent + "22")
+      .text_size(10.5)
+      .font_semibold()
+      .text_color(t.accent)
+      .cursor_pointer()
+      .tooltip(`${b.unread} unread: open the conversation`)
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        openThread(firstUnread(b));
+      })
+      .child(svg("mods/bots/mail.svg").size(11).flex_none())
+      .child(String(b.unread));
+  }
+
+  row(t, b) {
+    const open = !this.folded.has(b.id);
+    const more = b.threads.length + b.kids.length > 0;
+    const shown = open ? b.status : urgent(b);
+    return h_flex()
+      .id(`bot-${b.id}`)
+      .px(8)
+      .h(30)
+      .flex_none()
+      .rounded(8)
+      .items_center()
+      .gap(8)
+      .when(b.focused, (el) => el.bg(t.selected))
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => openTerminal(b))
+      .child(
+        div()
+          .id(`bot-fold-${b.id}`)
+          .w(12)
+          .flex_none()
+          .text_color(t.dim)
+          .when(more, (el) => el
+            .hover((s) => s.text_color(t.foreground))
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              this.fold(b.id, cx);
+            })
+            .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11))),
+      )
+      .child(icon(b.program, 16, t.foreground))
+      .child(h_flex().flex_1().min_w(0).gap(5).items_center()
+        .child(div().min_w(0).truncate().text_color(b.status === "idle" && !b.focused ? t.muted : t.foreground).child(b.name))
+        .when(Boolean(b.space), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`· ${b.space}`))))
+      .when(b.unread > 0, (el) => el.child(this.unread(t, b)))
+      .child(this.status(t, shown));
+  }
+
+  thread(t, th) {
+    return h_flex()
+      .id(`bot-thread-${th.id}`)
+      .pl(34)
+      .pr(8)
+      .h(26)
+      .flex_none()
+      .gap(7)
+      .rounded(7)
+      .items_center()
+      .text_size(12.5)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => openThread(th.id))
+      .child(svg("mods/bots/mail.svg").size(12).flex_none().text_color(th.unread ? t.accent : t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_color(th.unread ? t.foreground : t.muted).child(th.title || th.id))
+      .when(th.unread > 0, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.accent)));
+  }
+
+  kid(t, k) {
+    return h_flex()
+      .id(`bot-kid-${k.address}`)
+      .pl(22 + k.depth * 12)
+      .pr(8)
+      .h(26)
+      .flex_none()
+      .gap(7)
+      .rounded(7)
+      .items_center()
+      .text_size(12.5)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => openTerminal(k))
+      .child(icon(k.program, 13, t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(k.name))
+      .child(this.status(t, k.status, true));
+  }
+
+  rows(t, b) {
+    if (this.folded.has(b.id)) return [this.row(t, b)];
+    const threads = b.threads.slice(0, THREADS).map((th) => this.thread(t, th));
+    const rest = b.threads.length - THREADS;
+    return [
+      this.row(t, b),
+      ...threads,
+      ...(rest > 0 ? [div().id(`bot-more-${b.id}`).pl(34).h(22).flex_none().flex().items_center().text_size(11.5).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click(() => run("mail.open")).child(`${rest} more in Mail`)] : []),
+      ...b.kids.map((k) => this.kid(t, k)),
+    ];
+  }
+
+  // The narrow sidebar: an icon and a status per bot.
+  compact(t, bots) {
+    return v_flex().id("bots-list").size_full().min_h(0).bg(t.chrome).pt(6).gap(2).overflow_y_scrollbar()
+      .children(bots.map((b) => h_flex()
+        .id(`bot-${b.id}`)
+        .h(26)
+        .mx(6)
+        .px(4)
+        .rounded(6)
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .when(b.focused, (el) => el.bg(t.selected))
+        .hover((s) => s.bg(t.hover))
+        .tooltip(b.name)
+        .on_click(() => openTerminal(b))
+        .child(icon(b.program, 14, t.muted))
+        .child(this.status(t, urgent(b), true))));
+  }
+
+  render() {
+    const t = theme();
+    const choice = pref(shared(PREF));
+    this.follow(choice);
+    const here = choice.enabled && choice.place === this.place;
+    if (!here) {
+      // Hidden by the layout commands above; says why for the moment it shows.
+      return v_flex().size_full().bg(t.chrome).p(16).text_size(12).text_color(t.dim)
+        .child(choice.enabled ? "The bots are on the left: Settings → Bots." : "The bots are off: Settings → Bots.");
+    }
+    const bots = listBots(terminals(), agents(), shared(MAIL_PEERS));
+    const narrow = this.place === "left" && (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+    if (narrow) return this.compact(t, bots);
+    const header = h_flex()
+      .px(16)
+      .h(36)
+      .pt(10)
+      .flex_none()
+      .items_center()
+      .gap(6)
+      .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Bots"))
+      .when(bots.length > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(bots.length))))
+      .child(div().flex_1())
+      .child(
+        div()
+          .id("bots-settings")
+          .text_color(t.dim)
+          .cursor_pointer()
+          .hover((s) => s.text_color(t.foreground))
+          .tooltip("Where the bots show: Settings → Bots")
+          .on_click(() => run("app.settings", { section: "bots" }))
+          .child(svg("mods/workspace-chrome/settings.svg").size(13)),
+      );
+    const empty = div()
+      .px(16)
+      .pt(4)
+      .text_size(12)
+      .line_height("17px")
+      .text_color(t.dim)
+      .child("No bots yet. A bot is an agent with a name: start one with hc run --name <name> claude, or from a template (hc templates).");
+    return v_flex()
+      .size_full()
+      .min_h(0)
+      .bg(t.chrome)
+      .text_size(13)
+      // On the left, a line above the projects, as the Agents list has above itself.
+      .when(this.place === "left", (el) => el.border_b(1).border_color(t.border))
+      .child(header)
+      .when(bots.length === 0, (el) => el.child(empty))
+      .child(v_flex().id("bots-list").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children(bots.flatMap((b) => this.rows(t, b))));
+  }
+}

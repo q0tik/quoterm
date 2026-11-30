@@ -6,7 +6,7 @@ import { View } from "gpui-kit";
 import { ScrollHandle, TextareaState } from "gpui-base";
 import { agents, checking, closeOverlay, nextCommand, notify, props, run, setBadge, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import * as core from "./lib/core.js";
-import { NOTICE, OWNER, answerRoute, arrivals, conversations, firstLine, recipients, remember, unread, who } from "./lib/model.js";
+import { NOTICE, OWNER, answerRoute, arrivals, conversations, firstLine, peers, recipients, remember, unread, who } from "./lib/model.js";
 import { MOD } from "./ui/kit.js";
 import { mailBar } from "./ui/bar.js";
 import { mailWindow } from "./ui/window.js";
@@ -26,6 +26,8 @@ export function openWindow() {
   const w = shared(KEY_WINDOW);
   return w && w.run === RUN ? w.id : null;
 }
+/** The conversations in short, for other mods (the bots panel): see `peers`. */
+export const KEY_PEERS = "quoterm.mail.peers";
 /** A conversation for a window about to open: `{ thread, taken }`; it takes it once. */
 export const KEY_SHOW = "quoterm.mail.show";
 
@@ -143,7 +145,19 @@ export default class Mail extends View {
     const names = remember(shared(KEY_NAMES), this.data.messages, agents());
     if (names) setShared(KEY_NAMES, names);
     if (this.inWindow) this.markRead(cx);
-    else this.announce();
+    else {
+      this.announce();
+      this.share();
+    }
+  }
+
+  /** The bar: the conversations in short for other mods, written when they change. */
+  share() {
+    const next = peers(this.data);
+    const text = JSON.stringify(next);
+    if (text === this.shared) return;
+    this.shared = text;
+    setShared(KEY_PEERS, next);
   }
 
   /** The bar: the count on the Dock, and a notification for each conversation with new mail. */

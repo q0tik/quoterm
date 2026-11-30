@@ -1364,12 +1364,18 @@ fn settings_sections_and_updates(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let start = Instant::now();
     let staged = Staged::new();
-    for section in ["look", "alerts", "privacy", "updates"] {
+    for section in ["look", "alerts", "privacy", "updates", "bots"] {
         let mut p = props();
         p["section"] = json!(section);
         let tree = describe(cx, &staged, "frame/settings", true, p, updates("current", "current"), None).unwrap();
         if section == "look" {
             assert!(tree.contains("st-startup-animation") && tree.contains("Startup animation"), "the startup animation switch: {tree}");
+        }
+        // QUOTERM: Settings → Bots: the switch and the two places.
+        if section == "bots" {
+            for id in ["st-s-bots", "st-bots-enabled", "st-bots-left", "st-bots-right"] {
+                assert!(tree.contains(id), "{id}: {tree}");
+            }
         }
     }
     for app in ["manual", "source", "current", "ready"] {

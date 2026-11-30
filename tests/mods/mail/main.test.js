@@ -514,3 +514,29 @@ test("refusal: the core saying no holds; the core not answering passes", async (
   assert.equal(refusal({ kind: "not_yours", error: "x" }), AS_TERMINAL);
   assert.equal(refusal({ kind: "not_found", error: "no message" }), "The core refused: no message");
 });
+
+// QUOTERM: the bots panel reads the owner's conversations from the bar, not from the core.
+test("the bar shares the conversations in short (quoterm.mail.peers), only when they change; the window doesn't", async () => {
+  resetHost();
+  const box = core([msg("m1", "th1", "t5", "owner", "delivered", { text: "Which first?\nmore" }), msg("m2", "th2", "owner", "t4", "read")], [{ id: "th2", labels: { bot: "qa" } }]);
+  const s = await start();
+  const peers = () => host.sets.filter(([k]) => k === "quoterm.mail.peers");
+  assert.deepEqual(peers().map(([, v]) => v), [{
+    threads: [
+      { id: "th1", peer: "t5", unread: 1, at: box.messages[0].created_ms, title: "Which first?", labels: {} },
+      { id: "th2", peer: "t4", unread: 0, at: box.messages[1].created_ms, title: "text of m2", labels: { bot: "qa" } },
+    ],
+  }]);
+  await poll(s);
+  assert.equal(peers().length, 1, "nothing changed: not written again");
+  box.messages[0].state = "read";
+  await poll(s);
+  assert.equal(peers().length, 2);
+  assert.equal(peers()[1][1].threads[0].unread, 0);
+  assert.ok(!JSON.stringify(peers()).includes("more"), "never the letters themselves");
+
+  resetHost();
+  core([msg("m1", "th1", "t5", "owner", "delivered")]);
+  await start({ overlay: "o1" });
+  assert.deepEqual(host.sets.filter(([k]) => k === "quoterm.mail.peers"), [], "one writer: the bar");
+});

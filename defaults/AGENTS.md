@@ -195,12 +195,13 @@ the highlighted line shows where it will land.
 
 Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
 through them, `layout.switch {name}` picks one; `shared("layout")` is the
-shown one's name. Quoterm ships `main` ("Quoterm": spaces by machine and the
-agents list on the left, `workspace-chrome`; tabs as pills with a + menu
+shown one's name. Quoterm ships `main` ("Quoterm": the bots, spaces by machine and the
+agents list on the left, `bots`, `workspace-chrome`; tabs as pills with a + menu
 that starts a terminal or any installed agent, `new-menu`; panes as cards
 with a header; Files and Changes panels on the right, `files` and
 `changes`, opened from the tab bar and remembered per space (which ones:
-shared `"workspace.panels"`, set by the welcome); a status bar,
+shared `"workspace.panels"`, set by the welcome; Bots joins them when
+Settings → Bots puts the bots there); a status bar,
 `workspace-status`), and as examples `terminals` ("Terminals": tabs in
 the title bar, panes as cards, a space picker) and `win98`
 ("Quoterm 98": a whole desktop in one mod, `win98`). Add a layout by
@@ -746,7 +747,8 @@ The main ones:
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
-  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings, and adds more Claude and Codex accounts (see Accounts below); settings edit the same files you do).
+  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`, `bots`;
+  Bots (Quoterm) turns the bots panel off or moves it, see Bots below; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings, and adds more Claude and Codex accounts (see Accounts below); settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
@@ -1067,12 +1069,46 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   seconds (faster while the window is open) and keeps only agents' names, in
   shared `"quoterm.mail.names"`, so a conversation with an agent that has gone
   still says who it was (`"quoterm.mail.window"` and `"quoterm.mail.show"`
-  pass the open window and a conversation to show between its copies). Your
+  pass the open window and a conversation to show between its copies). The
+  bar also writes the conversations in short to shared `"quoterm.mail.peers"`
+  (each one's agent, unread count, time, first line and labels; never the
+  letters) when they change, for the `bots` panel. Your
   own layout: add `{ "id": "mail", "type": "block", "size": { "px": 52 },
   "content": { "mod": "mail" } }` beside your status bar. A core without mail
   shows nothing. A Quoterm started inside a core terminal (with
   `HC_TERMINAL_ID` set) is taken for that terminal and refused; the window
   says so.
+
+- `bots` (Quoterm): the person's bots, as Orca lists its bots above the
+  projects. A bot is an agent on this computer with a name (`hc run --name
+  cto claude`, or one a template started: `hc run reviewer "..."`), or a
+  terminal herdr-core labels `bot=<id>` (all such terminals are one bot,
+  headed by the one labelled `kind=direct`, else the oldest); unnamed agents
+  stay in the Agents list, and a named agent another agent started is that
+  agent's helper.
+  Each row: the program's icon, the name, its space, an envelope with its
+  unread mail and its status (as the Agents list draws it; "Needs you" when
+  blocked). Under it, folding with its chevron: its latest conversations
+  with the person and its helpers. A click on a bot focuses its pane, or
+  peeks at it when it runs outside every space (`hc run --bg`); a
+  conversation or the envelope opens it in the Mail window. Its mail comes
+  from the `mail` mod's bar (shared `"quoterm.mail.peers"`: each
+  conversation's agent, unread count, time, first line and labels), so the
+  panel shows none where the bar isn't in the layout.
+  Where it shows is the person's choice in Settings → Bots, shared
+  `"quoterm.bots"`: `{ "enabled": true, "place": "left" }` (the default,
+  also when absent) or `"place": "right"`. Left: block `bots` above the
+  spaces in the sidebar. Right: block `bots-panel` in the `panel-body`
+  stack, opened by a Bots button beside Files and Changes in the tab bar.
+  The change applies at once (`layout.show` / `layout.hide` /
+  `layout.select`) and stays across restarts. Your own layout (a copy of
+  `main`): add `{ "id": "bots", "type": "block", "size": { "weight": 0.7 },
+  "min": 90, "content": { "mod": "bots", "props": { "place": "left" } } }`
+  as the first child of `sidebar-lists`, and `{ "id": "bots-panel", "type":
+  "block", "content": { "mod": "bots", "props": { "place": "right" } } }` to
+  `panel-body`'s children. A layout without them shows no bots, and Settings
+  → Bots says what's missing. `layout.toggle {id: "bots"}` on a key hides
+  and shows the left block until the next start.
 
 ### Accounts (Quoterm)
 

@@ -31,12 +31,15 @@ const source = await readFile(new URL("../defaults/mods/tabs/main.js", import.me
 const element = () => new Element();
 const commands: string[] = [];
 const store: Record<string, string> = {};
+// QUOTERM: what shared() and layout() answer, for the Bots tab.
+const sharedState: Record<string, unknown> = {};
+let layoutState: unknown = null;
 const values: Record<string, unknown> = {
   View: class {}, div: element, svg: element, image: element, h_flex: element,
   ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
   spaces: () => [{ id: "s1", active: true, tabs: [{ id: "t1", name: "a" }, { id: "t2", name: "b", active: true }, { id: "t3", name: "c" }] }],
   panes: () => [], run(command: string) { commands.push(command); }, openOverlay() {}, theme: () => ({}),
-  window: () => null, shared: () => null, layout: () => null, settings: () => ({ zoom: 1 }),
+  window: () => null, shared: (key: string) => sharedState[key] ?? null, layout: () => layoutState, settings: () => ({ zoom: 1 }),
   localStorage: { getItem: (key: string) => store[key] ?? null, setItem(key: string, value: string) { store[key] = value; } },
 };
 const Tabs = new Function(...Object.keys(values), source.replace(/^import .*;\n/gm, "").replace("export default class Tabs", "return class Tabs"))(...Object.values(values));
@@ -246,4 +249,29 @@ test("a shell's title never replaces its tab's name", () => {
   expect(label({ name: "", named: false }, shell)).toBe("zsh");
   expect(label({ name: "notes", named: true }, shell)).toBe("notes");
   expect(label({ name: "", named: false }, undefined)).toBe("Terminal");
+});
+
+// QUOTERM: Settings → Bots → "Tab at the top right" puts a Bots button beside Files and Changes.
+test("the Bots button shows only when the bots are at the top right and the layout has their tab", () => {
+  const panel = { id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: [{ id: "files" }, { id: "changes" }, { id: "bots-panel" }] }] };
+  const button = () => { const view = new Tabs(); view.init(); return (view.render() as Element).findById("panel-bots-panel"); };
+  try {
+    layoutState = { id: "root", children: [panel] };
+    expect(button()).toBeUndefined();
+    sharedState["quoterm.bots"] = { enabled: true, place: "left" };
+    expect(button()).toBeUndefined();
+    sharedState["quoterm.bots"] = { enabled: false, place: "right" };
+    expect(button()).toBeUndefined();
+    sharedState["quoterm.bots"] = { enabled: true, place: "right" };
+    const bots = button()!;
+    expect(bots).toBeDefined();
+    commands.length = 0;
+    (bots.calls.on_click[0] as () => void)();
+    expect(commands).toEqual(["layout.select", "layout.show"]);
+    layoutState = { id: "root", children: [] };
+    expect(button()).toBeUndefined();
+  } finally {
+    delete sharedState["quoterm.bots"];
+    layoutState = null;
+  }
 });

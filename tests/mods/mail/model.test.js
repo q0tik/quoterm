@@ -139,3 +139,19 @@ test("recipients: terminals here whose agent reports status, the window's agents
     { address: "t9", status: "idle" },
   ]);
 });
+
+// QUOTERM: the summary the bots panel reads.
+test("peers: every unread conversation, then the latest, up to PEERS_KEEP; a first line, no letters", async () => {
+  const { PEERS_KEEP, peers } = await import("../../../defaults/mods/mail/lib/model.js");
+  assert.deepEqual(peers(MAIL).threads.map((th) => [th.id, th.peer, th.unread, th.title]), [
+    ["th1", "t5", 1, "text of m1"],
+    ["th3", "t6", 1, "text of m4"],
+    ["th2", "t4", 1, "text of m3"],
+  ]);
+  assert.deepEqual(peers(MAIL).threads[2].labels, { card: "12" });
+  assert.deepEqual(peers(null), { threads: [] });
+  const many = { messages: Array.from({ length: PEERS_KEEP + 5 }, (_, i) => msg(`m${i + 1}`, `th${i + 1}`, "t5", "owner", i < 2 ? "delivered" : "read")), threads: [] };
+  const kept = peers(many).threads;
+  assert.equal(kept.length, PEERS_KEEP);
+  assert.deepEqual(kept.slice(0, 2).map((th) => th.id), ["th2", "th1"], "unread ones are always kept");
+});
