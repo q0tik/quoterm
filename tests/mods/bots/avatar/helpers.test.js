@@ -94,6 +94,32 @@ test("agy: one print-mode run with the prompt; the picture it says it saved beco
   assert.deepEqual(pngSize(readFileSync(r.result.file)), [512, 512]);
 });
 
+test("agy: the picture its image subagent saved in the conversation's folder (as agy 1.5 does)", () => {
+  const w = world(png(1024, 1024));
+  const r = generate(w, "agy", agyPrompt("a cat"), { env: { QUOTERM_AVATAR_AGY_BIN: join(FAKE, "agy") } });
+  assert.equal(r.result.ok, true, r.stdout);
+  assert.deepEqual(pngSize(readFileSync(r.result.file)), [512, 512]);
+});
+
+test("agy: a tool result that says where it saved the picture also works", () => {
+  const w = world(png(1024, 1024));
+  const r = generate(w, "agy", agyPrompt("a cat"), { mode: "saved-at", env: { QUOTERM_AVATAR_AGY_BIN: join(FAKE, "agy") } });
+  assert.equal(r.result.ok, true, r.stdout);
+});
+
+test("agy: an older picture in the conversation's folder isn't this run's", () => {
+  const w = world();
+  const dir = join(w.home, ".gemini", "antigravity-cli", "brain", "old-1");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "old.png"), png(64, 64));
+  const fake = join(w.root, "agy-old");
+  writeFileSync(fake, `#!/bin/sh\necho call >>"$FAKE_LOG/calls"\necho '{"step_update":{"conversation_id":"old-1"}}'\n`, { mode: 0o755 });
+  spawnSync("touch", ["-t", "202001010000", join(dir, "old.png")]);
+  const r = generate(w, "agy", "x", { env: { QUOTERM_AVATAR_AGY_BIN: fake } });
+  assert.equal(r.result.ok, false);
+  assert.equal(r.result.error, "no-image");
+});
+
 test("agy without an image model on the plan: its own error kind, so the window can offer Codex", () => {
   const w = world();
   const r = generate(w, "agy", agyPrompt("a cat"), { mode: "no-model", env: { QUOTERM_AVATAR_AGY_BIN: join(FAKE, "agy") } });

@@ -5,9 +5,10 @@
 // the avatar; any can be chosen, and Undo puts the earlier avatar back.
 //
 // The bot card's Profile section draws it (bots plan §11.6):
-//   init(bot, ctx)    once per bot: reads its pictures (files only, no agent)
-//   render(bot, ctx)  each frame; describes, never notifies
-//   close(bot, ctx)   when the card closes or shows another bot
+//   init(bot, ctx)      once per bot: reads its pictures when ctx has a cx
+//   tick(bot, ctx, cx)  the card's poll: reads them the first time (files only, no agent)
+//   render(bot, ctx)    each frame; describes, never notifies
+//   close(bot, ctx)     when the card closes or shows another bot
 // `bot` is the card's: `{ id, dir, fields: { name, description } }` is what is
 // read. `ctx`: `{ t, state, cx?, reload? }`: `state` is this block's own
 // object, `cx` starts the first read, `reload()` tells the card the avatar
@@ -70,6 +71,7 @@ export class AvatarPanel {
     this.error = null;
     this.note = null;
     this.ready = false;
+    this.loading = false;
   }
 
   /** The pictures in the bot's folder and which one is the avatar. Files only. */
@@ -204,13 +206,24 @@ const panelOf = (bot, ctx) => {
   return ctx.state.avatar;
 };
 
-export function init(bot, ctx) {
-  const panel = panelOf(bot, ctx);
-  ctx.cx?.spawn(async (next) => {
+function loadOnce(panel, cx) {
+  if (panel.ready || panel.loading || !cx) return;
+  panel.loading = true;
+  cx.spawn(async (next) => {
     await panel.load();
+    panel.loading = false;
     next.notify();
   });
+}
+
+export function init(bot, ctx) {
+  const panel = panelOf(bot, ctx);
+  loadOnce(panel, ctx.cx);
   return panel;
+}
+
+export function tick(bot, ctx, cx) {
+  loadOnce(panelOf(bot, ctx), cx);
 }
 
 export function close(_bot, _ctx) {}
@@ -250,7 +263,7 @@ const now = (work) => (_e, cx) => {
 function face(panel, t, path, size) {
   const rel = path ? relativeToApp(appHome(), path) : null;
   const frame = div().w(size).h(size).flex_none().rounded(size / 2).overflow_hidden().bg(t.raised).border_1().border_color(t.border);
-  if (rel) return frame.child(image(rel).w(size).h(size));
+  if (rel) return frame.child(image(rel).w(size).h(size).rounded(size / 2));
   const letter = String(panel.bot.name ?? "?").replace(/^\[[^\]]*\]\s*/, "").trim().charAt(0).toUpperCase() || "?";
   return frame.flex().items_center().justify_center().text_size(Math.round(size / 2.6)).text_color(t.muted).child(letter);
 }

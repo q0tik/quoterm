@@ -1,6 +1,8 @@
 #!/bin/sh
-# Plays `agy -p` with its image tool: records each call, then saves a picture in
-# its conversation's folder and says where, as agy's tool result does.
+# Plays `agy -p` as agy 1.5 runs it (seen in a real run): the main agent hands
+# the picture to its image-generator subagent, which saves it in the
+# conversation's folder, brain/<conversation id>/; the stream names the
+# conversation, not the file. Records each call.
 log=${FAKE_LOG:?}
 echo call >>"$log/calls"
 printf '%s\n' "$*" >"$log/args"
@@ -8,7 +10,15 @@ case ${FAKE_MODE:-} in
   no-model) echo '{"type":"error","message":"generate_image failed: no image generation models available"}'; exit 1 ;;
   signed-out) echo 'Error: Please sign in to continue.' >&2; exit 1 ;;
 esac
-dir="$HOME/.gemini/antigravity-cli/brain/c-1"
-mkdir -p "$dir" && cp "${FAKE_IMAGE:?}" "$dir/bot_avatar_1.png"
-printf '{"type":"tool_result","name":"generate_image","output":"Generating image using prompt: a cat Generated image is saved at %s."}\n' "$dir/bot_avatar_1.png"
-echo '{"type":"result","text":"Done."}'
+id=ce2fd9ef-584f-4603-b107-076e6e4a96ba
+dir="$HOME/.gemini/antigravity-cli/brain/$id"
+mkdir -p "$dir/.system_generated"
+echo "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"$id\",\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"subagent\",\"tool_name\":\"invoke_subagent\"}}"
+if [ "${FAKE_MODE:-}" = saved-at ]; then
+  other="$HOME/.gemini/antigravity-cli/brain/other"
+  mkdir -p "$other" && cp "${FAKE_IMAGE:?}" "$other/bot_avatar_1.png"
+  printf '{"output":"Generating image using prompt: a cat Generated image is saved at %s."}\n' "$other/bot_avatar_1.png"
+else
+  cp "${FAKE_IMAGE:?}" "$dir/cto_avatar_1796072205212.png"
+fi
+echo "{\"event\":\"result\",\"text\":\"Created the pixel art avatar.\"}"

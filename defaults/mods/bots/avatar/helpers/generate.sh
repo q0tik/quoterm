@@ -98,11 +98,23 @@ else
   (cd "$tmp/run" && run_with_deadline /dev/null "$BIN" -p "$(cat "$tmp/prompt.txt")" --output-format stream-json \
     --print-timeout "${DEADLINE_S}s" --log-file "$tmp/agy.log")
   code=$?
-  # Only a file this run saved: in its own folder or agy's data, newer than the start.
-  said=$(sed -nE 's/.*Generated image is saved at (\/[^"]*\.(png|jpg|jpeg|webp)).*/\1/p' "$tmp/out" | tail -1)
-  case $said in
-    "$HOME"/.gemini/* | "$tmp"/*) [ -f "$said" ] && [ ! "$tmp/started" -nt "$said" ] && image=$said ;;
-  esac
+  # agy hands the picture to its image-generator subagent, which saves it in
+  # the conversation's folder (brain/<conversation id>/) and tells only the
+  # main agent where: the stream carries the conversation id, not the path.
+  # Only a file this run saved is taken: in that folder or its own temp
+  # folder, newer than the start.
+  conversation=$(sed -nE 's/.*"conversation_id" *: *"([A-Za-z0-9-]+)".*/\1/p' "$tmp/out" | head -1)
+  if [ -n "$conversation" ]; then
+    brain="$HOME/.gemini/antigravity-cli/brain/$conversation"
+    found=$(newest_image_in "$brain")
+    [ -n "$found" ] && [ ! "$tmp/started" -nt "$found" ] && image=$found
+  fi
+  if [ -z "$image" ]; then
+    said=$(sed -nE 's/.*Generated image is saved at (\/[^"]*\.(png|jpg|jpeg|webp)).*/\1/p' "$tmp/out" | tail -1)
+    case $said in
+      "$HOME"/.gemini/* | "$tmp"/*) [ -f "$said" ] && [ ! "$tmp/started" -nt "$said" ] && image=$said ;;
+    esac
+  fi
   [ -n "$image" ] || image=$(newest_image_in "$tmp/run")
 fi
 
