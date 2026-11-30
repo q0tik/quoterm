@@ -1079,6 +1079,43 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `HC_TERMINAL_ID` set) is taken for that terminal and refused; the window
   says so.
 
+- `items` (Quoterm): agents' items for the person (`hc item`, see `hc item
+  --help` and herdr-core's ITEMS.md): work an agent shows the person, with a
+  status (needs you, in progress, waiting, planned, done, cancelled), a feed
+  and questions with options. In the `main` layout it sits left of `mail` in
+  the status bar (block `items`): a checklist with how many items need the
+  person, and a notification for each new question (its click opens that
+  item) and for an answer that came back because its agent left. No Dock
+  badge: that is the mail's. The Items window (`mod.open {name: "items"}`:
+  the checklist, Cmd-Shift-I / Ctrl-Shift-I, which close it again, and the
+  palette's Items; `items.open` and `items.open-<id>` open it through the bar
+  copy, and an open window takes `items.open-<id>` itself) lists items by
+  status, Needs you first, with a filter by agent. An open item shows its
+  description, links (a url opens in the browser), its feed with the
+  person's writes marked waiting, ✓ (typed into the agent), ✓✓ (the agent
+  ran `hc mail ack`), returned or not sent; its open questions with their
+  options (the recommended one framed): with one question a click answers
+  at once, with several the picks go together with Send answers; Own
+  answer… adds words (a question without options shows its field).
+  The comment field (Cmd/Ctrl-Enter), Done… (an optional note) and Cancel…
+  (a reason) write `hc item comment|done|cancel` with
+  `--expected-version` of what it shows; `answer` goes without it. When
+  the item changed meanwhile, a comment goes again on the new version and
+  Done or Cancel say so; a write whose answer was lost is found in the feed,
+  not written twice. An agent that has gone can't be answered: its buttons
+  are off. It looks with `hc item ls --json` every few seconds (faster while
+  the window is open; a hidden or minimized window doesn't look) and keeps, in shared `"quoterm.items.seen"`, the last
+  event the person saw of each item (bold until then); `"quoterm.items.window"`
+  and `"quoterm.items.show"` pass the open window and an item to show between
+  its copies. A bot's card (the `bots` mod) has a Tasks tab with that bot's
+  items from all its conversations (`hc item ls --agent bot:<id>`) and New
+  task, which gives the bot an item in a conversation of its own: `hc item
+  add --bot <id> --status in-progress` (Start now) or `planned` (Plan). Your
+  own layout: add `{ "id": "items", "type": "block", "size": { "px": 52 },
+  "content": { "mod": "items" } }` beside your status bar, and
+  `"cmd-shift-i": "mod.open:items"` (`ctrl-shift-i` off macOS) to your keys. A core without items shows
+  nothing.
+
 - `bots` (Quoterm): the person's bots, as Orca lists its bots above the
   projects. A bot is an agent on this computer with a name (`hc run --name
   cto claude`, or one a template started: `hc run reviewer "..."`), or a
@@ -1656,6 +1693,11 @@ including a small herdr-core skill you can install with the user's permission.
   reads them. Mail to you arrives tagged `<hc mail="m42" ... reply="hc mail reply m42">`:
   answer with exactly that command, never a new `hc mail send owner` or `hc send`.
   The person reads theirs in the `mail` mod.
+- Items (`hc item add|ls|show|set|comment|ask|link|done|cancel`): work you
+  show the person. Ask them with `hc item ask <id> --ask "…" --option "…"`,
+  never as text on the screen; their answer comes as mail tagged
+  `item="i12"`: read it with `hc item show i12`, act, then `hc mail ack`.
+  The person sees them in the `items` mod.
 - Other machines: `hc machine ls`; `hc run --on <machine> ...` starts a
   terminal there (`vps/t7`), `hc exec --on <machine> git status` runs one
   command there and prints exactly its output.
