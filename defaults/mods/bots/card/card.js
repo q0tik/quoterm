@@ -26,6 +26,8 @@ export async function load(id) {
 
 /** How often the card looks again: a pending reload, and the shown tab's tick. */
 export const TICK_MS = 1000;
+/** Every so many ticks the card rereads the bot's files (the bot edits its memory too). */
+export const REREAD_TICKS = 5;
 
 export class Card {
   init(p, cx) {
@@ -65,6 +67,8 @@ export class Card {
   }
 
   tick(cx) {
+    this.ticks = (this.ticks ?? 0) + 1;
+    if (this.ticks % REREAD_TICKS === 0) this.stale = true;
     if (this.stale && !this.loading) cx.spawn(async (next) => this.load(next));
     if (!this.bot || appWindow()?.visible === false) return;
     const tab = tabById(this.tab);

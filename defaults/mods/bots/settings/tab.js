@@ -55,6 +55,11 @@ export function fill(bot, state) {
   state.error = null;
 }
 
+/** Frees the text states. */
+function release(state) {
+  for (const st of [...Object.values(state.inputs ?? {}), state.soul, state.memory]) st?.release?.();
+}
+
 /** Saves the draft: bot.md (only if nobody changed it meanwhile), then SOUL.md and MEMORY.md if edited. */
 export async function save(bot, state, registry, homeDir) {
   const s = draft(state);
@@ -122,8 +127,6 @@ export default {
   render(bot, ctx) {
     const { t, state } = ctx;
     const registry = shared(KEY_ACCOUNTS) ?? null;
-    // Someone else changed bot.md (the bot, a hand edit) while nothing here was edited: show theirs.
-    if (state.saved && (bot.text !== state.base.text || bot.soul !== state.base.soul || bot.memory !== state.base.memory)) fill(bot, state);
     const onSave = (_e, cx) => cx.spawn(async (next) => {
       try {
         await save(bot, state, registry, home());
@@ -156,7 +159,17 @@ export default {
         .when(!state.saved, (el) => el.child(button(t, "bot-settings-revert", "Revert", onRevert)))
         .when(Boolean(state.error), (el) => el.child(div().id("bot-settings-error").text_size(12).text_color(t.blocked).child(state.error))));
   },
+  // Someone else changed the files (the bot, a hand edit) while nothing here was edited: show theirs.
+  tick(bot, ctx, cx) {
+    const { state } = ctx;
+    if (state.saved && (bot.text !== state.base.text || bot.soul !== state.base.soul || bot.memory !== state.base.memory)) {
+      release(state);
+      fill(bot, state);
+      cx.notify();
+    }
+  },
   close(bot, ctx) {
+    release(ctx.state);
     avatar.close(bot, { ...ctx, state: ctx.state.avatar ?? {} });
   },
 };

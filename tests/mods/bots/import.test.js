@@ -1,0 +1,147 @@
+// Import from Orca (§2.3): a fake ~/.orca/bots with secrets and links next to
+// the bot's own files. Only the soul, memory, skills and avatar come across.
+import "./stubs/hooks.mjs";
+import { beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, existsSync, readdirSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { byId, draw, fakeCx, finish, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
+
+const bf = await import("../../../defaults/mods/bots/lib/botfiles.js");
+const orca = await import("../../../defaults/mods/bots/import/orca.js");
+const { default: Bots } = await import("../../../defaults/mods/bots/main.js");
+const SCRIPT = new URL("../../../defaults/mods/bots/import/copy.sh", import.meta.url).pathname;
+
+let home, root, orcaBots;
+function files(dir) {
+  const out = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : out.push(relative(dir, p)); } };
+  walk(dir);
+  return out.sort();
+}
+
+beforeEach(async () => {
+  resetHost();
+  home = mkdtempSync(join(tmpdir(), "bots-import-"));
+  Object.assign(host, { home, appHome: join(home, ".config/quoterm"), env: { XDG_CONFIG_HOME: "" } });
+  mkdirSync(host.appHome, { recursive: true });
+  bf.resetRoot();
+  root = await bf.botsRoot();
+  orcaBots = join(home, ".orca/bots");
+  // An Orca bot as Orca keeps it, plus everything that must not come across.
+  const qa = join(orcaBots, "qa");
+  mkdirSync(join(qa, "memory/journal"), { recursive: true });
+  mkdirSync(join(qa, "skills/e2e-tests"), { recursive: true });
+  mkdirSync(join(qa, ".agents/skills"), { recursive: true });
+  mkdirSync(join(qa, "reports"), { recursive: true });
+  writeFileSync(join(qa, "bot.json"), JSON.stringify({ id: "e583", name: "[QA] Август", agent: "codex", avatar: "upload:1" }));
+  writeFileSync(join(qa, "SOUL.md"), "Я Август, тестировщик.\n");
+  writeFileSync(join(qa, "MEMORY.md"), "- факт\n");
+  writeFileSync(join(qa, "avatar.png"), "PNG");
+  writeFileSync(join(qa, "AGENTS.md"), "orca's own\n");
+  writeFileSync(join(qa, "CLAUDE.md"), "@AGENTS.md\n");
+  writeFileSync(join(qa, "memory/journal/2026-11-27.md"), "день\n");
+  writeFileSync(join(qa, "memory/.env"), "API_KEY=secret\n");
+  writeFileSync(join(qa, "memory/github-token.txt"), "ghp_secret\n");
+  writeFileSync(join(qa, "skills/e2e-tests/SKILL.md"), "# e2e\n");
+  writeFileSync(join(qa, "skills/e2e-tests/auth.json"), "{\"token\":\"x\"}\n");
+  writeFileSync(join(qa, "skills/e2e-tests/id_ed25519"), "KEY\n");
+  writeFileSync(join(qa, "reports/r.md"), "report\n");
+  mkdirSync(join(home, "secret-place"), { recursive: true });
+  writeFileSync(join(home, "secret-place/creds"), "nope\n");
+  symlinkSync(join(home, "secret-place"), join(qa, "memory/linked"));
+  symlinkSync(join(home, "secret-place/creds"), join(qa, "memory/notes.md"));
+  // A second, plain bot, and a folder that isn't a bot.
+  const bot = join(orcaBots, "bot-2");
+  mkdirSync(bot, { recursive: true });
+  writeFileSync(join(bot, "bot.json"), JSON.stringify({ name: "[assistant] Крисс", agent: "claude" }));
+  writeFileSync(join(bot, "SOUL.md"), "Крисс.\n");
+  symlinkSync(join(home, "secret-place/creds"), join(bot, "MEMORY.md"));
+  mkdirSync(join(orcaBots, "group-it"), { recursive: true });
+});
+
+test("Orca's bots are listed with what each brings, read only", async () => {
+  const before = files(orcaBots);
+  const list = await orca.listOrca(root);
+  assert.deepEqual(list.map((b) => [b.id, b.name, b.agent]), [["bot-2", "[assistant] Крисс", "claude"], ["qa", "[QA] Август", "codex"]]);
+  assert.deepEqual(list[1].has, { soul: true, memory: true, avatar: true, memoryFiles: 3, skills: 1 });
+  assert.equal(list[1].taken, false);
+  assert.deepEqual(files(orcaBots), before, "Orca's folder isn't touched");
+});
+
+test("importing copies SOUL, MEMORY, memory/, skills and the avatar; never secrets, links or Orca's own files", async () => {
+  const qa = (await orca.listOrca(root)).find((b) => b.id === "qa");
+  const r = await orca.importOne(qa, root, SCRIPT);
+  const dir = join(root, "qa");
+  assert.equal(r.dir, dir);
+  assert.deepEqual(r.copied.sort(), [".agents/skills/e2e-tests/SKILL.md", "MEMORY.md", "SOUL.md", "avatar.png", "memory/journal/2026-11-27.md"]);
+  assert.equal(readFileSync(join(dir, "SOUL.md"), "utf8"), "Я Август, тестировщик.\n");
+  assert.equal(readFileSync(join(dir, "avatar.png"), "utf8"), "PNG");
+  const all = files(dir).join("\n");
+  for (const bad of [".env", "github-token", "auth.json", "id_ed25519", "creds", "notes.md", "linked", "reports", "bot.json"]) assert.ok(!all.includes(bad), `${bad} came across:\n${all}`);
+  assert.doesNotMatch(readFileSync(join(dir, "AGENTS.md"), "utf8"), /orca's own/, "Orca's AGENTS.md stays in Orca");
+  const b = bf.parseBotMd(readFileSync(join(dir, "bot.md"), "utf8"));
+  assert.equal(b.error, null);
+  assert.deepEqual(b.fields, { name: "[QA] Август", command: "codex --no-daemon -a untrusted --disable image_generation", agent: "codex", permissions: "ask" });
+  assert.equal((await orca.listOrca(root)).find((b) => b.id === "qa").taken, true, "now it's in Quoterm");
+  await assert.rejects(orca.importOne(qa, root, SCRIPT), /already a bot/);
+});
+
+test("the import window: the warning, the list, a choice, Import; the bots then show in the panel, not running", async () => {
+  host.props = { import: true, overlay: "o9" };
+  const view = new Bots();
+  const cx = fakeCx();
+  view.init(host.props, cx);
+  await finish(cx);
+  let t = nodeOf(draw(view, cx));
+  assert.ok(texts(byId(t, "bots-import-apart")).join("").includes("keeps its memory apart from Orca"));
+  assert.ok(texts(t).includes("SOUL · MEMORY · memory/ (3) · 1 skill · avatar"), texts(t).join("|"));
+  assert.equal(byId(t, "bots-import-go").handlers.on_click, undefined, "nothing chosen: Import is off");
+  for (const id of ["qa", "bot-2"]) byId(nodeOf(draw(view, cx)), `bots-import-${id}`).handlers.on_click({}, cx);
+  t = nodeOf(draw(view, cx));
+  assert.ok(texts(t).includes("Import 2"));
+  const go = fakeCx();
+  view.screen.run = ((orig) => (c) => orig.call(view.screen, c, SCRIPT))(view.screen.run);
+  byId(t, "bots-import-go").handlers.on_click({}, go);
+  await finish(go);
+  t = nodeOf(draw(view, cx));
+  assert.deepEqual(texts(byId(t, "bots-import-result")), ["Imported [assistant] Крисс: 1 file", "Imported [QA] Август: 5 files"]);
+  assert.ok(existsSync(join(root, "bot-2/bot.md")));
+  assert.equal(readFileSync(join(root, "bot-2/MEMORY.md"), "utf8"), "# Memory\n", "a MEMORY.md that is a link isn't followed");
+  // The panel lists them from their folders, though nothing of them runs.
+  host.props = { place: "left" };
+  host.layout = { id: "root", children: [{ id: "sidebar", size: { px: 268 }, children: [{ id: "sidebar-lists", children: [{ id: "bots" }, { id: "spaces" }] }] }] };
+  const panel = new Bots();
+  const pcx = fakeCx();
+  panel.init(host.props, pcx);
+  await panel.readFolders(root);
+  const p = nodeOf(draw(panel, pcx));
+  assert.ok(byId(p, "bot-qa") && byId(p, "bot-bot-2"), "both in the panel");
+  assert.ok(texts(p).includes("[QA] Август") && texts(p).includes("[assistant] Крисс"));
+  byId(p, "bot-qa").handlers.on_click({}, pcx);
+  assert.deepEqual(host.overlays.at(-1), { mod: "bots", kind: "window", key: "bot-card", width: 860, height: 640, props: { bot: "qa", tab: "settings" } }, "a bot not running opens its card");
+});
+
+test("bots.import-<folder> (for agents: herdr-app do) imports that Orca bot and opens its card; bots.card-<id> opens a card", async () => {
+  host.props = { place: "left" };
+  host.layout = { id: "root", children: [{ id: "sidebar", size: { px: 268 }, children: [{ id: "sidebar-lists", children: [{ id: "bots" }, { id: "spaces" }] }] }] };
+  host.appHome = join(home, "app");
+  mkdirSync(join(host.appHome, "mods/bots/import"), { recursive: true });
+  writeFileSync(join(host.appHome, "mods/bots/import/copy.sh"), readFileSync(SCRIPT));
+  const panel = new Bots();
+  const cx = fakeCx();
+  panel.init(host.props, cx);
+  await panel.command("import-qa", cx);
+  assert.ok(existsSync(join(root, "qa/SOUL.md")));
+  assert.deepEqual(host.overlays.at(-1).props, { bot: "qa", tab: "settings" });
+  await panel.command("import-nobody", cx);
+  assert.match(host.notes.at(-1).body, /no Orca bot nobody/);
+  await panel.command("card-qa", cx);
+  await panel.command("import", cx);
+  assert.deepEqual(host.overlays.slice(-2).map((o) => o.key), ["bot-card", "bots-import"]);
+  host.shared["quoterm.bots"] = { enabled: true, place: "right" };
+  const before = host.overlays.length;
+  await panel.command("import", cx);
+  assert.equal(host.overlays.length, before, "only the copy where the bots show answers");
+});

@@ -8,12 +8,15 @@
 // Import from Orca window (props {import: true}).
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, layout, props, run, shared, terminals, theme, watchFolder } from "herdr";
+import { agents, checking, home, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
 import { avatarAsset, botsRoot, initials, listFolders, tint } from "./lib/botfiles.js";
 import { Card, openCard } from "./card/card.js";
 import { ImportScreen, openImport } from "./import/screen.js";
+import { copyScript, importOne, listOrca } from "./import/orca.js";
+import { openDirect } from "./lib/open.js";
+import { readBot } from "./lib/botfiles.js";
 
 export { openCard, openImport };
 /** How often the panel looks at the bots' folders when a watch isn't available. */
@@ -62,14 +65,45 @@ export default class Bots extends View {
     this.screen = null;
     this.folders = [];
     this.assets = new Map();
-    if (!checking()) this.watchFolders(cx);
     this.place = props()?.place === "right" ? "right" : "left";
+    if (!checking()) {
+      this.watchFolders(cx);
+      cx.spawn(async (next) => {
+        for (;;) await this.command(await nextCommand(), next);
+      });
+    }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.applied = null;
   }
 
   close(cx) {
     return this.screen?.close?.(cx);
+  }
+
+  /** `bots.<command>` (keys, the palette, `herdr-app do`), for the copy where the bots show:
+   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `card-<id>`, `open-<id>`. */
+  async command(c, cx) {
+    const choice = pref(shared(PREF));
+    if (!(choice.enabled && choice.place === this.place)) return;
+    try {
+      if (c === "import") openImport();
+      else if (c.startsWith("import-")) {
+        const root = await botsRoot();
+        const b = (await listOrca(root)).find((x) => x.folder === c.slice("import-".length));
+        if (!b) throw new Error(`no Orca bot ${c.slice("import-".length)} in ~/.orca/bots`);
+        await importOne(b, root, copyScript());
+        await this.readFolders(root);
+        openCard(b.id, "settings");
+      } else if (c.startsWith("card-")) openCard(c.slice("card-".length), "settings");
+      else if (c.startsWith("open-")) {
+        const root = await botsRoot();
+        const bot = await readBot(root, c.slice("open-".length));
+        await openDirect(bot, { terminals: terminals(), agents: agents(), homeDir: home(), sleep: (ms) => cx.sleep(ms) });
+      }
+    } catch (e) {
+      notify({ title: "Bots", body: String(e?.message ?? e), level: "error" });
+    }
+    cx.notify();
   }
 
   // The bots' folders: read now, again on each change under them (or every

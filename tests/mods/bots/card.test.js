@@ -140,10 +140,10 @@ test("Settings: an account from Settings → Accounts is offered and goes into t
 test("Settings: a file changed under it while nothing is edited shows the new text; a stale save is refused", async () => {
   const { view, tree } = await card();
   writeFileSync(join(root, "cto/SOUL.md"), "Изменил бот.\n");
-  view.screen.reload();
   const cx = fakeCx();
-  view.screen.tick(cx);
+  for (let i = 0; i < 5; i += 1) view.screen.tick(cx);
   await settle(cx);
+  view.screen.tick(cx);
   assert.ok(JSON.stringify(byId(tree(), "bot-settings-soul")).includes("Изменил бот."));
   const state = view.screen.ctxs.get("settings").state;
   state.memory.type("моя правка", fakeCx());

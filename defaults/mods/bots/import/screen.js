@@ -53,7 +53,7 @@ export class ImportScreen {
     for (const b of (this.list ?? []).filter((x) => this.chosen.has(x.id) && !x.taken)) {
       try {
         const r = await importOne(b, this.root, script);
-        this.done.push(`${b.name}: ${r.copied.length} files`);
+        this.done.push(`${b.name}: ${r.copied.length} file${r.copied.length === 1 ? "" : "s"}`);
         this.chosen.delete(b.id);
       } catch (e) {
         this.failed.push(`${b.name}: ${e?.message ?? e}`);
