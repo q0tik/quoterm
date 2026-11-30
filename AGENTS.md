@@ -81,6 +81,23 @@ On Linux, test UI changes in the sandbox: `scripts/sandbox up`, then `do
 on your screen. Never fake input on a real display. Run `scripts/sandbox
 down` when done.
 
+On the owner's Mac, screenshots go through `scripts/quiet-window/run.sh
+<app> [args]`: it builds `quiet.dylib` (from `quiet.m`) into
+`target/quiet-window/` and runs the app with it, so the app never takes the
+focus, has no Dock icon, and its window is transparent, lets clicks through and
+sits in a corner of the display; the app still draws, so `herdr-app shot
+<file.png>` and `herdr-app do ...` work. It works on builds from `target/`, not
+on the signed Quoterm.app. Give the run its own everything, and only scratch
+folders: `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`,
+`XDG_CACHE_HOME`, `QUOTERM_HOME`, `HC_SOCKET` and `HC_SESSION` (the script
+refuses without `QUOTERM_HOME` or `HERDR_APP_HOME`); no links or copies of your
+`~/.claude`, `~/.codex` or `~/.config` in that `HOME` (`find <home> -type l`
+prints nothing). Start it in the background, wait for `herdr-app status` to
+answer, check `lsappinfo info -only name $(lsappinfo front)` still names the
+app you were in, then take shots. When done: stop the app, stop the core that
+holds the scratch `HC_SOCKET` (`lsof <socket>`, never another core) and delete
+the scratch folders.
+
 ## CI
 
 GitHub CI runs Linux and Windows on every push and PR. macOS is checked
