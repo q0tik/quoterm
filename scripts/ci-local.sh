@@ -7,7 +7,8 @@
 #   scripts/ci-local.sh
 #
 # Full log: target/ci-local/<sha>.log. Last line:
-#   ci-local: <sha> <os>/<arch> PASS|FAIL lint=.. test=<passed>/<failed> upgrade=.. <time>
+#   ci-local: <sha> <os>/<arch> PASS|FAIL lint=.. test=<passed>/<failed> mods=<passed>/<failed> upgrade=.. <time>
+# test= counts cargo's tests, mods= the shipped mods' Node tests (`just test-mods`).
 # ci.yml has no lint or upgrade jobs for the app, so those read "skip".
 #
 # Installs nothing. Uses the toolchain and Zig versions pinned in ci.yml when
@@ -39,6 +40,8 @@ log=$logdir/$sha.log
 
 passed=0
 failed=0
+mods_passed=0
+mods_failed=0
 ok=1
 
 say() { echo "$*" | tee -a "$log"; }
@@ -47,7 +50,7 @@ finish() {
   local secs=$(($(date +%s) - started))
   local result=PASS
   ((ok)) || result=FAIL
-  say "ci-local: $sha $os/$arch $result lint=skip test=$passed/$failed upgrade=skip $((secs / 60))m$((secs % 60))s$dirty"
+  say "ci-local: $sha $os/$arch $result lint=skip test=$passed/$failed mods=$mods_passed/$mods_failed upgrade=skip $((secs / 60))m$((secs % 60))s$dirty"
   ((ok)) && exit 0 || exit 1
 }
 
@@ -65,6 +68,11 @@ step() {
   f=$(sed -n 's/^test result: .*[^0-9]\([0-9][0-9]*\) passed; \([0-9][0-9]*\) failed.*/\2/p' "$out" | paste -sd+ - | bc)
   passed=$((passed + ${p:-0}))
   failed=$((failed + ${f:-0}))
+  # node --test's summary: "ℹ pass 12", "ℹ fail 0".
+  p=$(sed -n 's/^ℹ pass \([0-9][0-9]*\)$/\1/p' "$out" | paste -sd+ - | bc)
+  f=$(sed -n 's/^ℹ fail \([0-9][0-9]*\)$/\1/p' "$out" | paste -sd+ - | bc)
+  mods_passed=$((mods_passed + ${p:-0}))
+  mods_failed=$((mods_failed + ${f:-0}))
   if ((code != 0)); then
     ok=0
     tail -n 40 "$out"
@@ -157,6 +165,12 @@ if step "Build tests" "${cargo[@]}" test "${flags[@]}" --no-run; then
   if [[ $os == macos ]]; then
     step "Screenshot pixels" env HERDR_SHOT_NATIVE_TEST=1 "${cargo[@]}" test "${flags[@]}" --test shot_pixels
   fi
+fi
+
+# The shipped mods' Node tests: ci.yml runs them on Linux; a Mac runs them
+# here too, so a PASS from this script covers the mods. They open no window.
+if [[ $os == macos ]]; then
+  step "Mod tests" just test-mods
 fi
 
 if [[ $os == linux ]]; then

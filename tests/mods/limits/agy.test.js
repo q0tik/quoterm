@@ -7,7 +7,7 @@ import agy from "../../../defaults/mods/limits/providers/agy.js";
 import { PROVIDERS } from "../../../defaults/mods/limits/providers/index.js";
 import { segmentView } from "../../../defaults/mods/limits/lib/view.js";
 import { HERE, NOW } from "./_util.js";
-import { alive, run } from "./_helpers.js";
+import { alive, hungSleep, run } from "./_helpers.js";
 
 const FAKE_AGY = join(HERE, "fake-cli", "agy");
 const FIXTURE = readFileSync(join(HERE, "fixtures", "agy-usage.json"), "utf8");
@@ -137,7 +137,7 @@ for (const [step, printed] of [["hang-version", '{"problem":"unreachable"}\n'], 
     const r = ask({ FAKE_AGY: step, TMPDIR: dir, HERDR_USAGE_AGY_DEADLINE_S: "3" });
     assert.equal(r.stdout, printed);
     assert.ok(r.ms < 8000, `took ${r.ms} ms`);
-    assert.equal(alive("sleep 61"), false, "hung agy left running");
+    assert.equal(alive(hungSleep()), false, "hung agy left running");
     assert.deepEqual(readdirSync(dir), []);
   });
 }

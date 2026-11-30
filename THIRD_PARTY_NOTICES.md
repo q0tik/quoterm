@@ -64,6 +64,16 @@ path short enough for Codex's daemon socket
 links `config.toml` and the other shared settings instead of mirroring them.
 Orca's license is below.
 
+## Orca — the avatar prompt
+
+`defaults/mods/bots/avatar/prompt.js` asks an image agent for a bot's avatar
+with Orca's prompt, word for word
+(`src/shared/avatar-generation/avatar-generation-prompt.ts`), and
+`defaults/mods/bots/avatar/helpers/generate.sh` runs `codex exec` with the
+flags Orca's one-off avatar run passes and takes the image where it does
+(`src/main/avatar-generation/avatar-image-agent-run.ts`); the failure kinds
+follow `avatar-image-agent-output.ts`. Orca's license is below.
+
 ## Orca — the Codex app-server flags
 
 `defaults/mods/limits/helpers/codex-limits.sh` starts its short-lived

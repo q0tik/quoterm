@@ -1,0 +1,249 @@
+// QUOTERM: the avatar window with its real helpers and fake `codex` / `agy`
+// on PATH that count their calls: nothing runs an agent until Generate is
+// pressed, each press makes one picture, and Undo puts the avatar back.
+import "./stubs/hooks.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { FAKE, MOD, png, pngSize, scratch } from "./_util.js";
+import { byId, command, fakeCx, host, images, nodeOf, resetHost, settle, texts } from "./stubs/host.mjs";
+import { codexPrompt } from "../../../../defaults/mods/bots/avatar/prompt.js";
+
+const { default: BotAvatar } = await import("../../../../defaults/mods/bot-avatar/main.js");
+
+/** A scratch machine: HOME, the app's folder with the mod in it, a bot, and the fakes' log. */
+function machine({ avatar = null, mode = null } = {}) {
+  resetHost();
+  localStorage.clear();
+  const root = scratch("m");
+  const home = join(root, "home");
+  const app = join(root, "app");
+  const log = join(root, "log");
+  for (const d of [home, join(app, "mods"), log]) mkdirSync(d, { recursive: true });
+  symlinkSync(join(MOD, ".."), join(app, "mods", "bots"));
+  const picture = join(root, "made.png");
+  writeFileSync(picture, png(1024, 1024));
+  const bot = join(home, ".config", "herdr-core", "bots", "cto");
+  mkdirSync(bot, { recursive: true });
+  if (avatar) writeFileSync(join(bot, "avatar.png"), avatar);
+  host.home = home;
+  host.appHome = app;
+  host.env = { HOME: home, PATH: `${FAKE}:${process.env.PATH}`, TMPDIR: root, FAKE_LOG: log, FAKE_IMAGE: picture, QUOTERM_AVATAR_AGY_BIN: join(FAKE, "agy"), XDG_CONFIG_HOME: "", ...(mode ? { FAKE_MODE: mode } : {}) };
+  host.props = { bot: "cto", name: "[CTO] Колямба", description: "Технический директор" };
+  return { root, home, app, log, bot };
+}
+
+const agentCalls = (m) => (existsSync(join(m.log, "calls")) ? readFileSync(join(m.log, "calls"), "utf8").split("\n").filter(Boolean).length : 0);
+const generateRuns = () => host.execs.filter((e) => e.some((a) => String(a).endsWith("/generate.sh"))).length;
+
+async function opened(m) {
+  const view = new BotAvatar();
+  const cx = fakeCx();
+  view.init(host.props, cx);
+  await settle(cx);
+  return { view, cx, draw: () => nodeOf(view.render(cx)) };
+}
+
+async function until(ok, ms = 20000) {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+async function press(w, id) {
+  const el = byId(w.draw(), id);
+  assert.ok(el, `${id} is drawn`);
+  el.handlers.on_click({}, w.cx);
+  await settle(w.cx);
+}
+
+test("opening, drawing and choosing things runs no agent: only Generate does", async () => {
+  const m = machine();
+  const w = await opened(m);
+  w.draw();
+  await press(w, "bot-avatar-pixel-art");
+  await press(w, "bot-avatar-provider-agy");
+  await press(w, "bot-avatar-provider-codex");
+  await press(w, "bot-avatar-account-codex");
+  w.draw();
+  assert.equal(agentCalls(m), 0, "no codex or agy run");
+  assert.equal(generateRuns(), 0, "the generate helper never started");
+  assert.ok(texts(w.draw()).includes("Generate"));
+  await press(w, "bot-avatar-generate");
+  assert.equal(agentCalls(m), 1, "one press, one run");
+  assert.equal(generateRuns(), 1);
+});
+
+test("Generate saves a 512×512 avatar.png in the bot's folder, made from Orca's prompt", async () => {
+  const m = machine();
+  const w = await opened(m);
+  await press(w, "bot-avatar-generate");
+  assert.equal(readFileSync(join(m.log, "prompt"), "utf8"), codexPrompt("Технический директор. pixel art"));
+  assert.deepEqual(pngSize(readFileSync(join(m.bot, "avatar.png"))), [512, 512]);
+  assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), readFileSync(join(m.bot, "avatars", "1.png")));
+  const shown = images(w.draw());
+  assert.ok(shown.length >= 2 && shown.every((p) => p.startsWith("data/bots/avatar-preview/cto/")), JSON.stringify(shown));
+});
+
+test("Another variant adds a picture to the strip; Undo brings the earlier avatar back, then the original", async () => {
+  const original = png(16, 16, [1, 2, 3]);
+  const m = machine({ avatar: original });
+  const w = await opened(m);
+  await press(w, "bot-avatar-generate");
+  const first = readFileSync(join(m.bot, "avatar.png"));
+  assert.ok(texts(w.draw()).includes("Another variant"));
+  writeFileSync(join(m.root, "made.png"), png(1024, 1024, [200, 60, 60]));
+  await press(w, "bot-avatar-generate");
+  assert.equal(agentCalls(m), 2);
+  assert.ok(byId(w.draw(), "bot-avatar-pic-1") && byId(w.draw(), "bot-avatar-pic-2"), "both pictures in the strip");
+  assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), readFileSync(join(m.bot, "avatars", "2.png")));
+  assert.notDeepEqual(readFileSync(join(m.bot, "avatar.png")), first);
+
+  await press(w, "bot-avatar-undo");
+  assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), first, "undo: the first picture again");
+  await press(w, "bot-avatar-undo");
+  assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), original, "undo again: the avatar it had");
+  assert.ok(byId(w.draw(), "bot-avatar-pic-2"), "the strip keeps the pictures");
+  assert.equal(agentCalls(m), 2, "undo runs nothing");
+});
+
+test("a picture from the strip can be chosen, and the choice undone", async () => {
+  const m = machine();
+  const w = await opened(m);
+  await press(w, "bot-avatar-generate");
+  await press(w, "bot-avatar-generate");
+  await press(w, "bot-avatar-pic-1");
+  assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), readFileSync(join(m.bot, "avatars", "1.png")));
+  await press(w, "bot-avatar-undo");
+  assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), readFileSync(join(m.bot, "avatars", "2.png")));
+});
+
+test("a reopened window finds the pictures and which one is the avatar", async () => {
+  const m = machine();
+  const w = await opened(m);
+  await press(w, "bot-avatar-generate");
+  writeFileSync(join(m.root, "made.png"), png(1024, 1024, [200, 60, 60]));
+  await press(w, "bot-avatar-generate");
+  await press(w, "bot-avatar-pic-1");
+  const again = await opened(m);
+  assert.deepEqual(again.view.ctx.state.avatar.session.variants.map((v) => v.n), [1, 2]);
+  assert.equal(again.view.ctx.state.avatar.session.current, 1);
+});
+
+test("agy on a plan without images: a plain error and Codex offered; nothing saved", async () => {
+  const m = machine({ mode: "no-model" });
+  const w = await opened(m);
+  await press(w, "bot-avatar-provider-agy");
+  await press(w, "bot-avatar-generate");
+  const said = texts(w.draw()).join(" ");
+  assert.match(said, /Google plan has no image model/);
+  assert.ok(byId(w.draw(), "bot-avatar-other"), "a button for Codex");
+  assert.equal(existsSync(join(m.bot, "avatar.png")), false);
+  await press(w, "bot-avatar-other");
+  assert.equal(w.view.ctx.state.avatar.provider, "codex");
+});
+
+test("a used-up limit says so and keeps the avatar", async () => {
+  const original = png(16, 16, [1, 2, 3]);
+  const m = machine({ avatar: original, mode: "limit" });
+  const w = await opened(m);
+  await press(w, "bot-avatar-generate");
+  assert.match(texts(w.draw()).join(" "), /limit is used up/);
+  assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), original);
+});
+
+test("the Codex account chosen in Settings → Accounts is the one that draws", async () => {
+  const m = machine();
+  const work = join(m.root, "accounts", "codex", "work");
+  mkdirSync(work, { recursive: true });
+  host.shared["quoterm.accounts"] = { version: 1, accounts: [{ id: "codex-work", provider: "codex", name: "Work", configDir: work }], defaults: {} };
+  const w = await opened(m);
+  await press(w, "bot-avatar-account-codex-work");
+  await press(w, "bot-avatar-generate");
+  assert.equal(readFileSync(join(m.log, "codex_home"), "utf8"), work);
+});
+
+test("mod commands do what the buttons do: generate, undo", async () => {
+  const m = machine();
+  const w = await opened(m);
+  await command("generate");
+  await until(() => w.view.ctx.state.avatar.session.current === 1);
+  assert.equal(agentCalls(m), 1);
+  await command("undo");
+  await until(() => !existsSync(join(m.bot, "avatar.png")));
+  assert.equal(existsSync(join(m.bot, "avatar.png")), false);
+});
+
+test("each picture keeps the description it was made from, as the bots plan's folder has it (§11.1)", async () => {
+  const m = machine({ avatar: png(16, 16, [1, 2, 3]) });
+  writeFileSync(join(m.bot, "avatar.txt"), "the old one\n");
+  const w = await opened(m);
+  await press(w, "bot-avatar-generate");
+  assert.equal(readFileSync(join(m.bot, "avatars", "1.txt"), "utf8"), "Технический директор. pixel art\n");
+  assert.equal(readFileSync(join(m.bot, "avatar.txt"), "utf8"), "Технический директор. pixel art\n");
+  await press(w, "bot-avatar-undo");
+  assert.equal(readFileSync(join(m.bot, "avatar.txt"), "utf8"), "the old one\n");
+});
+
+test("the card embeds the block: init reads files only, render draws it, a change tells the card", async () => {
+  const m = machine();
+  const avatar = await import("../../../../defaults/mods/bots/avatar/view.js");
+  const cx = fakeCx();
+  let reloads = 0;
+  const bot = { id: "cto", dir: m.bot, root: join(m.bot, ".."), fields: { name: "[CTO] Колямба", description: "Технический директор" } };
+  const ctx = { t: new Proxy({}, { get: (_t, k) => `theme.${String(k)}` }), state: {}, cx, reload: () => { reloads += 1; } };
+  avatar.init(bot, ctx);
+  await until(() => ctx.state.avatar.ready);
+  const drawn = () => nodeOf(avatar.render(bot, ctx));
+  assert.ok(byId(drawn(), "bot-avatar-generate"));
+  assert.equal(agentCalls(m), 0);
+  byId(drawn(), "bot-avatar-generate").handlers.on_click({}, cx);
+  await until(() => reloads > 0);
+  assert.equal(agentCalls(m), 1);
+  assert.equal(reloads, 1);
+  assert.ok(existsSync(join(m.bot, "avatar.png")));
+});
+
+/** The card's ctx for the embedded block, as A1's settings tab passes it. */
+async function embedded(m) {
+  const avatar = await import("../../../../defaults/mods/bots/avatar/view.js");
+  const cx = fakeCx();
+  const bot = { id: "cto", dir: m.bot, root: join(m.bot, ".."), fields: { name: "[CTO] Колямба", description: "Технический директор" } };
+  const ctx = { t: new Proxy({}, { get: (_t, k) => `theme.${String(k)}` }), state: {}, reload() {} };
+  return { avatar, cx, bot, ctx };
+}
+
+test("the card's init and tick, called on every poll, never run an agent", async () => {
+  const m = machine();
+  const { avatar, cx, bot, ctx } = await embedded(m);
+  for (let i = 0; i < 5; i += 1) avatar.init(bot, ctx);
+  for (let i = 0; i < 200; i += 1) {
+    avatar.tick(bot, ctx, cx);
+    avatar.render(bot, ctx);
+    if (i % 20 === 0) await new Promise((r) => setTimeout(r, 10));
+  }
+  await until(() => ctx.state.avatar.ready);
+  for (let i = 0; i < 50; i += 1) avatar.tick(bot, ctx, cx);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(agentCalls(m), 0, "no codex or agy run");
+  assert.equal(generateRuns(), 0, "the generate helper never started");
+  const lists = host.execs.filter((e) => e.includes("list")).length;
+  assert.equal(lists, 1, "the pictures are read once, not on every tick");
+});
+
+test("two presses of Generate in a row make one picture: the second does nothing", async () => {
+  const m = machine();
+  const { avatar, cx, bot, ctx } = await embedded(m);
+  avatar.tick(bot, ctx, cx);
+  await until(() => ctx.state.avatar.ready);
+  const generate = byId(nodeOf(avatar.render(bot, ctx)), "bot-avatar-generate");
+  generate.handlers.on_click({}, cx);
+  generate.handlers.on_click({}, cx);
+  await until(() => ctx.state.avatar.session.variants.length > 0 && !ctx.state.avatar.busy);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(agentCalls(m), 1);
+  assert.equal(generateRuns(), 1);
+});
