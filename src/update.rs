@@ -102,9 +102,19 @@ pub struct CoreInfo {
     pub ready: Option<String>,
     pub updating: bool,
     pub error: Option<String>,
+    /// The core's version when `error` happened, if known.
+    #[serde(skip)]
+    pub failed_on: Option<String>,
 }
 
-static CORE: Mutex<CoreInfo> = Mutex::new(CoreInfo { version: None, managed: None, ready: None, updating: false, error: None });
+static CORE: Mutex<CoreInfo> =
+    Mutex::new(CoreInfo { version: None, managed: None, ready: None, updating: false, error: None, failed_on: None });
+
+/// A failed update of the core that ran `on` (its version, if known).
+fn fail(c: &mut CoreInfo, error: String, on: Option<&str>) {
+    c.error = Some(error);
+    c.failed_on = on.map(|v| v.trim_start_matches("hc ").to_owned()).filter(|v| !v.is_empty());
+}
 /// When the last check succeeded (unix seconds); a failed check clears it.
 static CHECKED: Mutex<Option<u64>> = Mutex::new(None);
 /// "Check now" wakes the checker early.
@@ -123,10 +133,12 @@ pub fn set_core(version: Option<String>, managed: Option<String>) {
 }
 
 fn apply_core(c: &mut CoreInfo, version: Option<String>, managed: Option<String>) {
-    // A failed update is old news once another core version runs (updated
-    // from a terminal, by the installer, or by the app's own retry).
-    if version.is_some() && version != c.version {
+    // A failed update is old news once a core of another version than the
+    // one it failed on runs (updated from a terminal, by the installer, or by
+    // the app's own retry). Not knowing that version, keep it.
+    if version.is_some() && c.failed_on.is_some() && version != c.failed_on {
         c.error = None;
+        c.failed_on = None;
     }
     if let (Some(have), Some(ready)) = (&version, &c.ready)
         && !newer(ready, have)
@@ -301,7 +313,7 @@ pub fn update_core() {
                 crate::telemetry::count("core_update_ok");
             }
             Err(e) => {
-                c.error = Some(e);
+                fail(&mut c, e, have.as_deref());
                 crate::telemetry::count("core_update_failed");
             }
         }
@@ -677,7 +689,7 @@ pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
             }
             Err(e) => {
                 tracing::warn!("herdr-core update: {e}");
-                core.error = Some(e);
+                fail(&mut core, e, Some(&have));
             }
         }
     });
@@ -963,15 +975,29 @@ mod tests {
 
     #[test]
     fn a_failed_core_update_is_forgotten_once_another_core_runs() {
-        let mut c = CoreInfo { version: Some("0.1.22".into()), error: Some("Operation not permitted".into()), ..Default::default() };
+        let mut c = CoreInfo { version: Some("0.1.22".into()), ..Default::default() };
+        fail(&mut c, "Operation not permitted".into(), Some("hc 0.1.22"));
         apply_core(&mut c, Some("0.1.22".into()), None);
         assert!(c.error.is_some(), "the same core reconnecting: the error still stands");
         apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
         assert_eq!(c.error, None, "updated another way: the error is old news");
         assert_eq!(c.version.as_deref(), Some("0.1.22-qt.3"));
-        c.error = Some("offline".into());
+
+        // The app learns the version only after the failure: the first answer
+        // is the version it failed on, not a change.
+        let mut c = CoreInfo::default();
+        fail(&mut c, "offline".into(), Some("hc 0.1.22"));
         apply_core(&mut c, None, None);
         assert!(c.error.is_some(), "no core answering is no new version");
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "None, then the version it failed on: still the same core");
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        assert_eq!(c.error, None);
+
+        let mut c = CoreInfo::default();
+        fail(&mut c, "failed".into(), None);
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "not knowing which core failed, keep the error");
     }
 
     #[test]

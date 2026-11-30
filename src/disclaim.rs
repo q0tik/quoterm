@@ -9,7 +9,6 @@
 
 use std::ffi::{CString, OsStr, OsString};
 use std::io::{self, Read};
-use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Output};
@@ -27,8 +26,8 @@ pub fn output(cmd: &Command) -> io::Result<Output> {
 
 pub(crate) struct Child {
     pub(crate) pid: libc::pid_t,
-    stdout: OwnedFd,
-    stderr: OwnedFd,
+    /// Holds the child's stdout and stderr files; removed once read.
+    dir: std::path::PathBuf,
 }
 
 fn cstring(s: &OsStr) -> io::Result<CString> {
@@ -39,17 +38,18 @@ fn check(code: libc::c_int) -> io::Result<()> {
     if code == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(code)) }
 }
 
-fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
-    let mut fds = [0 as RawFd; 2];
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+/// A new folder only this user reads (mkdtemp: atomic, 0700) for the
+/// child's output: opened in the child by the spawn's file actions, so this
+/// process never holds a descriptor another thread's spawn could inherit
+/// (macOS has no pipe2 to make one close-on-exec atomically).
+fn output_dir() -> io::Result<std::path::PathBuf> {
+    let template = std::env::temp_dir().join("quoterm-spawn-XXXXXX");
+    let mut bytes = cstring(template.as_os_str())?.into_bytes_with_nul();
+    if unsafe { libc::mkdtemp(bytes.as_mut_ptr().cast()) }.is_null() {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: pipe() just returned these two open descriptors, owned from here.
-    let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-    for fd in fds {
-        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
-    }
-    Ok((read, write))
+    bytes.pop();
+    Ok(std::path::PathBuf::from(OsString::from(std::ffi::OsStr::from_bytes(&bytes))))
 }
 
 pub(crate) fn spawn(cmd: &Command, disclaim: bool) -> io::Result<Child> {
@@ -82,8 +82,9 @@ pub(crate) fn spawn(cmd: &Command, disclaim: bool) -> io::Result<Child> {
     let mut envp_ptrs: Vec<*mut libc::c_char> = envp.iter().map(|e| e.as_ptr() as *mut _).collect();
     envp_ptrs.push(std::ptr::null_mut());
 
-    let (out_read, out_write) = pipe()?;
-    let (err_read, err_write) = pipe()?;
+    let dir = output_dir()?;
+    let out_path = cstring(dir.join("stdout").as_os_str())?;
+    let err_path = cstring(dir.join("stderr").as_os_str())?;
     let dev_null = c"/dev/null";
     unsafe {
         let mut actions: libc::posix_spawn_file_actions_t = std::mem::zeroed();
@@ -94,11 +95,22 @@ pub(crate) fn spawn(cmd: &Command, disclaim: bool) -> io::Result<Child> {
             return Err(e);
         }
         let result = (|| -> io::Result<libc::pid_t> {
-            use std::os::fd::AsRawFd;
+            // Not O_EXCL: posix_spawnp runs these again for each PATH entry it tries.
+            let create = libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC;
             check(libc::posix_spawn_file_actions_addopen(&mut actions, 0, dev_null.as_ptr(), libc::O_RDONLY, 0))?;
-            check(libc::posix_spawn_file_actions_adddup2(&mut actions, out_write.as_raw_fd(), 1))?;
-            check(libc::posix_spawn_file_actions_adddup2(&mut actions, err_write.as_raw_fd(), 2))?;
-            check(libc::posix_spawnattr_setflags(&mut attr, POSIX_SPAWN_CLOEXEC_DEFAULT))?;
+            check(libc::posix_spawn_file_actions_addopen(&mut actions, 1, out_path.as_ptr(), create, 0o600))?;
+            check(libc::posix_spawn_file_actions_addopen(&mut actions, 2, err_path.as_ptr(), create, 0o600))?;
+            // As Command does: no signal blocked, SIGPIPE back to its default
+            // (Rust ignores it in this process); and no other descriptor inherited.
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            check(libc::posix_spawnattr_setsigmask(&mut attr, &none))?;
+            let mut pipe: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut pipe);
+            libc::sigaddset(&mut pipe, libc::SIGPIPE);
+            check(libc::posix_spawnattr_setsigdefault(&mut attr, &pipe))?;
+            let flags = libc::POSIX_SPAWN_SETSIGMASK | libc::POSIX_SPAWN_SETSIGDEF;
+            check(libc::posix_spawnattr_setflags(&mut attr, flags as libc::c_short | POSIX_SPAWN_CLOEXEC_DEFAULT))?;
             if disclaim {
                 let symbol = libc::dlsym(libc::RTLD_DEFAULT, c"responsibility_spawnattrs_setdisclaim".as_ptr());
                 // Absent (an old macOS): run it as before rather than not at all.
@@ -120,35 +132,40 @@ pub(crate) fn spawn(cmd: &Command, disclaim: bool) -> io::Result<Child> {
         })();
         libc::posix_spawnattr_destroy(&mut attr);
         libc::posix_spawn_file_actions_destroy(&mut actions);
-        let pid = result?;
-        drop((out_write, err_write));
-        Ok(Child { pid, stdout: out_read, stderr: err_read })
+        match result {
+            Ok(pid) => Ok(Child { pid, dir }),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                Err(e)
+            }
+        }
     }
 }
 
 impl Child {
+    /// Waits for the child (not for anything it left running), then reads
+    /// what it wrote.
     pub(crate) fn wait_with_output(self) -> io::Result<Output> {
-        let Child { pid, stdout, stderr } = self;
-        let errors = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = std::fs::File::from(stderr).read_to_end(&mut buf);
-            buf
-        });
-        let mut out = Vec::new();
-        let read = std::fs::File::from(stdout).read_to_end(&mut out);
-        let err = errors.join().unwrap_or_default();
+        let Child { pid, dir } = self;
         let mut status = 0;
-        loop {
+        let waited = loop {
             if unsafe { libc::waitpid(pid, &mut status, 0) } == pid {
-                break;
+                break Ok(());
             }
             let e = io::Error::last_os_error();
             if e.kind() != io::ErrorKind::Interrupted {
-                return Err(e);
+                break Err(e);
             }
-        }
-        read?;
-        Ok(Output { status: std::process::ExitStatus::from_raw(status), stdout: out, stderr: err })
+        };
+        let read = |name: &str| {
+            let mut buf = Vec::new();
+            let _ = std::fs::File::open(dir.join(name)).and_then(|mut f| f.read_to_end(&mut buf));
+            buf
+        };
+        let (stdout, stderr) = (read("stdout"), read("stderr"));
+        let _ = std::fs::remove_dir_all(&dir);
+        waited?;
+        Ok(Output { status: std::process::ExitStatus::from_raw(status), stdout, stderr })
     }
 }
 
@@ -177,6 +194,14 @@ mod tests {
         inherited.wait_with_output().unwrap();
     }
 
+    /// posix_spawnp tries each PATH entry, the file actions again each time.
+    #[test]
+    fn a_program_found_on_path_runs() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo hi"]).env("PATH", "/nonexistent:/usr/sbin:/bin");
+        assert_eq!(output(&cmd).unwrap().stdout, b"hi\n");
+    }
+
     #[test]
     fn output_is_like_commands() {
         let mut cmd = Command::new("/bin/sh");
@@ -189,5 +214,49 @@ mod tests {
         removed.args(["-c", "printf %s \"${HOME-unset}\""]).env_remove("HOME");
         assert_eq!(output(&removed).unwrap().stdout, b"unset");
         assert!(output(&Command::new("/nonexistent/hc")).is_err());
+    }
+
+    /// What the child gets besides its arguments: nothing of ours. Not a
+    /// descriptor (even one without close-on-exec), not a blocked signal, not
+    /// Rust's ignored SIGPIPE; and the output is back when the child exits,
+    /// whatever it left running.
+    #[test]
+    fn the_child_starts_clean() {
+        // F_DUPFD: a high copy without close-on-exec, unlike ls's own (3, 4).
+        let leaked = unsafe { libc::fcntl(0, libc::F_DUPFD, 50) };
+        assert!(leaked >= 50);
+        let blocked = unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGUSR1);
+            let mut old: libc::sigset_t = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut old);
+            libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+            old
+        };
+        let mut cmd = Command::new("/bin/sh");
+        // yes: killed by SIGPIPE at its default, "Broken pipe" when it's ignored.
+        cmd.args(["-c", "ls /dev/fd | tr '\\n' ' '; echo; ps -o sigmask= -p $$; yes | head -c 1 >/dev/null"]);
+        let out = output(&cmd);
+        let mut slow = Command::new("/bin/sh");
+        slow.args(["-c", "sleep 5 & echo left"]);
+        let started = std::time::Instant::now();
+        let slow = output(&slow);
+        let took = started.elapsed();
+        unsafe {
+            libc::pthread_sigmask(libc::SIG_SETMASK, &blocked, std::ptr::null_mut());
+            libc::close(leaked);
+        }
+        let out = out.unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "SIGPIPE is back to its default");
+        let out = String::from_utf8(out.stdout).unwrap();
+        let mut lines = out.lines();
+        let fds: Vec<i32> = lines.next().unwrap().split_whitespace().map(|fd| fd.parse().unwrap()).collect();
+        assert!(!fds.contains(&leaked), "inherited our descriptor {leaked}: {fds:?}");
+        assert!(fds.iter().all(|&fd| fd <= 4), "only stdin, out, err and ls's own: {fds:?}");
+        let blocked = u64::from_str_radix(lines.next().unwrap().trim(), 16).unwrap();
+        assert_eq!(blocked & (1 << (libc::SIGUSR1 - 1)), 0, "no signal stays blocked");
+        assert_eq!(slow.unwrap().stdout, b"left\n");
+        assert!(took < std::time::Duration::from_secs(3), "waited {took:?} for what the child left running");
     }
 }
