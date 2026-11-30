@@ -1053,7 +1053,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   conversation (an open window switches to it). The Mail window
   (`mod.open {name: "mail"}`: the envelope, Cmd-Shift-M / Ctrl-Shift-M, which
   close it again, and the palette's Mail; `mail.open` and `mail.open-<thread>`
-  go through the bar copy) lists conversations, unread first, with their
+  open it through the bar copy, and an open window takes `mail.open-<thread>` itself) lists conversations, unread first, with their
   `card=` label; an open one shows the person's letters with ✓ (typed into
   the agent) and ✓✓ (read or answered), "returned" with why when the agent
   was gone, and what each answer answers. Mail to the person is marked read
