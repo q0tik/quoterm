@@ -529,4 +529,6 @@ fn accounts_copies_of_the_limits_mod_match_it() {
     assert!(file("new-menu/registry.js") == file("limits/lib/registry.js"), "defaults/mods/new-menu/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
     // QUOTERM: the bot avatar draws on the same accounts (Codex's CODEX_HOME).
     assert!(file("bots/avatar/registry.js") == file("limits/lib/registry.js"), "defaults/mods/bots/avatar/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
+    // QUOTERM: the bots mod builds a bot's command on the same accounts.
+    assert!(file("bots/lib/registry.js") == file("limits/lib/registry.js"), "defaults/mods/bots/lib/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
 }

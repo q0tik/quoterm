@@ -42,11 +42,17 @@ export function botOf(t) {
  *  herdr-core keeps bots of its own (`hc bots`), only this changes.
  *
  *  Each: `{ id, name, address, status, program, pane, focused, space, unread,
- *  threads, kids }`. `address` is the bot's own terminal (null when it has
- *  none live), `pane` its pane in a space (null for one started with
- *  `hc run --bg`), `threads` its mail conversations, unread first, `kids` its
- *  other live terminals and sub-agents, depth first, each with `depth`. */
-export function listBots(terminals, agents, mail) {
+ *  threads, kids, folder, description, avatar, error }`. `address` is the
+ *  bot's own terminal (null when it has none live), `pane` its pane in a space
+ *  (null for one started with `hc run --bg`), `threads` its mail
+ *  conversations, unread first, `kids` its other live terminals and
+ *  sub-agents, depth first, each with `depth`.
+ *
+ *  `folders` are the bots on disk (`listFolders` in botfiles.js: `bots/<id>/`
+ *  with a bot.md): each shows even when nothing of it runs (`address` null,
+ *  `status` null), and lends a running bot of the same id its name, purpose
+ *  and avatar. `folder` is true for those. */
+export function listBots(terminals, agents, mail, folders = []) {
   const all = (terminals ?? []).filter(Boolean);
   const listed = new Map((agents ?? []).map((a) => [a.address, a]));
   const byAddress = new Map(all.map((t) => [t.address, t]));
@@ -65,6 +71,7 @@ export function listBots(terminals, agents, mail) {
     g.members.push(t);
   }
   const threads = mail?.threads ?? [];
+  const byFolder = new Map((folders ?? []).filter((f) => f?.id).map((f) => [f.id, f]));
   const bots = [...groups.values()].map((g) => {
     // The bot's own terminal: its direct conversation with the owner (the core
     // labels it kind=direct); without one, the one no other of its terminals
@@ -96,9 +103,24 @@ export function listBots(terminals, agents, mail) {
       unread: own.reduce((n, th) => n + (th.unread ?? 0), 0),
       threads: own,
       kids,
+      ...fromFolder(byFolder.get(g.id)),
     };
   });
+  // Bots on disk with nothing running: shown all the same, to open or start.
+  const running = new Set(bots.map((b) => b.id));
+  for (const f of byFolder.values()) {
+    if (running.has(f.id)) continue;
+    const own = threads.filter((th) => th.labels?.bot === f.id).sort((x, y) => (y.unread > 0) - (x.unread > 0) || y.at - x.at);
+    bots.push({ id: f.id, name: f.id, address: null, status: null, program: null, pane: null, focused: false, space: null,
+      unread: own.reduce((n, th) => n + (th.unread ?? 0), 0), threads: own, kids: [], ...fromFolder(f) });
+  }
   return bots.sort((x, y) => x.name.localeCompare(y.name) || x.id.localeCompare(y.id));
+}
+
+// What a bot's folder adds: its name from bot.md, purpose, avatar, a parse error.
+function fromFolder(f) {
+  if (!f) return { folder: false, description: "", avatar: null, error: null };
+  return { ...(f.name ? { name: f.name } : {}), folder: true, description: f.description ?? "", avatar: f.avatar ?? null, error: f.error ?? null };
 }
 
 function kid(t, listed) {

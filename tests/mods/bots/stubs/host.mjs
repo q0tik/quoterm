@@ -1,10 +1,15 @@
 // What the bots mod and Settings → Bots ask of Quoterm, recorded: elements as
 // trees, host calls as lists. The mail mod's stub host, with layout() and localStorage.
+// Files and programs are real: exec runs the program, readTextFile/writeTextFile use
+// the disk (tests point home/appHome at a temporary folder).
+import { execFile } from "node:child_process";
+import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 const NODE = Symbol("node");
 
 const fresh = () => ({
   props: null, shared: {}, agents: [], terminals: [], layout: null, storage: {}, window: { platform: "linux", visible: true, active: true },
   hc: async () => ({ code: 0, stdout: '{"messages":[],"threads":[]}', stderr: "" }),
+  home: "/nonexistent-home", appHome: "/nonexistent-app", execs: [], writes: [], env: {},
   hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
 });
 export const host = fresh();
@@ -42,6 +47,21 @@ export const v_flex = () => element("v_flex");
 export const svg = (path) => element("svg", [path]);
 export const image = (path) => element("image", [path]);
 export const Textarea = { new: (state) => element("Textarea", [state.value()]) };
+export const Input = { new: (state) => element("Input", [state.value()]) };
+export const InputState = {
+  new: (o = {}) => {
+    const s = { text: o.value ?? "", handlers: {}, placeholder: o.placeholder ?? "" };
+    return {
+      value: () => s.text,
+      set_value: (v) => { s.text = v; },
+      on: (event, f) => { s.handlers[event] = f; return true; },
+      focus: () => {}, blur: () => {},
+      /** A person typing: the value changes and "change" fires. */
+      type: (v, cx) => { s.text = v; s.handlers.change?.({}, cx); },
+      state: s,
+    };
+  },
+};
 export const TextView = { markdown: (id, text) => element("TextView", [id, text]) };
 export const ScrollHandle = { new: () => ({ items: [], scroll_to_item(i) { this.items.push(i); } }) };
 export const TextareaState = {
@@ -51,6 +71,7 @@ export const TextareaState = {
       value: () => s.text,
       set_value: (v) => { s.text = v; },
       set_auto_grow: () => {},
+      type: (v, cx) => { s.text = v; s.handlers.change?.({}, cx); },
       on: (event, f) => { s.handlers[event] = f; return true; },
       focus: () => { s.focused = true; },
       blur: () => { s.focused = false; },
@@ -95,6 +116,29 @@ export function draw(view, cx) {
   try { return view.render(cx); } finally { host.rendering = false; }
 }
 export const run = (name, args) => { host.runs.push([name, args]); return null; };
+export const home = () => host.home;
+export const appHome = () => host.appHome;
+export const exec = (command, args = [], options = {}) => {
+  host.execs.push([command, args]);
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { cwd: options.cwd, env: { ...process.env, HOME: host.home, ...host.env }, encoding: "utf8" }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== "number") return reject(error);
+      resolve({ code: error ? error.code : 0, stdout, stderr });
+    });
+  });
+};
+export async function readTextFile(path) {
+  try { return readFileSync(path, "utf8"); } catch { return null; }
+}
+export async function writeTextFile(path, text, expected) {
+  const now = existsSync(path) ? readFileSync(path, "utf8") : null;
+  if (now !== expected) throw new Error(`stale snapshot: ${path}`);
+  host.writes.push(path);
+  writeFileSync(`${path}.tmp`, text);
+  renameSync(`${path}.tmp`, path);
+  return null;
+}
+export const watchFolder = () => { const p = new Promise(() => {}); p.cancel = () => {}; return p; };
 export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
 
 export function fakeCx() {
@@ -104,6 +148,8 @@ export function fakeCx() {
   cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); } };
   cx.focus_handle = () => ({ focus() {} });
   cx.stop_propagation = () => { cx.stopped += 1; };
+  // A short sleep passes at once; a long one (a poll's wait) never ends in a test.
+  cx.sleep = (ms) => (ms >= 1000 ? new Promise(() => {}) : Promise.resolve());
   return cx;
 }
 
