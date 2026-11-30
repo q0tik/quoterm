@@ -38,8 +38,7 @@ export function botOf(t) {
   return null;
 }
 
-/** Every bot, by name. The one place the panel learns who the bots are: when
- *  herdr-core keeps bots of its own (`hc bots`), only this changes.
+/** Every bot, by name. The one place the panel learns who the bots are.
  *
  *  Each: `{ id, name, address, status, program, pane, focused, space, unread,
  *  threads, kids, folder, description, avatar, error }`. `address` is the
@@ -51,8 +50,16 @@ export function botOf(t) {
  *  `folders` are the bots on disk (`listFolders` in botfiles.js: `bots/<id>/`
  *  with a bot.md): each shows even when nothing of it runs (`address` null,
  *  `status` null), and lends a running bot of the same id its name, purpose
- *  and avatar. `folder` is true for those. */
-export function listBots(terminals, agents, mail, folders = []) {
+ *  and avatar. `folder` is true for those.
+ *
+ *  `core` is `hc bots --json`'s `bots` (§11.3, `coreBots` in botfiles.js), or
+ *  null for a core without it. Given, it is the list: those bots and no
+ *  others, each with its name, purpose, pause and error as the core reads
+ *  them; their terminals are the ones labelled `bot=<id>`, headed as above. Named agents are then
+ *  agents, not bots. Null: the bots are the folders and the terminals, as
+ *  above. */
+export function listBots(terminals, agents, mail, folders = [], core = null) {
+  const fromCore = Array.isArray(core);
   const all = (terminals ?? []).filter(Boolean);
   const listed = new Map((agents ?? []).map((a) => [a.address, a]));
   const byAddress = new Map(all.map((t) => [t.address, t]));
@@ -64,14 +71,17 @@ export function listBots(terminals, agents, mail, folders = []) {
   const groups = new Map();
   for (const t of all) {
     const b = botOf(t);
-    if (!b || (!t.labels?.bot && helper(t))) continue;
+    if (!b || (!t.labels?.bot && (fromCore || helper(t)))) continue;
     if (!groups.has(b.id)) groups.set(b.id, { id: b.id, name: b.name, members: [] });
     const g = groups.get(b.id);
     g.name ??= b.name;
     g.members.push(t);
   }
   const threads = mail?.threads ?? [];
-  const byFolder = new Map((folders ?? []).filter((f) => f?.id).map((f) => [f.id, f]));
+  const disk = new Map((folders ?? []).filter((f) => f?.id).map((f) => [f.id, f]));
+  const byFolder = fromCore ? new Map(core.filter((b) => b?.id).map((b) => [b.id, fromCoreBot(b, disk.get(b.id))])) : disk;
+  // With the core's list, a terminal of a bot it doesn't know (one deleted) is no bot.
+  if (fromCore) for (const id of [...groups.keys()]) if (!byFolder.has(id)) groups.delete(id);
   const bots = [...groups.values()].map((g) => {
     // The bot's own terminal: its direct conversation with the owner (the core
     // labels it kind=direct); without one, the one no other of its terminals
@@ -115,6 +125,19 @@ export function listBots(terminals, agents, mail, folders = []) {
       unread: own.reduce((n, th) => n + (th.unread ?? 0), 0), threads: own, kids: [], ...fromFolder(f) });
   }
   return bots.sort((x, y) => x.name.localeCompare(y.name) || x.id.localeCompare(y.id));
+}
+
+// A bot of `hc bots`, as a folder: the core's name, purpose, pause and error;
+// the folder's avatar (it carries the change stamp the panel's picture keys on).
+function fromCoreBot(b, folder) {
+  return {
+    id: b.id, dir: b.dir ?? folder?.dir ?? null,
+    name: b.name || folder?.name || b.id,
+    description: b.description ?? folder?.description ?? "",
+    avatar: folder?.avatar ?? (b.avatar ? { path: b.avatar, stamp: null } : null),
+    error: b.error ?? null,
+    paused: Boolean(b.paused),
+  };
 }
 
 // What a bot's folder adds: its name from bot.md, purpose, avatar, a parse error.

@@ -10,6 +10,7 @@
 // so the settings, the importer, "Open" and the panel share one reader.
 import { appHome, exec, home, readTextFile, writeTextFile, window as appWindow } from "herdr";
 import { argvAs, accountsOf, parseRegistry } from "./registry.js";
+import { call } from "../conversations/core.js";
 
 /** A bot's id: its folder's name, never changed. */
 export const ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -242,6 +243,17 @@ for d in */; do d=\${d%/}; [ -f "$d/bot.md" ] || continue
   if [ -f "$d/avatar.png" ]; then s=$(ls -ln "$d/avatar.png" | awk '{print $5}'); m=$(date -r "$d/avatar.png" +%s 2>/dev/null || stat -c %Y "$d/avatar.png"); printf '%s\\t%s-%s\\n' "$d" "$m" "$s"
   else printf '%s\\t-\\n' "$d"; fi
 done`;
+
+/**
+ * The bots as the core lists them (`hc bots --json`, §11.3): its array, or
+ * null when this core has no list to give (an older core: no such command or
+ * method; or no core at all). Null means: find the bots the old way, by their
+ * folders and terminals (`listBots` without `core`).
+ */
+export async function coreBots(hc) {
+  const r = await call(["bots"], [], hc ?? undefined);
+  return r.ok && Array.isArray(r.json?.bots) ? r.json.bots : null;
+}
 
 /** One bot's files: `{ id, dir, text, fields, order, body, error, soul, memory }` (texts null when absent). */
 export async function readBot(root, id) {

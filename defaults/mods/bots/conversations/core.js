@@ -29,7 +29,7 @@ export function parse(r) {
     }
   }
   const err = `${r.stderr ?? ""}`.trim();
-  if (/unrecognized subcommand|unknown command|invalid subcommand|unexpected argument/i.test(err)) {
+  if (/unrecognized subcommand|unknown command|invalid subcommand|unexpected argument|unknown method|unknown_method/i.test(err)) {
     return { ok: false, unsupported: true, error: "this herdr-core has no bots yet", kind: "unsupported" };
   }
   try {

@@ -202,3 +202,18 @@ test("a new avatar clears only this bot's earlier pictures, not those of a bot w
   assert.ok(!existsSync(join(host.appHome, ".bots/avatars/cto-1-3.png")), "cto's old one goes");
   assert.ok(existsSync(join(host.appHome, ".bots/avatars/cto-2-3.png")));
 });
+
+test("coreBots: hc bots --json's list; null from a core without it (an old CLI or an unknown method)", async () => {
+  const answers = {
+    ok: { code: 0, stdout: JSON.stringify({ bots: [{ id: "cto" }] }), stderr: "" },
+    cli: { code: 2, stdout: "", stderr: "error: unrecognized subcommand 'bots'\n" },
+    rpc: { code: 1, stdout: "", stderr: JSON.stringify({ error: { kind: "unknown_method", message: "unknown method \"bots.list\"" } }) },
+    down: { code: 1, stdout: "", stderr: "error: no core running\n" },
+  };
+  const calls = [];
+  for (const [name, r] of Object.entries(answers)) {
+    const got = await bf.coreBots(async (args) => { calls.push(args.join(" ")); return r; });
+    assert.deepEqual(got, name === "ok" ? [{ id: "cto" }] : null, name);
+  }
+  assert.deepEqual([...new Set(calls)], ["bots --json"]);
+});

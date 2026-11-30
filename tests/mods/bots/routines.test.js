@@ -144,10 +144,30 @@ test("the last run's mark (§11.3 last)", () => {
   assert.equal(m.lastMark({ state: null, skipped: "paused" }).text, "Skipped: the bot was paused");
 });
 
+test("a run that could not start is a failure with its reason, not a skip and not a letter (last.failed)", () => {
+  // The core's notice is the message; its state (delivered, unread) says nothing of the run.
+  const failed = { message: "m95", at_ms: 1795780000000, state: "delivered", owed: false, skipped: null, failed: "no bot \"cto\"; see hc bots" };
+  assert.deepEqual(m.lastMark(failed), { text: "Failed to start", tone: "blocked", why: "no bot \"cto\"; see hc bots" });
+  assert.equal(m.lastMark({ ...failed, failed: null }).text, "✓ delivered, no answer yet", "failed: null is an ordinary run");
+  assert.equal(m.lastMark({ state: "delivered", skipped: "missed", failed: null }).why, undefined, "a skip has no failure");
+  const [entry] = m.runs([{ id: "m95", thread: "th20", from: "mail", to: "owner", text: "routine failed: no bot \"cto\"; see hc bots", state: "delivered", created_ms: 1 }], "bot:cto#th20");
+  assert.equal(entry.kind, "failed");
+  assert.deepEqual(m.runMark(entry), { text: "Failed to start", tone: "blocked", why: "no bot \"cto\"; see hc bots" });
+});
+
+test("the list shows a failed last run as a failure, with its reason", async () => {
+  const failed = { ...ROUTINES.routines[0], last: { message: "m95", at_ms: 1795780000000, state: "delivered", owed: false, skipped: null, failed: "bot.md has no command" } };
+  coreWith({ "bots show": ok({ ...BOTS.bots[0], routines: [failed] }) });
+  await tick();
+  const t = tree();
+  assert.ok(texts(byId(t, "bot-routines-weekly-audit-last")).some((w) => w.startsWith("Failed to start · ")), texts(t).join("|"));
+  assert.deepEqual(texts(byId(t, "bot-routines-weekly-audit-failed")), ["The last run didn't start: bot.md has no command"]);
+});
+
 test("the history is the whole conversation (§6.3): runs, and skips before the first run and after an answered one", () => {
   const list = m.runs(RUNS.messages, "bot:cto#th20");
   assert.deepEqual(list.map((e) => [e.id, e.kind]), [["m89", "failed"], ["m88", "run"], ["m84", "skipped"], ["m80", "run"], ["m70", "skipped"]], "latest first");
-  assert.deepEqual(list.map((e) => m.runMark(e).text), ["Didn't run", "No answer", "Skipped: missed while off", "✓✓ answered", "Skipped: the bot was paused"]);
+  assert.deepEqual(list.map((e) => m.runMark(e).text), ["Failed to start", "No answer", "Skipped: missed while off", "✓✓ answered", "Skipped: the bot was paused"]);
   assert.equal(list[3].answers[0].id, "m81");
 });
 
@@ -302,7 +322,7 @@ test("History reads the routine's conversation and lists its runs, latest first"
   assert.ok(words.indexOf("No answer") < words.indexOf("✓✓ answered"), words.join("|"));
   assert.ok(words.includes("Застряли i12 и i14."), words.join("|"));
   assert.ok(words.includes("Skipped: missed while off") && words.includes("the Mac slept through 10:00"), words.join("|"));
-  assert.ok(words.includes("Skipped: the bot was paused") && words.includes("Didn't run") && words.includes("bot.md has no command"), words.join("|"));
+  assert.ok(words.includes("Skipped: the bot was paused") && words.includes("Failed to start") && words.includes("bot.md has no command"), words.join("|"));
 });
 
 test("a core without routines: the files still show, with a word that they run once it does", async () => {

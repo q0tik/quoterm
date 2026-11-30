@@ -7,8 +7,10 @@
 # Never: anything hidden (a file or a folder starting with a dot: .aws/,
 # .git-credentials, .env), and a file whose own name speaks of a secret or a
 # login (credential, token, password, secret, auth.json, oauth, session.json,
-# api_key, .env, keys; any case). Other folders' names don't matter (skills
-# called authoring/, session-notes/, tokenizer/ come across). Everything else
+# api_key, .env, keys; any case). "token" counts in any file but code and
+# Markdown (.py, .js, .ts, .rs, .go, .sh, .md): token.txt, github_token.json,
+# my_token stay, a skill's tokenizer.py comes across. Other folders' names
+# don't matter (skills called authoring/, session-notes/, tokenizer/ come across). Everything else
 # under memory/ and skills/ is skipped and named.
 # Orca's AGENTS.md/CLAUDE.md, bot.json, chats and other folders stay in Orca.
 # Reads the Orca folder only.
@@ -23,8 +25,13 @@ dst=$2
 # starting with a dot), or its file name speaks of one. Folder names otherwise don't count.
 secret() {
   case "/$1" in */.*) return 0 ;; esac
-  case "$(basename "$1" | tr 'A-Z' 'a-z')" in
-    *credential* | *token* | *password* | *secret* | *auth.json | *oauth* | *session.json | *api_key* | *api-key* | *apikey* | *.env*) return 0 ;;
+  name=$(basename "$1" | tr 'A-Z' 'a-z')
+  case "$name" in
+    *.py | *.js | *.ts | *.rs | *.go | *.sh | *.md) ;;
+    *token*) return 0 ;;
+  esac
+  case "$name" in
+    *credential* | *password* | *secret* | *auth.json | *oauth* | *session.json | *api_key* | *api-key* | *apikey* | *.env*) return 0 ;;
     *.pem | *.key | *.p12 | *.pfx | id_rsa* | id_ed25519* | id_ecdsa*) return 0 ;;
   esac
   return 1

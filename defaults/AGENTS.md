@@ -1117,12 +1117,13 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   nothing.
 
 - `bots` (Quoterm): the person's bots, as Orca lists its bots above the
-  projects. A bot is an agent on this computer with a name (`hc run --name
+  projects. With a herdr-core that lists its bots (`hc bots`), the bots are
+  that list, each with the terminals the core labels `bot=<id>` (headed by
+  the one labelled `kind=direct`, else the oldest). With an older core, a bot
+  is a bot folder, an agent on this computer with a name (`hc run --name
   cto claude`, or one a template started: `hc run reviewer "..."`), or a
-  terminal herdr-core labels `bot=<id>` (all such terminals are one bot,
-  headed by the one labelled `kind=direct`, else the oldest); unnamed agents
-  stay in the Agents list, and a named agent another agent started is that
-  agent's helper.
+  labelled terminal as above; unnamed agents stay in the Agents list, and a
+  named agent another agent started is that agent's helper.
   Each row: the program's icon, the name, its space, an envelope with its
   unread mail and its status (as the Agents list draws it; "Needs you" when
   blocked). Under it, folding with its chevron: its latest conversations
@@ -1172,7 +1173,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   no`). Only what is surely wrong is checked here (no `every:`, `once:` or
   `on:`, both `every:` and `once:`, a closed choice with another word, an
   empty text); schedules and dates are the core's to judge, and its error
-  shows on the routine. Header keys keep their case. Run now (`hc routines run <id>/<name>`), Edit (schedule
+  shows on the routine. A last run that could not start shows "Failed to
+  start" with the core's reason, apart from a skip. Header keys keep their case. Run now (`hc routines run <id>/<name>`), Edit (schedule
   with examples or `once:`, fresh or continue, notify, missed runs, the text;
   other header fields such as `on:` are kept), History (the routine's whole
   conversation: runs with their answers, and the core's skips and failures),
@@ -1247,8 +1249,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   agent from `bot.json`. Never a link, nothing hidden (a file or folder
   starting with a dot: `.aws/`, `.git-credentials`, `.env`), nor a file whose
   name speaks of a secret or a login (credential, token, password, secret,
-  `auth.json`, oauth, `session.json`, `api_key`, keys; any case); other folder
-  names don't matter (`authoring/`, `session-notes/`, `tokenizer/`). What's left
+  `auth.json`, oauth, `session.json`, `api_key`, keys; any case; "token" only
+  outside code and Markdown, so `tokenizer.py` comes across and `token.txt`
+  stays); other folder names don't matter (`authoring/`, `session-notes/`, `tokenizer/`). What's left
   is listed by name after the import; Orca's AGENTS.md/CLAUDE.md, chats and
   items stay in Orca. The copy keeps its memory apart from Orca's.
   The same from a shell or a key: `herdr-app do bots.import` (the window),
