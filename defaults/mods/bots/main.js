@@ -242,6 +242,8 @@ export default class Bots extends View {
       .min_h(0)
       .bg(t.chrome)
       .text_size(13)
+      // On the left, a line above the projects, as the Agents list has above itself.
+      .when(this.place === "left", (el) => el.border_b(1).border_color(t.border))
       .child(header)
       .when(bots.length === 0, (el) => el.child(empty))
       .child(v_flex().id("bots-list").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children(bots.flatMap((b) => this.rows(t, b))));
