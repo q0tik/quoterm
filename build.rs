@@ -9,12 +9,20 @@
 
 use std::path::Path;
 
+/// Editor helpers the mod runtime writes beside a mod's scripts when it loads one.
+fn generated(p: &Path) -> bool {
+    matches!(p.file_name().and_then(|n| n.to_str()), Some("gpui-kit.d.ts" | "jsconfig.json"))
+}
+
 fn walk(dir: &Path, base: &Path, root: &Path, out: &mut Vec<String>) {
     let mut entries: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
         if p.is_dir() {
             walk(&p, base, root, out);
+        } else if generated(&p) {
+            // Left by a local `herdr-app check` or dev run: never shipped.
+            continue;
         } else {
             let path = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
             println!("cargo:rerun-if-changed={path}");
