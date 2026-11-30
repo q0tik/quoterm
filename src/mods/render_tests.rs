@@ -256,6 +256,9 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "hc" if first == json!(["mail", "ls", "--mailbox", "owner", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
                     "{\"messages\":[{\"id\":\"m1\",\"thread\":\"th1\",\"from\":\"t1\",\"to\":\"owner\",\"text\":\"Ready to tag?\",\"state\":\"delivered\",\"attempts\":0,\"created_ms\":1700000000000}],\"threads\":[{\"id\":\"th1\",\"labels\":{\"card\":\"12\"},\"created_ms\":1700000000000}]}"})),
                 "hc" if first.get(0) == Some(&json!("mail")) && first.get(1) == Some(&json!("ack")) => Some(json!({"code":0,"stdout":"{\"messages\":[]}","stderr":""})),
+                // QUOTERM: the items mod lists the owner's items: one agent's question waits.
+                "hc" if first == json!(["item", "ls", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
+                    "{\"items\":[{\"id\":\"i1\",\"title\":\"Release 1.4\",\"status\":\"needs-you\",\"note\":null,\"agent\":{\"address\":\"t1\",\"name\":\"release\",\"live\":true,\"bot\":null},\"version\":3,\"open_questions\":1,\"links\":0,\"returned\":false,\"created_ms\":1700000000000,\"updated_ms\":1700000000000,\"closed_ms\":null,\"last_event\":{\"id\":\"e2\",\"kind\":\"ask\",\"by\":\"t1\",\"at_ms\":1700000000000,\"text\":\"Merge without the review?\"}}]}"})),
                 // The files panel lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))

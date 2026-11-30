@@ -207,6 +207,16 @@
               }
             },
             {
+              "id": "items",
+              "type": "block",
+              "size": {
+                "px": 52
+              },
+              "content": {
+                "mod": "items"
+              }
+            },
+            {
               "id": "mail",
               "type": "block",
               "size": {
