@@ -2293,6 +2293,17 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    // QUOTERM: the runtime rewrites its editor helpers on every load; shipped
+    // with a mod, they would make the installed copy look edited after any
+    // change to them (types, line endings) and move it to `<mod>-edited` each start.
+    #[test]
+    fn no_shipped_mod_carries_the_runtimes_editor_helpers() {
+        for (path, _) in DEFAULT_MODS.iter().chain(FRAME_MODS) {
+            let name = path.rsplit('/').next().unwrap();
+            assert!(!matches!(name, "gpui-kit.d.ts" | "jsconfig.json"), "{path} is written by the runtime, not shipped");
+        }
+    }
+
     // QUOTERM: the limits mod ships, and a usage-limits mod someone installed
     // by hand (the one it is forked from) is left exactly as it was.
     #[test]

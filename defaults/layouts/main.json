@@ -169,13 +169,30 @@
         },
         {
           "id": "status",
-          "type": "block",
+          "type": "row",
           "size": {
             "px": 28
           },
-          "content": {
-            "mod": "workspace-status"
-          }
+          "resizable": false,
+          "children": [
+            {
+              "id": "status-bar",
+              "type": "block",
+              "content": {
+                "mod": "workspace-status"
+              }
+            },
+            {
+              "id": "mail",
+              "type": "block",
+              "size": {
+                "px": 52
+              },
+              "content": {
+                "mod": "mail"
+              }
+            }
+          ]
         }
       ]
     }

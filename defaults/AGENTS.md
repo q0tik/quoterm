@@ -1045,6 +1045,35 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (on opening and on Refresh only). Account emails stay on that page, never
   in shared state.
 
+- `mail` (Quoterm): the person's mail with their agents (`hc mail`, see
+  `hc mail --help` and herdr-core's MAIL.md). In the `main` layout it sits at
+  the right of the status bar (block `mail` in the `status` row): an envelope
+  with the unread count, the same count on the Dock icon (`setBadge`), and a
+  notification for each conversation with new mail; clicking it opens that
+  conversation (an open window switches to it). The Mail window
+  (`mod.open {name: "mail"}`: the envelope, Cmd-Shift-M / Ctrl-Shift-M, which
+  close it again, and the palette's Mail; `mail.open` and `mail.open-<thread>`
+  open it through the bar copy, and an open window takes `mail.open-<thread>` itself) lists conversations, unread first, with their
+  `card=` label; an open one shows the person's letters with ✓ (typed into
+  the agent) and ✓✓ (read or answered), "returned" with why when the agent
+  was gone, and what each answer answers. Mail to the person is marked read
+  (`hc mail ack`) only while its conversation is open and the window is
+  visible and active. The answer field sends `hc mail reply <the agent's last
+  letter>`; once that is answered, `hc mail send <agent> --in <thread>`. Each
+  conversation and the new letter keep their own draft. + writes a new letter
+  to any agent on this computer that reports status, in a space or not
+  (`hc run --bg` ones too); nobody is chosen until the person picks one. It
+  reads the owner's mailbox with `hc mail ls --mailbox owner` every few
+  seconds (faster while the window is open) and keeps only agents' names, in
+  shared `"quoterm.mail.names"`, so a conversation with an agent that has gone
+  still says who it was (`"quoterm.mail.window"` and `"quoterm.mail.show"`
+  pass the open window and a conversation to show between its copies). Your
+  own layout: add `{ "id": "mail", "type": "block", "size": { "px": 52 },
+  "content": { "mod": "mail" } }` beside your status bar. A core without mail
+  shows nothing. A Quoterm started inside a core terminal (with
+  `HC_TERMINAL_ID` set) is taken for that terminal and refused; the window
+  says so.
+
 ### Accounts (Quoterm)
 
 Settings → Accounts can add more Claude accounts. Add asks a name, makes the
@@ -1434,6 +1463,10 @@ including a small herdr-core skill you can install with the user's permission.
 
 - `hc ls --json`, `hc read t3 --lines 50`, `hc run --json --cwd <dir> --label k=v -- <cmd>`,
   `hc label t3 k=v`, `hc send t3 "text"`, `hc wait t3`. `hc --help` for all.
+- Mail (`hc mail send|reply|ack|ls|label`): letters that wait until the agent
+  reads them. Mail to you arrives tagged `<hc mail="m42" ... reply="hc mail reply m42">`:
+  answer with exactly that command, never a new `hc mail send owner` or `hc send`.
+  The person reads theirs in the `mail` mod.
 - Other machines: `hc machine ls`; `hc run --on <machine> ...` starts a
   terminal there (`vps/t7`), `hc exec --on <machine> git status` runs one
   command there and prints exactly its output.

@@ -9,3 +9,8 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# The mod runtime writes these editor helpers beside a mod's scripts whenever it
+# loads one (herdr-app check, a dev run); they are never part of a shipped mod.
+/defaults/**/gpui-kit.d.ts
+/defaults/**/jsconfig.json
