@@ -161,6 +161,11 @@ export async function settle(cx) {
   }
 }
 
+/** Runs spawned work to the end, however long it takes (no endless loops in it). */
+export async function finish(cx) {
+  for (let i = 0; i < 50 && cx.pending.length; i += 1) await Promise.all(cx.pending.splice(0));
+}
+
 /** Every string drawn in a tree, in order: what a person reads. */
 export function texts(node, out = []) {
   if (node == null || node.kind === "svg" || node.kind === "image") return out;

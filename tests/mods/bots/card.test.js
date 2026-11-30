@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { byId, draw, fakeCx, host, nodeOf, resetHost, settle, texts } from "./stubs/host.mjs";
+import { byId, draw, fakeCx, finish as settle, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
 
 const { div } = await import("gpui-kit");
 const bf = await import("../../../defaults/mods/bots/lib/botfiles.js");
