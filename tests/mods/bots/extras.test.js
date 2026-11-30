@@ -110,7 +110,7 @@ test("New bot: the form makes the folder of §11.1 and opens the new bot's card"
   third.v.screen.state.inputs.name.type("Seller", fakeCx());
   await click(byId(third.tree(), "bots-new-account-claude-work"));
   await click(byId(third.tree(), "bots-new-create"));
-  assert.equal(bf.parseBotMd(readFileSync(join(root, "seller/bot.md"), "utf8")).fields.command, "env CLAUDE_CONFIG_DIR=/x/work claude");
+  assert.equal(bf.parseBotMd(readFileSync(join(root, "seller/bot.md"), "utf8")).fields.command, "env CLAUDE_CONFIG_DIR=/x/work claude --permission-mode manual");
 });
 
 test("the panel's + and the empty panel's New bot open the form; bots.new too", async () => {
