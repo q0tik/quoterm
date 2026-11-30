@@ -110,6 +110,22 @@ pub struct CoreInfo {
 static CORE: Mutex<CoreInfo> =
     Mutex::new(CoreInfo { version: None, managed: None, ready: None, updating: false, error: None, failed_on: None });
 
+/// How an update of the core ended. `running`: the version the core runs
+/// once it is over, asked of it then: a failure part way (Herdr's core moved
+/// to the bridge, the installer failed) is a failure of that core, not of the
+/// one the update started from (`have`, the fallback when it can't answer).
+fn finish_core_update(c: &mut CoreInfo, result: Result<String, String>, have: Option<&str>, running: Option<String>) {
+    match result {
+        Ok(now) => {
+            c.version = Some(now.trim_start_matches("hc ").to_owned());
+            c.ready = None;
+            c.error = None;
+            c.failed_on = None;
+        }
+        Err(e) => fail(c, e, running.as_deref().or(have)),
+    }
+}
+
 /// A failed update of the core that ran `on` (its version, if known).
 fn fail(c: &mut CoreInfo, error: String, on: Option<&str>) {
     c.error = Some(error);
@@ -304,19 +320,11 @@ pub fn update_core() {
             Some(have) => crate::core_bin::update_from(Some(have), target.as_deref()),
             None => crate::core_bin::update(),
         };
+        crate::telemetry::count(if result.is_ok() { "core_update_ok" } else { "core_update_failed" });
+        let running = result.is_err().then(|| crate::core_bin::version(&crate::core_bin::path())).flatten();
         let mut c = CORE.lock().unwrap();
         c.updating = false;
-        match result {
-            Ok(now) => {
-                c.version = Some(now.trim_start_matches("hc ").to_owned());
-                c.ready = None;
-                crate::telemetry::count("core_update_ok");
-            }
-            Err(e) => {
-                fail(&mut c, e, have.as_deref());
-                crate::telemetry::count("core_update_failed");
-            }
-        }
+        finish_core_update(&mut c, result, have.as_deref(), running);
     });
 }
 
@@ -689,7 +697,10 @@ pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
             }
             Err(e) => {
                 tracing::warn!("herdr-core update: {e}");
-                fail(&mut core, e, Some(&have));
+                drop(core);
+                let running = crate::core_bin::version(&crate::core_bin::path());
+                let mut core = CORE.lock().unwrap();
+                finish_core_update(&mut core, Err(e), Some(&have), running);
             }
         }
     });
@@ -998,6 +1009,28 @@ mod tests {
         fail(&mut c, "failed".into(), None);
         apply_core(&mut c, Some("0.1.22".into()), None);
         assert!(c.error.is_some(), "not knowing which core failed, keep the error");
+    }
+
+    /// The bridge: Herdr's core already moved to qt.3 (the app reconnected
+    /// to it), then the installer failed short of qt.4. The error belongs to
+    /// qt.3, and stays while qt.3 runs.
+    #[test]
+    fn an_update_failing_part_way_is_a_failure_of_the_core_it_reached() {
+        let mut c = CoreInfo::default();
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        finish_core_update(&mut c, Err("Quoterm's installer couldn't install it".into()), Some("0.1.22"), Some("hc 0.1.22-qt.3".into()));
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        assert!(c.error.is_some(), "reconnecting to the bridge it stopped on is no recovery");
+        apply_core(&mut c, Some("0.1.22-qt.4".into()), None);
+        assert_eq!(c.error, None, "the release it was after: recovered");
+
+        let mut c = CoreInfo::default();
+        finish_core_update(&mut c, Err("no answer".into()), Some("0.1.22"), None);
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "the core can't say: the version it started from");
+        finish_core_update(&mut c, Ok("hc 0.1.22-qt.4".into()), Some("0.1.22"), None);
+        assert_eq!((c.error.as_deref(), c.version.as_deref()), (None, Some("0.1.22-qt.4")));
     }
 
     #[test]
