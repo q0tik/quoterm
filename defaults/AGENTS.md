@@ -1109,6 +1109,27 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `panel-body`'s children. A layout without them shows no bots, and Settings
   → Bots says what's missing. `layout.toggle {id: "bots"}` on a key hides
   and shows the left block until the next start.
+  A bot's card, tab Conversations (with herdr-core's bots, `hc bots`): its
+  direct conversation with you, its tasks, routines and asks from other bots,
+  each with where its agent is (live and its status, asleep, waking, waiting
+  for one of the bot's 4 places, paused), turns, unread and owed letters. The
+  direct one has Terminal (the live conversation; answers there aren't
+  tracked) and Mail (its letters with ✓ typed, ✓✓ read or answered, and a box
+  that sends `hc mail send bot:<id> --in <thread>`); after 60 turns it offers
+  Start fresh (`hc bots restart <id> <thread>`: the old one is archived).
+  Another conversation's row opens its history (`hc mail ls --conversation
+  bot:<id>#<thread>`, items' letters marked) and shows its terminal or wakes
+  it (`hc bots wake <id> <thread>`). A letter the bot ended its turn without
+  answering shows under No answer with Remind again (`hc mail nudge <m>`), No
+  answer needed (`hc mail ack <m> --for bot:<id>#<thread>`) and Restart
+  conversation; a line says what has waited for you over a day (`hc mail
+  digest`). Tab Routines: each `routines/<name>.md` of the bot's folder with
+  its schedule in words, next run, last run's mark and an on/off switch
+  (`enabled: no`); Run now (`hc routines run <id>/<name>`), Edit (schedule
+  with examples or `once:`, fresh or continue, notify, missed runs, the text;
+  other header fields such as `on:` are kept), History (the routine's
+  conversation as runs), New routine and Delete. The card reads `hc bots
+  show <id>` every 4 s, only while one of these tabs shows.
 
   **Bot folders.** A bot also lives as a folder, herdr-core's
   `$XDG_CONFIG_HOME/herdr-core/bots/<id>/` (default `~/.config/herdr-core/bots/<id>/`;
