@@ -157,5 +157,14 @@ export function remember(known, messages, agents) {
   return changed ? next : null;
 }
 
-/** Agents a new letter can go to: the ones on this computer (mail stays here). */
-export const recipients = (agents) => (agents ?? []).filter((a) => !String(a.address).includes("/"));
+/** Who has a mailbox now: every terminal on this computer (mail stays here)
+ *  whose agent reports status, as the core sees them, in or out of a space
+ *  (`hc run --bg` agents too). Agents the window shows come first, in its order. */
+export function recipients(terminals, agents) {
+  const shown = (agents ?? []).map((a) => a.address);
+  const rank = (address) => (shown.includes(address) ? shown.indexOf(address) : shown.length);
+  return (terminals ?? [])
+    .filter((t) => !String(t.address).includes("/") && (t.state === "live" || t.state === "running") && t.status != null)
+    .map((t) => ({ address: t.address, status: typeof t.status === "object" ? t.status.state ?? null : t.status }))
+    .sort((a, b) => rank(a.address) - rank(b.address));
+}

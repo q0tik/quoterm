@@ -122,3 +122,20 @@ test("the CLI's answers: JSON, its error with the hint, a core without mail", ()
   assert.equal(old.unsupported, true);
   assert.equal(parseResult({ code: 1, stdout: "", stderr: "" }).error, "hc mail failed (exit 1)");
 });
+
+test("recipients: terminals here whose agent reports status, the window's agents first", async () => {
+  const { recipients } = await import("../../../defaults/mods/mail/lib/model.js");
+  const terminals = [
+    { address: "t9", state: "live", status: "idle" },
+    { address: "t4", state: "live", status: { state: "working" } },
+    { address: "t5", state: "live", status: "done" },
+    { address: "t8", state: "live", status: null },
+    { address: "t7", state: "finished", status: "idle" },
+    { address: "vps/t2", state: "live", status: "idle" },
+  ];
+  assert.deepEqual(recipients(terminals, [{ address: "t5" }, { address: "t4" }]), [
+    { address: "t5", status: "done" },
+    { address: "t4", status: "working" },
+    { address: "t9", status: "idle" },
+  ]);
+});

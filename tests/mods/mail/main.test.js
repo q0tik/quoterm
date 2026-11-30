@@ -2,6 +2,7 @@ process.env.TZ = "UTC";
 import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { byId, fakeCx, host, nodeOf, resetHost, settle, texts } from "./stubs/host.mjs";
 
 const T0 = Date.UTC(2026, 10, 30, 9, 0, 0);
@@ -14,6 +15,16 @@ const AGENTS = [
   { address: "t5", tab_name: "release", space_name: "demo", status: "idle", program: { name: "Claude Code", icon: null, tint: true } },
   { address: "t4", tab_name: "reviewer", space_name: "demo", status: "working", program: { name: "Claude Code", icon: null, tint: true } },
   { address: "vps/t2", tab_name: "far", space_name: "vps", status: "idle", program: { name: "Codex", icon: null, tint: true } },
+];
+// The core's terminals: the agents above, a bot started with `hc run --bg`
+// outside every space, a plain shell, and a finished agent.
+const TERMINALS = [
+  { address: "t5", name: "", state: "live", status: "idle", program: { name: "Claude Code", icon: null, tint: true } },
+  { address: "t4", name: "", state: "live", status: "working", program: { name: "Claude Code", icon: null, tint: true } },
+  { address: "vps/t2", name: "far", state: "live", status: "idle", program: { name: "Codex", icon: null, tint: true } },
+  { address: "t9", name: "nightly", state: "live", status: "idle", program: { name: "Claude Code", icon: null, tint: true } },
+  { address: "t8", name: "", state: "live", status: null, program: { name: "zsh", icon: null, tint: true } },
+  { address: "t7", name: "old", state: "finished", status: null, program: { name: "Claude Code", icon: null, tint: true } },
 ];
 
 /** A mailbox the stub core answers from, changed by what the mod sends. */
@@ -50,6 +61,7 @@ function core(messages, threads = []) {
 async function start(props = null) {
   host.props = props;
   host.agents = AGENTS;
+  host.terminals = TERMINALS;
   const cx = fakeCx();
   const view = new Mail();
   view.init(props, cx);
@@ -90,13 +102,18 @@ test("a bounce is announced as mail that came back", async () => {
   assert.deepEqual([host.notes[0].title, host.notes[0].level, host.notes[0].action.name], ["Mail returned", "warning", "mail.open-th1"]);
 });
 
-test("a notification's click (mail.open-th2) opens the window on that conversation", async () => {
+test("a notification's click (mail.open-th2) opens the window, the way the key does, on that conversation", async () => {
   resetHost();
   core([]);
   await start();
   host.waiting("open-th2");
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(host.overlays.at(-1), { mod: "mail", kind: "window", key: "mail", width: 860, height: 600, props: { thread: "th2" } });
+  assert.deepEqual(host.runs, [["mod.open", { name: "mail" }]]);
+  assert.deepEqual(host.shared["quoterm.mail.show"], { thread: "th2", taken: false });
+  const w = await start({ overlay: "mod-mail" });
+  assert.deepEqual([w.view.screen, w.view.thread], ["thread", "th2"]);
+  assert.equal(host.shared["quoterm.mail.show"].taken, true, "taken once");
+  assert.equal(host.shared["quoterm.mail.window"].id, "mod-mail");
 });
 
 test("the bar's button opens the one conversation waiting, else the list", async () => {
@@ -104,7 +121,38 @@ test("the bar's button opens the one conversation waiting, else the list", async
   core([msg("m1", "th1", "t5", "owner", "delivered")]);
   const s = await start();
   byId(s.draw(), "mail-button").handlers.on_click(null, s.cx);
-  assert.deepEqual(host.overlays.at(-1).props, { thread: "th1" });
+  assert.deepEqual(host.runs.at(-1), ["mod.open", { name: "mail" }]);
+  assert.equal(host.shared["quoterm.mail.show"].thread, "th1");
+});
+
+test("with the window open, a notification switches it to that conversation and keeps the drafts", async () => {
+  resetHost();
+  core([msg("m1", "th1", "t5", "owner", "read"), msg("m2", "th2", "t4", "owner", "read")]);
+  const w = await start({ overlay: "mod-mail" });
+  w.view.open("th1", w.cx);
+  w.view.draft.set_value("half an answer");
+  const bar = await start();
+  host.waiting("open-th2");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(host.runs, [], "no second window, no toggle");
+  w.draw();
+  assert.deepEqual([w.view.screen, w.view.thread, w.view.draft.value()], ["thread", "th2", ""]);
+  w.view.open("th1", w.cx);
+  assert.equal(w.view.draft.value(), "half an answer");
+  void bar;
+});
+
+test("the key (mod.open:mail) is a toggle: the window it opened says so, and closing it clears that", async () => {
+  resetHost();
+  core([]);
+  const w = await start({ overlay: "mod-mail" });
+  assert.equal(host.shared["quoterm.mail.window"].id, "mod-mail");
+  w.view.close(w.cx);
+  assert.equal(host.shared["quoterm.mail.window"], null);
+  const keys = JSON.parse(readFileSync(new URL("../../../defaults/keys.json", import.meta.url), "utf8"));
+  const mac = JSON.parse(readFileSync(new URL("../../../defaults/keys.macos.json", import.meta.url), "utf8"));
+  assert.equal(keys.global["ctrl-shift-m"], "mod.open:mail");
+  assert.equal(mac.global["cmd-shift-m"], "mod.open:mail");
 });
 
 test("a core without mail: the bar shows nothing and announces nothing", async () => {
@@ -263,4 +311,102 @@ test("the bar leaving the layout takes its count off the Dock", async () => {
   const s = await start();
   s.view.close(s.cx);
   assert.deepEqual(host.badges, ["1", null]);
+});
+
+test("a new letter goes to any agent the core has, in a space or not, and to nobody until chosen", async () => {
+  resetHost();
+  core([]);
+  const s = await start({ overlay: "o1" });
+  s.view.compose(s.cx);
+  const tree = s.draw();
+  for (const t of ["t5", "t4", "t9"]) assert.ok(byId(tree, `mail-to-${t}`), `${t} can get mail`);
+  assert.ok(texts(byId(tree, "mail-to-t9")).includes("nightly"), "a bot outside every space, by its core name");
+  for (const t of ["t8", "t7", "vps/t2"]) assert.equal(byId(tree, `mail-to-${t}`), null, `${t} has no mailbox here`);
+  assert.equal(s.view.selected, null, "nobody chosen for the owner");
+  assert.equal(byId(tree, "mail-send").handlers.on_click, undefined, "Send waits for a choice");
+  s.view.draft.set_value("For whom?");
+  s.view.submit(s.cx);
+  await settle(s.cx);
+  assert.equal(host.hcs.find((a) => a[1] === "send"), undefined);
+  assert.equal(s.view.sendError, "Choose who gets it.");
+});
+
+test("each conversation keeps its own draft: text typed in one never goes to another", async () => {
+  resetHost();
+  core([msg("m1", "th1", "t5", "owner", "read", { text: "A?" }), msg("m2", "th2", "t4", "owner", "read", { text: "B?" })]);
+  const s = await start({ overlay: "o1", thread: "th1" });
+  s.view.draft.set_value("for A");
+  s.view.open("th2", s.cx);
+  assert.equal(s.view.draft.value(), "", "B starts empty");
+  s.view.compose(s.cx);
+  assert.equal(s.view.draft.value(), "", "so does a new letter");
+  s.view.draft.set_value("new one");
+  s.view.open("th2", s.cx);
+  s.view.draft.set_value("for B");
+  s.view.submit(s.cx);
+  await settle(s.cx);
+  assert.deepEqual(host.hcs.find((a) => a[1] === "reply"), ["mail", "reply", "--json", "--", "m2", "for B"]);
+  s.view.open("th1", s.cx);
+  assert.equal(s.view.draft.value(), "for A");
+  s.view.compose(s.cx);
+  assert.equal(s.view.draft.value(), "new one");
+});
+
+test("moving on while an answer goes out: it clears only its own draft and doesn't pull the window back", async () => {
+  resetHost();
+  core([msg("m1", "th1", "t5", "owner", "read"), msg("m2", "th2", "t4", "owner", "read")]);
+  const s = await start({ overlay: "o1", thread: "th1" });
+  const answered = host.hc;
+  let release;
+  host.hc = (args) => (args[1] === "reply" ? new Promise((r) => { release = () => r(answered(args)); }) : answered(args));
+  s.view.draft.set_value("to A");
+  s.view.submit(s.cx);
+  s.view.open("th2", s.cx);
+  s.view.draft.set_value("still typing to B");
+  await new Promise((r) => setTimeout(r, 0)); // the reply is on its way
+  release();
+  await settle(s.cx);
+  assert.deepEqual([s.view.thread, s.view.draft.value()], ["th2", "still typing to B"]);
+  s.view.open("th1", s.cx);
+  assert.equal(s.view.draft.value(), "", "A's draft went out");
+});
+
+test("mail is marked read only while the window is in front: visible and active", async () => {
+  resetHost();
+  core(THREAD);
+  host.window = { platform: "macos", visible: true, active: false };
+  const s = await start({ overlay: "o1", thread: "th1" });
+  assert.equal(host.hcs.find((a) => a[1] === "ack"), undefined, "behind another app: still unread, so the bar announces it");
+  host.window = { platform: "macos", visible: true, active: true };
+  await poll(s);
+  assert.deepEqual(host.hcs.find((a) => a[1] === "ack"), ["mail", "ack", "m3", "--json"]);
+});
+
+const AS_TERMINAL = { code: 3, stdout: "", stderr: '{"error":{"kind":"not_an_agent","message":"t3 has no agent reporting status now, so it has no mailbox","hint":"…"}}' };
+
+test("started inside a core terminal, the app is refused as that terminal: the window says why and stops acking", async () => {
+  resetHost();
+  core(THREAD);
+  const ok = host.hc;
+  host.hc = async (args) => (args[1] === "reply" || args[1] === "ack" ? AS_TERMINAL : ok(args));
+  const s = await start({ overlay: "o1", thread: "th1" });
+  assert.match(s.view.sendError, /HC_TERMINAL_ID/);
+  await poll(s);
+  await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 1, "asked once, not on every look");
+  s.view.draft.set_value("Publish.");
+  s.view.submit(s.cx);
+  await settle(s.cx);
+  assert.match(s.view.sendError, /Start Quoterm from the Dock/);
+  assert.equal(s.view.draft.value(), "Publish.");
+});
+
+test("a window left in shared state by an earlier run isn't open: the bar opens one", async () => {
+  resetHost();
+  core([]);
+  host.shared["quoterm.mail.window"] = { id: "mod-mail", run: "an earlier run" };
+  await start();
+  host.waiting("open-th1");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(host.runs, [["mod.open", { name: "mail" }]]);
 });

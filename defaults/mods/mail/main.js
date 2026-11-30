@@ -4,22 +4,41 @@
 // one in a window reads and answers. See MAIL.md in herdr-core.
 import { View } from "gpui-kit";
 import { ScrollHandle, TextareaState } from "gpui-base";
-import { agents, checking, closeOverlay, nextCommand, notify, openOverlay, props, setBadge, setShared, shared, terminals, theme, window as appWindow } from "herdr";
+import { agents, checking, closeOverlay, nextCommand, notify, props, run, setBadge, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import * as core from "./lib/core.js";
 import { NOTICE, OWNER, answerRoute, arrivals, conversations, firstLine, recipients, remember, unread, who } from "./lib/model.js";
 import { MOD } from "./ui/kit.js";
 import { mailBar } from "./ui/bar.js";
-import { WINDOW_H, WINDOW_W, mailWindow } from "./ui/window.js";
+import { mailWindow } from "./ui/window.js";
 
 const BAR_POLL_MS = 4000;
 const WINDOW_POLL_MS = 1500;
 /** Names of the agents mail went to or came from, kept for when they are gone. */
 export const KEY_NAMES = "quoterm.mail.names";
+/** The open Mail window: `{ id, run }`, `run` being the run of the app (and of
+ *  this code) that opened it. Shared state outlives the app; windows don't. */
+export const KEY_WINDOW = "quoterm.mail.window";
+// Module code runs once per app start and per reload, for every copy at once.
+const RUN = `${Date.now()}-${Math.random()}`;
 
-/** Opens the Mail window (one: opening it again replaces it, in its place), on a conversation. */
-export function openMail(thread) {
-  return openOverlay({ mod: MOD, kind: "window", key: MOD, width: WINDOW_W, height: WINDOW_H, props: thread ? { thread } : {} });
+/** The Mail window open now, if one is. */
+export function openWindow() {
+  const w = shared(KEY_WINDOW);
+  return w && w.run === RUN ? w.id : null;
 }
+/** A conversation to show: `{ thread, taken }`; the window takes it once. */
+export const KEY_SHOW = "quoterm.mail.show";
+
+/** Shows the Mail window on a conversation (null: as it is, or the list). An
+ *  open window switches to it and keeps its drafts; else `mod.open` opens one,
+ *  the same way the key and the palette do, so the key closes it again. */
+export function showMail(thread) {
+  if (thread) setShared(KEY_SHOW, { thread, taken: false });
+  if (!openWindow()) run("mod.open", { name: MOD });
+}
+
+/** Why the core refuses the owner's mail from this app, in words. */
+export const AS_TERMINAL = "Quoterm was started inside a terminal of the core (HC_TERMINAL_ID is set), so the core takes its mail for that terminal's. Start Quoterm from the Dock or your launcher to write as yourself.";
 
 export default class Mail extends View {
   init(_props, cx) {
@@ -41,8 +60,8 @@ export default class Mail extends View {
     cx.spawn(async () => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "open") openMail(null);
-        else if (c.startsWith("open-")) openMail(c.slice("open-".length));
+        if (c === "open") showMail(null);
+        else if (c.startsWith("open-")) showMail(c.slice("open-".length));
       }
     });
   }
@@ -50,9 +69,15 @@ export default class Mail extends View {
   initWindow(p, cx) {
     this.cli = core.CLI;
     this.sendKey = appWindow()?.platform === "macos" ? "⌘↩" : "Ctrl+Enter";
-    this.screen = p.thread ? "thread" : "empty";
-    this.thread = p.thread ?? null;
+    const show = shared(KEY_SHOW);
+    const thread = p.thread ?? (show && !show.taken ? show.thread : null);
+    if (show && !show.taken) setShared(KEY_SHOW, { ...show, taken: true });
+    this.screen = thread ? "thread" : "empty";
+    this.thread = thread;
     this.selected = null;
+    // Each conversation (and the new letter) keeps its own draft.
+    this.drafts = new Map();
+    this.ackRefused = false;
     this.sending = false;
     this.sendError = null;
     this.acking = false;
@@ -67,6 +92,7 @@ export default class Mail extends View {
     this.draft.on("submit", (e, next) => { if (e?.secondary) this.submit(next); });
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
+    if (!checking()) setShared(KEY_WINDOW, { id: p.overlay, run: RUN });
     if (this.thread) this.draft.focus();
     else this.handle.focus();
   }
@@ -120,16 +146,22 @@ export default class Mail extends View {
     this.seen = new Set(messages.filter((m) => m.to === OWNER).map((m) => m.id));
   }
 
-  /** The window: what the owner has open is read. */
+  /** The window: what the owner has open in front of them is read. A window
+   *  hidden or in the background leaves it unread, so the bar still announces it. */
   markRead(cx) {
-    if (this.screen !== "thread" || this.acking || appWindow()?.visible === false) return;
+    const w = appWindow();
+    if (this.screen !== "thread" || this.acking || this.ackRefused || !w?.visible || !w?.active) return;
     const ids = unread(this.current()?.messages).map((m) => m.id);
     if (!ids.length) return;
     this.acking = true;
     cx.spawn(async (next) => {
-      await core.ack(ids);
+      const r = await core.ack(ids);
       this.acking = false;
-      this.poll(next);
+      if (r.kind === "not_an_agent") {
+        this.ackRefused = true;
+        this.sendError = AS_TERMINAL;
+      } else this.poll(next);
+      next.notify();
     });
   }
 
@@ -147,19 +179,32 @@ export default class Mail extends View {
 
   // ---- acting
 
-  open(thread, cx) {
-    if (this.thread !== thread || this.screen !== "thread") this.sendError = null;
-    this.screen = "thread";
+  /** Whose draft the field holds now: a conversation's, the new letter's, or none. */
+  draftKey(screen = this.screen, thread = this.thread) {
+    return screen === "new" ? "new" : screen === "thread" ? thread : null;
+  }
+
+  /** Moves to another screen, putting the field's text back in its own draft. */
+  go(screen, thread) {
+    const was = this.draftKey();
+    if (was) this.drafts.set(was, this.draft.value());
+    if (this.draftKey(screen, thread) !== was) this.sendError = this.ackRefused ? AS_TERMINAL : null;
+    this.screen = screen;
     this.thread = thread;
+    this.draft.set_value(this.drafts.get(this.draftKey()) ?? "");
+  }
+
+  open(thread, cx) {
+    this.go("thread", thread);
     this.draft.focus();
     this.markRead(cx);
     cx.notify();
   }
 
+  /** A new letter: nobody is chosen for the owner; Send waits for a choice. */
   compose(cx) {
-    this.screen = "new";
-    this.sendError = null;
-    this.selected = this.selected ?? recipients(agents())[0]?.address ?? null;
+    this.go("new", this.thread);
+    this.selected = null;
     this.draft.focus();
     cx.notify();
   }
@@ -176,15 +221,17 @@ export default class Mail extends View {
     closeOverlay(props()?.overlay);
   }
 
-  /** Quoterm closes this copy: a bar leaving the layout takes its count off the Dock. */
+  /** Quoterm closes this copy: a bar leaving the layout takes its count off the
+   *  Dock; a window says it is gone, so the bar opens a new one next time. */
   close() {
     if (!this.inWindow && this.badge) setBadge(null);
+    if (this.inWindow && openWindow() === props()?.overlay) setShared(KEY_WINDOW, null);
   }
 
   key(e, cx) {
     if (e.key !== "escape") return;
     if (this.screen === "new") {
-      this.screen = this.thread ? "thread" : "empty";
+      this.go(this.thread ? "thread" : "empty", this.thread);
       this.handle.focus();
     } else this.dismiss();
     cx.stop_propagation();
@@ -204,20 +251,27 @@ export default class Mail extends View {
     }
     this.sending = true;
     this.sendError = null;
+    // The owner may move on while it goes out: what follows touches only this draft.
+    const key = this.draftKey();
     cx.notify();
     cx.spawn(async (next) => {
       const r = route.kind === "reply" ? await core.reply(route.id, text) : await core.send(route.to, text, route.within);
       this.sending = false;
+      const here = this.draftKey() === key;
       if (!r.ok) {
-        this.sendError = r.error;
+        if (here) this.sendError = r.kind === "not_an_agent" ? AS_TERMINAL : r.error;
         next.notify();
         return;
       }
       const sent = route.kind === "reply" ? r.json.message : r.json;
-      if (route.kind === "reply" && r.json.duplicate) this.sendError = `${route.id} was already answered: nothing new went out.`;
-      else this.draft.set_value("");
-      this.screen = "thread";
-      this.thread = sent?.thread ?? this.thread;
+      if (route.kind === "reply" && r.json.duplicate) {
+        if (here) this.sendError = `${route.id} was already answered: nothing new went out.`;
+      } else {
+        this.drafts.delete(key);
+        if (here) this.draft.set_value("");
+        // A new letter's conversation opens once it exists.
+        if (here && key === "new" && sent?.thread) this.go("thread", sent.thread);
+      }
       this.poll(next);
       next.notify();
     });
@@ -230,10 +284,19 @@ export default class Mail extends View {
     const list = conversations(this.data);
     const count = unread(this.data?.messages).length;
     if (!this.inWindow) {
-      return mailBar(t, { unread: count, unsupported: this.unsupported, error: this.error, onOpen: () => openMail(this.firstUnread(list)) });
+      return mailBar(t, { unread: count, unsupported: this.unsupported, error: this.error, onOpen: () => showMail(this.firstUnread(list)) });
     }
+    this.takeShow(cx);
     this.follow(list);
-    return mailWindow(t, this, { list, unread: count, agents: recipients(agents()), now: Date.now() });
+    return mailWindow(t, this, { list, unread: count, agents: recipients(terminals(), agents()), now: Date.now() });
+  }
+
+  /** A notification or the bar asked to show a conversation: switch, drafts kept. */
+  takeShow(cx) {
+    const show = shared(KEY_SHOW);
+    if (!show || show.taken) return;
+    setShared(KEY_SHOW, { ...show, taken: true });
+    this.open(show.thread, cx);
   }
 
   /** The bar opens the one conversation that waits for the owner, else the list. */

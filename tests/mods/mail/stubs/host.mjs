@@ -2,9 +2,9 @@
 const NODE = Symbol("node");
 
 const fresh = () => ({
-  props: null, shared: {}, agents: [], terminals: [], window: { platform: "linux", visible: true },
+  props: null, shared: {}, agents: [], terminals: [], window: { platform: "linux", visible: true, active: true },
   hc: async () => ({ code: 0, stdout: '{"messages":[],"threads":[]}', stderr: "" }),
-  hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], commands: [], waiting: null,
+  hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiting: null,
 });
 export const host = fresh();
 export const resetHost = () => Object.assign(host, fresh());
@@ -73,6 +73,7 @@ export const notify = (n) => { host.notes.push(n); return `n${host.notes.length}
 export const openOverlay = (spec) => { host.overlays.push(spec); return `o${host.overlays.length}`; };
 export const closeOverlay = (id) => { host.closed.push(id); return null; };
 export const nextCommand = () => new Promise((resolve) => { host.waiting = resolve; });
+export const run = (name, args) => { host.runs.push([name, args]); return null; };
 export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
 
 export function fakeCx() {
