@@ -11,7 +11,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, checking, home, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
-import { avatarAsset, botsRoot, initials, listFolders, tint } from "./lib/botfiles.js";
+import { avatarAsset, botsRoot, coreBots, initials, listFolders, tint } from "./lib/botfiles.js";
 import { Card, openCard } from "./card/card.js";
 import { ImportScreen, openImport } from "./import/screen.js";
 import { NewBotScreen, openNewBot } from "./card/new.js";
@@ -75,6 +75,8 @@ export default class Bots extends View {
     }
     this.screen = null;
     this.folders = [];
+    // `hc bots --json`'s list, or null for a core without it (lib/model.js listBots).
+    this.core = null;
     this.assets = new Map();
     this.place = props()?.place === "right" ? "right" : "left";
     if (!checking()) {
@@ -122,8 +124,8 @@ export default class Bots extends View {
     cx.notify();
   }
 
-  // The bots' folders: read now, again on each change under them (or every
-  // FOLDERS_POLL_MS where the folder can't be watched yet).
+  // The bots' folders and the core's list of them: read now, again on each
+  // change under the folders, and at least every FOLDERS_POLL_MS.
   watchFolders(cx) {
     cx.spawn(async (next) => {
       const root = await botsRoot();
@@ -141,7 +143,7 @@ export default class Bots extends View {
   }
 
   async readFolders(root) {
-    this.folders = await listFolders(root).catch(() => []);
+    [this.folders, this.core] = await Promise.all([listFolders(root).catch(() => []), coreBots().catch(() => null)]);
     for (const f of this.folders) {
       const key = f.avatar ? `${f.id}:${f.avatar.stamp}` : null;
       if (key && this.assets.get(f.id)?.key === key) continue;
@@ -338,7 +340,7 @@ export default class Bots extends View {
       return v_flex().size_full().bg(t.chrome).p(16).text_size(12).text_color(t.dim)
         .child(choice.enabled ? "The bots are on the left: Settings → Bots." : "The bots are off: Settings → Bots.");
     }
-    const bots = listBots(terminals(), agents(), shared(MAIL_PEERS), this.folders);
+    const bots = listBots(terminals(), agents(), shared(MAIL_PEERS), this.folders, this.core);
     const narrow = this.place === "left" && (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
     if (narrow) return this.compact(t, bots);
     const header = h_flex()

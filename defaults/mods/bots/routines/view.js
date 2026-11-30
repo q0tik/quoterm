@@ -188,6 +188,7 @@ function routineRow(t, bot, ctx, r, now) {
         cx.notify();
       }, { disabled: !r.thread && !open })),
   ];
+  if (mark.why) lines.push(div().id(`${id}-failed`).pl(40).text_size(11.5).text_color(t.blocked).child(`The last run didn't start: ${mark.why}`));
   if (r.error) lines.push(div().id(`${id}-error`).pl(40).text_size(11.5).text_color(t.blocked).child(`routines/${r.name}.md: ${r.error}`));
   else if (!r.seen) lines.push(div().id(`${id}-unseen`).pl(40).text_size(11.5).text_color(t.dim).child("The core hasn't listed it yet: it reads routines once a minute (or this core has none yet)."));
   if (open) lines.push(history(t, bot, ctx, r, now));
@@ -206,7 +207,8 @@ function history(t, bot, ctx, r, now) {
     const m = runMark(entry);
     const said = entry.kind === "run"
       ? entry.answers[entry.answers.length - 1]?.text ?? ""
-      : String(entry.text).replace(/^routine (skipped \([^)]*\)|failed):?\s*/, "");
+      : entry.kind === "failed" ? entry.why ?? ""
+        : String(entry.text).replace(/^routine skipped \([^)]*\):?\s*/, "");
     return h_flex().id(`${id}-${entry.id}`).gap(8).items_start().text_size(12)
       .child(div().w(110).flex_none().text_color(t.dim).child(when(entry.at, now)))
       .child(div().w(150).flex_none().text_color(TONE(t, m.tone)).child(m.text))

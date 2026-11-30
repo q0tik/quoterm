@@ -224,3 +224,16 @@ test("already in Quoterm: the import's own id (My_Bot is my-bot), not the folder
   assert.equal(b.id, "my-bot");
   assert.equal(b.taken, true);
 });
+
+test("\"token\" in a name: code and Markdown come across (tokenizer.py), data files and bare names stay in Orca", async () => {
+  const qa = join(orcaBots, "qa");
+  const code = ["tokenizer.py", "tokens.js", "token_count.ts", "tokenize.rs", "token.go", "refresh-token.sh", "token-budget.md"];
+  const secrets = ["github_token.json", "token.txt", "token", "my_token", "token.yaml", "access-token", ".git-credentials"];
+  for (const f of [...code, ...secrets]) writeFileSync(join(qa, "skills/e2e-tests", f), "x\n");
+  const b = (await orca.listOrca(root)).find((x) => x.id === "qa");
+  const r = await orca.importOne(b, root, SCRIPT);
+  for (const f of code) assert.ok(r.copied.includes(`.agents/skills/e2e-tests/${f}`), `${f} is code: copied\n${r.copied.join("\n")}`);
+  for (const f of secrets) assert.ok(r.skipped.includes(`skills/e2e-tests/${f}`), `${f} stays in Orca\n${r.skipped.join("\n")}`);
+  const all = files(join(root, "qa")).join("\n");
+  for (const bad of secrets) assert.ok(!all.split("\n").some((p) => p.endsWith(`/${bad}`)), `${bad} came across:\n${all}`);
+});

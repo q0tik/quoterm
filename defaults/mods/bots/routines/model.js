@@ -99,9 +99,15 @@ export function writeRoutine(text, changes, body) {
 /** A new routine's file: daily at 09:00, on, defaults written out. */
 export const newRoutine = (body = "") => writeRoutine(null, { every: "daily 09:00", ...DEFAULTS }, body || "Describe what to do on each run. Answer this letter with the result.");
 
-/** The mark of the last run (`last` from `hc routines`), or "Never ran". */
+/**
+ * The mark of the last run (`last` from `hc routines`), or "Never ran". A run
+ * that could not start (`last.failed`, its reason) is a failure, not a skip
+ * and not a letter: `message` is then the core's unread notice, whose state
+ * says nothing of the run.
+ */
 export function lastMark(last) {
   if (!last) return { text: "Never ran", tone: "dim" };
+  if (last.failed) return { text: "Failed to start", tone: "blocked", why: String(last.failed) };
   if (last.skipped) return { text: `Skipped: ${SKIPPED[last.skipped] ?? last.skipped}`, tone: "dim" };
   if (last.owed) return { text: "No answer", tone: "blocked" };
   switch (last.state) {
@@ -152,7 +158,7 @@ export function originText(origin, now) {
 
 /** Notices the core writes into a routine's conversation (c3 routines.rs SKIPPED, FAILED). */
 const SKIP = /^routine skipped \(([^)]*)\)/;
-const FAIL = /^routine failed/;
+const FAIL = /^routine failed:?\s*/;
 
 /**
  * A routine's history (§6.3): its whole conversation, the latest first. A
@@ -172,8 +178,11 @@ export function runs(messages, address) {
       out.push(run);
     } else if (m.from === address && run) run.answers.push(m);
     else if (m.from === "mail") {
-      const skipped = SKIP.exec(m.text ?? "");
-      out.push({ kind: skipped ? "skipped" : FAIL.test(m.text ?? "") ? "failed" : "notice", id: m.id, at: m.created_ms ?? 0, why: skipped?.[1] ?? null, text: m.text ?? "" });
+      const text = m.text ?? "";
+      const skipped = SKIP.exec(text);
+      const failed = !skipped && FAIL.test(text);
+      const why = skipped ? skipped[1] : failed ? text.replace(FAIL, "").split("\n")[0].trim() || null : null;
+      out.push({ kind: skipped ? "skipped" : failed ? "failed" : "notice", id: m.id, at: m.created_ms ?? 0, why, text });
     }
   }
   return out.reverse();
@@ -182,7 +191,7 @@ export function runs(messages, address) {
 /** An entry's mark in the history list. */
 export function runMark(entry) {
   if (entry.kind === "skipped") return { text: `Skipped: ${SKIPPED[entry.why] ?? entry.why ?? "?"}`, tone: "dim" };
-  if (entry.kind === "failed") return { text: "Didn't run", tone: "blocked" };
+  if (entry.kind === "failed") return { text: "Failed to start", tone: "blocked", why: entry.why };
   if (entry.kind === "notice") return { text: "Note", tone: "dim" };
   if (entry.forgotten) return { text: "No answer", tone: "blocked" };
   if (entry.answers.length || entry.state === "answered") return { text: "✓✓ answered", tone: "done" };

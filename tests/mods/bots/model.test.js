@@ -184,3 +184,34 @@ test("listBots: a bot with several terminals is headed by its direct conversatio
   assert.equal(plain.address, "t11");
   assert.deepEqual(plain.kids.map((k) => k.address).sort(), ["t12", "t13", "t14", "t15"]);
 });
+
+test("listBots from the core's list (hc bots --json, §11.3): those bots, headed by kind=direct; named agents stay agents", () => {
+  const core = [
+    { id: "cto", name: "[CTO] Колямба", description: "Технический директор", avatar: "/c/cto/avatar.png", paused: false, error: null,
+      conversations: [{ thread: "th7", kind: "direct", terminal: "t32" }] },
+    { id: "qa", name: "[QA] Август", description: "", avatar: null, paused: true, error: "bot.md has no command", conversations: [] },
+  ];
+  const T = [
+    term("t31", { labels: { bot: "cto", kind: "task" }, status: "working" }),
+    term("t32", { labels: { bot: "cto", kind: "direct" }, status: "idle", parent: "t31" }),
+    term("t33", { parent: "t32", name: "fixer", status: "working" }),
+    term("t40", { name: "named", status: "idle" }),
+    term("t41", { labels: { bot: "gone", kind: "direct" } }),
+  ];
+  const folders = [{ id: "cto", name: "cto from bot.md", description: "old", avatar: { path: "/c/cto/avatar.png", stamp: "1-2" }, error: null }];
+  const bots = listBots(T, [], null, folders, core);
+  assert.deepEqual(bots.map((b) => [b.id, b.name, b.address, b.folder]), [
+    ["cto", "[CTO] Колямба", "t32", true],
+    ["qa", "[QA] Август", null, true],
+  ], "only the core's bots: not the named agent, not a terminal of a bot it doesn't know");
+  const [cto, qa] = bots;
+  assert.equal(cto.description, "Технический директор");
+  assert.deepEqual(cto.avatar, { path: "/c/cto/avatar.png", stamp: "1-2" }, "the folder's avatar, with its stamp");
+  assert.deepEqual(cto.kids.map((k) => k.address).sort(), ["t31", "t33"]);
+  assert.deepEqual([qa.paused, qa.error, qa.avatar], [true, "bot.md has no command", null]);
+  // The same terminals without the core's list: the named agent is a bot again (the old way).
+  const old = listBots(T, [], null, folders, null);
+  assert.deepEqual(old.map((b) => b.id).sort(), ["cto", "gone", "named"]);
+  assert.equal(old.find((b) => b.id === "cto").address, "t32", "kind=direct heads it on both paths");
+  assert.deepEqual(listBots([], [], null, [], []), [], "an empty list from the core is no bots");
+});
