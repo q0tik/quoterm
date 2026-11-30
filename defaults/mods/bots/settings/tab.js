@@ -24,14 +24,12 @@ export function draft(state) {
 
 function input(value, placeholder, onChange) {
   const st = InputState.new({ placeholder, value });
-  st.set_value?.(value);
   st.on("change", (_e, cx) => { onChange(); cx.notify(); });
   return st;
 }
 
 function area(value, onChange) {
   const st = TextareaState.new({ value, rows: 10 });
-  st.set_value?.(value);
   st.on("change", (_e, cx) => { onChange(); cx.notify(); });
   return st;
 }
