@@ -6,8 +6,9 @@
 //
 // The opening (bot.md's body) goes in as the agent's first prompt where the
 // agent takes one on its command line, else it is typed in once the agent is
-// ready. A direct conversation already running is shown instead: its pane,
-// or a new tab for it (terminal.keep). When herdr-core keeps bots itself, this
+// ready. It shows as a peek (with keep-as-tab), as the panel shows a bot run
+// in the background. A direct conversation already running is shown instead:
+// its pane, else the same peek. When herdr-core keeps bots itself, this
 // becomes `hc bots wake`.
 import { hc, run } from "herdr";
 
@@ -53,7 +54,7 @@ export function addressOf(stdout) {
 
 /**
  * Opens the bot's direct conversation: shows the running one, else starts
- * it. Resolves `{ action: "focus" | "keep" | "started", address }`; rejects
+ * it. Resolves `{ action: "focus" | "peek" | "started", address }`; rejects
  * with the core's words when it can't start.
  */
 export async function openDirect(bot, { terminals = [], agents = [], homeDir = "", sleep = null, wait = waitReady } = {}) {
@@ -64,8 +65,8 @@ export async function openDirect(bot, { terminals = [], agents = [], homeDir = "
       run("pane.focus", { pane });
       return { action: "focus", address: running.address };
     }
-    run("terminal.keep", { terminal: running.address, place: "tab" });
-    return { action: "keep", address: running.address };
+    run("terminal.peek", { terminal: running.address });
+    return { action: "peek", address: running.address };
   }
   if (bot.error) throw new Error(bot.error);
   const { args, typeAfter } = launch(bot, homeDir);
@@ -76,7 +77,7 @@ export async function openDirect(bot, { terminals = [], agents = [], homeDir = "
     await wait(address, sleep);
     await hc(["send", address, typeAfter]);
   }
-  run("terminal.keep", { terminal: address, place: "tab" });
+  run("terminal.peek", { terminal: address });
   return { action: "started", address };
 }
 

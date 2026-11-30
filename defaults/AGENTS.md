@@ -1144,8 +1144,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   bots itself, Open starts it with `hc run --bg --keep --no-parent --name <id>
   --label bot=<id> --label kind=direct --label conv=direct --cwd <cwd> -- sh -c
   '<command> "$@"' sh "<bot.md's body>"` (the body as the agent's first
-  prompt; an agent that takes none gets it typed in once ready) and gives it a
-  tab; while it runs, Open shows that same terminal. **Settings** edits name,
+  prompt; an agent that takes none gets it typed in once ready) and shows it
+  as a peek (keep it as a tab from there); while it runs, Open shows that same
+  terminal: its pane, else the peek. **Settings** edits name,
   purpose, agent, model, effort, account (Settings → Accounts), permissions,
   working folder, SOUL.md and MEMORY.md, and shows the final command it
   writes into `command:`; a Codex bot always gets `--disable image_generation`

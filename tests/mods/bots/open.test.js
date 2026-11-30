@@ -29,7 +29,7 @@ test("the first Open starts the direct conversation: hc run --bg --keep with bot
     "--label", "bot=cto", "--label", "kind=direct", "--label", "conv=direct", "--cwd", "/h/.config/herdr-core/bots/cto",
     "--", "sh", "-c", 'claude --model haiku "$@"', "sh", "Ты — бот [CTO] Колямба. Кто ты — в SOUL.md.",
   ]]);
-  assert.deepEqual(host.runs, [["terminal.keep", { terminal: "t9", place: "tab" }]], "and it gets a tab");
+  assert.deepEqual(host.runs, [["terminal.peek", { terminal: "t9" }]], "and it shows, with keep-as-tab");
 });
 
 test("Open again, while it runs: the same terminal is shown, nothing new starts", async () => {
@@ -38,11 +38,11 @@ test("Open again, while it runs: the same terminal is shown, nothing new starts"
   // In a pane: focus it.
   let r = await openDirect(BOT, { terminals: [other, running], agents: [{ address: "t9", pane: "p4" }] });
   assert.deepEqual(r, { action: "focus", address: "t9" });
-  // Started in the background with no pane: give it a tab.
+  // Started in the background with no pane: peek at it.
   r = await openDirect(BOT, { terminals: [running], agents: [] });
-  assert.deepEqual(r, { action: "keep", address: "t9" });
+  assert.deepEqual(r, { action: "peek", address: "t9" });
   assert.deepEqual(host.hcs, [], "no second hc run");
-  assert.deepEqual(host.runs, [["pane.focus", { pane: "p4" }], ["terminal.keep", { terminal: "t9", place: "tab" }]]);
+  assert.deepEqual(host.runs, [["pane.focus", { pane: "p4" }], ["terminal.peek", { terminal: "t9" }]]);
   // A direct conversation that ended doesn't count.
   assert.equal(directOf([{ ...running, state: "exited" }], "cto"), null);
 });
