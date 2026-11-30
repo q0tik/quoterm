@@ -77,10 +77,16 @@ test("folding a bot hides its conversations and helpers, and is kept", () => {
   assert.ok(byId(copy("left").tree(), "bot-cto") && byId(copy("left").tree(), "bot-thread-th1") === null, "a new copy keeps it folded");
 });
 
-test("no bots: says what a bot is", () => {
+test("no bots: a short line and Import from Orca, no CLI commands anywhere", () => {
   host.terminals = [term("t3")];
-  const words = texts(copy("left").tree()).join(" ");
+  const t = copy("left").tree();
+  const words = texts(t).join(" ");
   assert.match(words, /No bots yet/);
+  assert.doesNotMatch(words, /\bhc\b|\bqc\b|--name|templates/, words);
+  byId(t, "bots-empty-import").handlers.on_click({}, fakeCx());
+  assert.equal(host.overlays.at(-1).key, "bots-import");
+  const settings = texts(section()).join(" ");
+  assert.doesNotMatch(settings, /\bhc\b|\bqc\b|--name|templates/, settings);
 });
 
 test("the narrow sidebar shows an icon and status per bot", () => {

@@ -120,7 +120,7 @@ test("the import window: the warning, the list, a choice, Import; the bots then 
   assert.ok(byId(p, "bot-qa") && byId(p, "bot-bot-2"), "both in the panel");
   assert.ok(texts(p).includes("[QA] Август") && texts(p).includes("[assistant] Крисс"));
   byId(p, "bot-qa").handlers.on_click({}, pcx);
-  assert.deepEqual(host.overlays.at(-1), { mod: "bots", kind: "window", key: "bot-card", width: 860, height: 640, props: { bot: "qa", tab: "settings" } }, "a bot not running opens its card");
+  assert.deepEqual(host.overlays.at(-1), { mod: "bots", kind: "window", key: "bot-card", width: 900, height: 0.9, props: { bot: "qa", tab: "settings" } }, "a bot not running opens its card");
 });
 
 test("bots.import-<folder> (for agents: herdr-app do) imports that Orca bot and opens its card; bots.card-<id> opens a card", async () => {

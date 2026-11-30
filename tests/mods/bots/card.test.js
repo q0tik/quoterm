@@ -43,14 +43,17 @@ test("openCard opens the bots mod as a window on the bot and tab", () => {
   assert.deepEqual(host.overlays, [{ mod: "bots", ...CARD, props: { bot: "cto", tab: "conversations" } }]);
 });
 
-test("the card shows the bot's face, its tabs, and Settings with its SOUL and MEMORY", async () => {
+test("the card shows the bot's face, its tabs, Settings, and its SOUL and MEMORY on their tab", async () => {
   const { tree } = await card();
   const t = tree();
   const words = texts(t);
-  for (const w of ["[CTO] Колямба", "Технический директор", "not running", "Open", "Settings", "Conversations", "Routines", "Skills and MCP"]) assert.ok(words.includes(w), `${w}: ${words.join("|")}`);
-  const soul = byId(t, "bot-settings-soul");
-  assert.ok(JSON.stringify(soul).includes("Я уверенный в себе технический директор."));
-  assert.ok(JSON.stringify(byId(t, "bot-settings-memory")).includes("владелец любит короткие отчёты"));
+  for (const w of ["[CTO] Колямба", "Технический директор", "not running", "Open", "Settings", "Soul and memory", "Conversations", "Routines", "Skills and MCP"]) assert.ok(words.includes(w), `${w}: ${words.join("|")}`);
+  await click(byId(t, "bot-card-tab-soul"));
+  const s = tree();
+  assert.ok(JSON.stringify(byId(s, "bot-soul-soul")).includes("Я уверенный в себе технический директор."));
+  assert.ok(JSON.stringify(byId(s, "bot-soul-memory")).includes("владелец любит короткие отчёты"));
+  const opened = await card("soul");
+  assert.ok(byId(opened.tree(), "bot-soul-soul"), "the tab prop opens it");
 });
 
 test("a tab registers by the documented API: shown in order, init once when first shown, close with the card", async () => {
@@ -64,8 +67,8 @@ test("a tab registers by the documented API: shown in order, init once when firs
     close() { seen.close += 1; },
   });
   try {
-    assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "probe", "conversations", "routines", "skills"]);
-    assert.deepEqual(tabsFor({ id: "qa" }).map((x) => x.id), ["settings", "conversations", "routines", "skills"], "when() hides it for other bots");
+    assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "soul", "probe", "conversations", "routines", "skills"]);
+    assert.deepEqual(tabsFor({ id: "qa" }).map((x) => x.id), ["settings", "soul", "conversations", "routines", "skills"], "when() hides it for other bots");
     const { view, tree, cx } = await card("settings");
     assert.equal(seen.init, 0, "not shown yet: not started");
     await click(byId(tree(), "bot-card-tab-probe"));
@@ -86,7 +89,7 @@ test("a tab registers by the documented API: shown in order, init once when firs
   } finally {
     remove();
   }
-  assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "conversations", "routines", "skills"]);
+  assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "soul", "conversations", "routines", "skills"]);
   assert.throws(() => registerTab({ id: "Bad id", render() {} }), /id of a-z/);
   assert.throws(() => registerTab({ id: "x" }), /render/);
 });
@@ -102,7 +105,6 @@ test("Settings saves bot.md as §11.1 says, and it survives a restart (a new car
   state.inputs.model.type("gpt-5.5", cx);
   await click(byId(tree(), "bot-settings-permissions-full"));
   await click(byId(tree(), "bot-settings-effort-high"));
-  state.soul.type("Новая душа.\n", cx);
   const command = texts(byId(tree(), "bot-settings-command")).join("");
   assert.equal(command, "codex --no-daemon -m gpt-5.5 -c model_reasoning_effort=high --dangerously-bypass-approvals-and-sandbox --disable image_generation");
   await click(byId(tree(), "bot-settings-save"));
@@ -112,8 +114,7 @@ test("Settings saves bot.md as §11.1 says, and it survives a restart (a new car
     name: "[CTO] Колямба II", description: "Ведёт задачи и принимает работу", command,
     agent: "codex", model: "gpt-5.5", effort: "high", permissions: "full",
   });
-  assert.equal(readFileSync(join(root, "cto/SOUL.md"), "utf8"), "Новая душа.\n");
-  assert.equal(readFileSync(join(root, "cto/MEMORY.md"), "utf8"), "- 2026-11-30: владелец любит короткие отчёты\n", "an unedited file isn't written");
+  assert.match(readFileSync(join(root, "cto/AGENTS.md"), "utf8"), /SOUL\.md/, "AGENTS.md written from the body");
   // A restart: a new card reads the files again.
   const again = await card();
   const t = again.tree();
@@ -137,20 +138,44 @@ test("Settings: an account from Settings → Accounts is offered and goes into t
   assert.equal(texts(byId(tree(), "bot-settings-command")).join(""), "env CLAUDE_CONFIG_DIR=/x/claude/work claude");
 });
 
-test("Settings: a file changed under it while nothing is edited shows the new text; a stale save is refused", async () => {
-  const { view, tree } = await card();
+test("Soul and memory: editing saves SOUL.md, leaves MEMORY.md alone, and survives a restart", async () => {
+  const { view, tree } = await card("soul");
+  tree();
+  const state = view.screen.ctxs.get("soul").state;
+  state.soul.type("Новая душа.\n", fakeCx());
+  assert.ok(texts(tree()).includes("Save"));
+  await click(byId(tree(), "bot-soul-save"));
+  assert.equal(readFileSync(join(root, "cto/SOUL.md"), "utf8"), "Новая душа.\n");
+  assert.equal(readFileSync(join(root, "cto/MEMORY.md"), "utf8"), "- 2026-11-30: владелец любит короткие отчёты\n", "an unedited file isn't written");
+  const again = await card("soul");
+  assert.ok(JSON.stringify(byId(again.tree(), "bot-soul-soul")).includes("Новая душа."));
+});
+
+test("Soul and memory: a file changed under it while nothing is edited shows the new text; a stale save is refused", async () => {
+  const { view, tree } = await card("soul");
   writeFileSync(join(root, "cto/SOUL.md"), "Изменил бот.\n");
   const cx = fakeCx();
   for (let i = 0; i < 5; i += 1) view.screen.tick(cx);
   await settle(cx);
   view.screen.tick(cx);
-  assert.ok(JSON.stringify(byId(tree(), "bot-settings-soul")).includes("Изменил бот."));
-  const state = view.screen.ctxs.get("settings").state;
+  assert.ok(JSON.stringify(byId(tree(), "bot-soul-soul")).includes("Изменил бот."));
+  const state = view.screen.ctxs.get("soul").state;
   state.memory.type("моя правка", fakeCx());
   writeFileSync(join(root, "cto/MEMORY.md"), "чужая правка\n");
-  await click(byId(tree(), "bot-settings-save"));
-  assert.match(texts(byId(tree(), "bot-settings-error")).join(""), /stale/);
+  await click(byId(tree(), "bot-soul-save"));
+  assert.match(texts(byId(tree(), "bot-soul-error")).join(""), /stale/);
   assert.equal(readFileSync(join(root, "cto/MEMORY.md"), "utf8"), "чужая правка\n", "nothing overwritten");
+});
+
+test("Settings: bot.md changed under it while nothing is edited shows the new values", async () => {
+  const { view, tree } = await card();
+  const text = readFileSync(join(root, "cto/bot.md"), "utf8");
+  writeFileSync(join(root, "cto/bot.md"), bf.updateBotMd(text, { description: "Новое назначение" }));
+  const cx = fakeCx();
+  for (let i = 0; i < 5; i += 1) view.screen.tick(cx);
+  await settle(cx);
+  view.screen.tick(cx);
+  assert.equal(view.screen.ctxs.get("settings").state.inputs.description.value(), "Новое назначение");
 });
 
 test("a bot.md the core would refuse: the card says so and Open is off", async () => {

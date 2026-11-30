@@ -90,5 +90,5 @@ export function botsSection(view, t, _cx) {
           ),
       ),
     )
-    .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("A bot is an agent you gave a name: hc run --name <name> claude, or one started from a template (hc templates). Unnamed agents stay in the Agents list."));
+    .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("A bot is an agent with a name, a soul and a memory. Bring yours over from Orca with Import in the Bots panel; agents without a name stay in the Agents list."));
 }

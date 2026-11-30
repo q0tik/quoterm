@@ -30,6 +30,7 @@
 // Built-in tabs live in their stream's folder and are listed here once; a mod
 // or a test adds one more with `registerTab(tab)` (same id: replaced).
 import settings from "../settings/tab.js";
+import soul from "../settings/soul.js";
 import conversations from "../conversations/tab.js";
 import routines from "../routines/tab.js";
 import skills from "../skills/tab.js";
@@ -52,4 +53,4 @@ export function tabsFor(bot) {
 /** A tab by id, or null. */
 export const tabById = (id) => registry.get(id) ?? null;
 
-for (const tab of [settings, conversations, routines, skills]) registerTab(tab);
+for (const tab of [settings, soul, conversations, routines, skills]) registerTab(tab);

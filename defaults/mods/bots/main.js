@@ -81,7 +81,7 @@ export default class Bots extends View {
   }
 
   /** `bots.<command>` (keys, the palette, `herdr-app do`), for the copy where the bots show:
-   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `card-<id>`, `open-<id>`. */
+   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `card-<id>[.<tab>]`, `open-<id>`. */
   async command(c, cx) {
     const choice = pref(shared(PREF));
     if (!(choice.enabled && choice.place === this.place)) return;
@@ -94,7 +94,11 @@ export default class Bots extends View {
         await importOne(b, root, copyScript());
         await this.readFolders(root);
         openCard(b.id, "settings");
-      } else if (c.startsWith("card-")) openCard(c.slice("card-".length), "settings");
+      } else if (c.startsWith("card-")) {
+        // card-<id>, or card-<id>.<tab>
+        const [id, tab] = c.slice("card-".length).split(".");
+        openCard(id, tab || "settings");
+      }
       else if (c.startsWith("open-")) {
         const root = await botsRoot();
         const bot = await readBot(root, c.slice("open-".length));
@@ -353,13 +357,34 @@ export default class Bots extends View {
           .on_click(() => run("app.settings", { section: "bots" }))
           .child(svg("mods/workspace-chrome/settings.svg").size(13)),
       );
-    const empty = div()
+    // No commands here: the CLI's name is the core's business (hc today, qc later).
+    const empty = v_flex()
+      .id("bots-empty")
       .px(16)
       .pt(4)
-      .text_size(12)
-      .line_height("17px")
-      .text_color(t.dim)
-      .child("No bots yet. Import yours from Orca (the arrow above), or start an agent with a name: hc run --name <name> claude.");
+      .gap(8)
+      .items_start()
+      .child(div().text_size(12).line_height("17px").text_color(t.dim).child("No bots yet. Bring yours over from Orca: their soul, memory, skills and avatar."))
+      .child(
+        div()
+          .id("bots-empty-import")
+          .h(26)
+          .px(10)
+          .gap(6)
+          .rounded(6)
+          .flex()
+          .items_center()
+          .border_1()
+          .border_color(t.border)
+          .bg(t.raised)
+          .text_size(12)
+          .font_medium()
+          .cursor_pointer()
+          .hover((s) => s.opacity(0.88))
+          .on_click(() => openImport())
+          .child(svg("mods/bots/import.svg").size(12).text_color(t.muted))
+          .child("Import from Orca"),
+      );
     return v_flex()
       .size_full()
       .min_h(0)

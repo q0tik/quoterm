@@ -65,3 +65,11 @@ export function tile(t, bot, asset, size = 56) {
   return div().size(size).flex_none().rounded(size / 2).bg(tint(t, bot.id)).flex().items_center().justify_center()
     .text_size(Math.round(size * 0.38)).font_semibold().text_color(t.background).child(initials(bot.fields?.name || bot.name || bot.id));
 }
+
+/** Save and Revert, with the last error: at the top of a tab that edits files. Ids: `<id>-save`, `<id>-revert`, `<id>-error`. */
+export function saveBar(t, id, state, onSave, onRevert) {
+  return h_flex().pb(4).gap(8).items_center()
+    .child(button(t, `${id}-save`, state.saved ? "Saved" : "Save", onSave, { primary: !state.saved, disabled: state.saved }))
+    .when(!state.saved, (el) => el.child(button(t, `${id}-revert`, "Revert", onRevert)))
+    .when(Boolean(state.error), (el) => el.child(div().id(`${id}-error`).flex_1().min_w(0).text_size(12).text_color(t.blocked).child(state.error)));
+}

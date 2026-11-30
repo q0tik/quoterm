@@ -10,7 +10,7 @@ import { directOf, openDirect } from "../lib/open.js";
 import { tabById, tabsFor } from "./tabs.js";
 import { button, control, iconButton, tile } from "./kit.js";
 
-export const CARD = { kind: "window", key: "bot-card", width: 860, height: 640 };
+export const CARD = { kind: "window", key: "bot-card", width: 900, height: 0.9 };
 
 /** Opens a bot's card on a tab ("settings" by default); an open card switches to it. */
 export function openCard(bot, tab = "settings") {

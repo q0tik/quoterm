@@ -1,14 +1,14 @@
-// The card's Settings tab (plan §4.2): Profile (avatar, name, purpose), Agent
+// The card's Settings tab (plan §4.2): Profile (avatar, name, purpose) and Agent
 // (agent, model, effort, account from Settings → Accounts, permissions, working
-// folder, and the final command the core will run), Soul and memory (SOUL.md
-// and MEMORY.md). Saving writes bot.md (§11.1) and the files beside it; the
-// core reads them fresh, so a change applies to the next conversation.
+// folder, and the final command the core will run). Saving writes bot.md
+// (§11.1) and AGENTS.md; the core reads them fresh, so a change applies to the
+// next conversation. SOUL.md and MEMORY.md have their own tab (soul.js).
 import { div } from "gpui-kit";
-import { h_flex, v_flex, InputState, TextareaState, Textarea } from "gpui-base";
+import { h_flex, v_flex, InputState } from "gpui-base";
 import { home, shared } from "herdr";
-import { AGENTS, EFFORTS, buildCommand, fieldsFor, saveBotMd, updateBotMd, writeFile } from "../lib/botfiles.js";
+import { AGENTS, EFFORTS, buildCommand, fieldsFor, saveBotMd, updateBotMd } from "../lib/botfiles.js";
 import { accountsOf, parseRegistry, KEY_ACCOUNTS } from "../lib/registry.js";
-import { button, control, field, mono, row, section, segmented } from "../card/kit.js";
+import { field, mono, row, saveBar, section, segmented } from "../card/kit.js";
 import * as avatar from "../avatar/view.js";
 
 const AGENT_NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", pi: "Pi", other: "Other" };
@@ -28,12 +28,6 @@ function input(value, placeholder, onChange) {
   return st;
 }
 
-function area(value, onChange) {
-  const st = TextareaState.new({ value, rows: 10 });
-  st.on("change", (_e, cx) => { onChange(); cx.notify(); });
-  return st;
-}
-
 /** Fills the tab's state from the bot (once per bot, and after each save). */
 export function fill(bot, state) {
   const s = bot.settings;
@@ -45,20 +39,18 @@ export function fill(bot, state) {
     cwd: input(s.cwd, bot.dir, dirty),
     custom: input(s.custom, "my-agent --flag", dirty),
   };
-  state.soul = area(bot.soul ?? "", dirty);
-  state.memory = area(bot.memory ?? "", dirty);
   state.choice = { agent: s.agent, effort: s.effort, permissions: s.permissions, account: s.account };
-  state.base = { text: bot.text, soul: bot.soul, memory: bot.memory };
+  state.base = { text: bot.text };
   state.saved = true;
   state.error = null;
 }
 
 /** Frees the text states. */
 function release(state) {
-  for (const st of [...Object.values(state.inputs ?? {}), state.soul, state.memory]) st?.release?.();
+  for (const st of Object.values(state.inputs ?? {})) st?.release?.();
 }
 
-/** Saves the draft: bot.md (only if nobody changed it meanwhile), then SOUL.md and MEMORY.md if edited. */
+/** Saves the draft to bot.md, only if nobody changed it meanwhile. */
 export async function save(bot, state, registry, homeDir) {
   const s = draft(state);
   if (!s.name.trim()) throw new Error("A bot needs a name");
@@ -66,11 +58,7 @@ export async function save(bot, state, registry, homeDir) {
   if (!changes.command) throw new Error("Type the command the agent runs");
   const text = updateBotMd(state.base.text ?? "", changes);
   if (text !== state.base.text) await saveBotMd(bot.dir, text, state.base.text ?? null);
-  const soul = state.soul.value();
-  const memory = state.memory.value();
-  if (soul !== (state.base.soul ?? "")) await writeFile(bot.dir, "SOUL.md", soul, state.base.soul ?? null);
-  if (memory !== (state.base.memory ?? "")) await writeFile(bot.dir, "MEMORY.md", memory, state.base.memory ?? null);
-  state.base = { text, soul, memory };
+  state.base = { text };
   state.saved = true;
   return text;
 }
@@ -108,11 +96,6 @@ function agentRows(t, bot, state, registry) {
   return rows;
 }
 
-function editor(t, id, state) {
-  return control(div().id(id).w_full().h(180).rounded(6).border_1().border_color(t.border).bg(t.background).p(6)
-    .child(Textarea.new(state).w_full().h_full().text_size(12).text_color(t.foreground)));
-}
-
 export default {
   id: "settings",
   title: "Settings",
@@ -136,8 +119,9 @@ export default {
       }
       next.notify();
     });
-    const onRevert = (_e, cx) => { fill(bot, state); cx.notify(); };
+    const onRevert = (_e, cx) => { release(state); fill(bot, state); cx.notify(); };
     return v_flex().id("bot-settings").w_full().gap(2)
+      .child(saveBar(t, "bot-settings", state, onSave, onRevert))
       .child(section(t, "Profile",
         h_flex().gap(16).items_start()
           .child(avatar.render(bot, { ...ctx, state: state.avatar }))
@@ -145,22 +129,12 @@ export default {
             .child(row(t, "Name", "Shown in the list; any characters.", field(t, "bot-settings-name", state.inputs.name)))
             .child(row(t, "Purpose", "One line: what the bot is for.", field(t, "bot-settings-description", state.inputs.description)))
             .child(row(t, "Id", "The folder's name; never changes.", div().text_size(12.5).text_color(t.muted).child(bot.id))))))
-      .child(section(t, "Agent", ...agentRows(t, bot, state, registry)))
-      .child(section(t, "Soul and memory",
-        div().text_size(11).text_color(t.dim).child("SOUL.md: who the bot is. MEMORY.md: what it remembers, one line per fact (the bot edits it too)."),
-        div().pt(4).text_size(12).font_medium().child("SOUL.md"),
-        editor(t, "bot-settings-soul", state.soul),
-        div().pt(8).text_size(12).font_medium().child("MEMORY.md"),
-        editor(t, "bot-settings-memory", state.memory)))
-      .child(h_flex().pt(14).pb(6).gap(8).items_center()
-        .child(button(t, "bot-settings-save", state.saved ? "Saved" : "Save", onSave, { primary: !state.saved, disabled: state.saved }))
-        .when(!state.saved, (el) => el.child(button(t, "bot-settings-revert", "Revert", onRevert)))
-        .when(Boolean(state.error), (el) => el.child(div().id("bot-settings-error").text_size(12).text_color(t.blocked).child(state.error))));
+      .child(section(t, "Agent", ...agentRows(t, bot, state, registry)));
   },
   // Someone else changed the files (the bot, a hand edit) while nothing here was edited: show theirs.
   tick(bot, ctx, cx) {
     const { state } = ctx;
-    if (state.saved && (bot.text !== state.base.text || bot.soul !== state.base.soul || bot.memory !== state.base.memory)) {
+    if (state.saved && bot.text !== state.base.text) {
       release(state);
       fill(bot, state);
       cx.notify();

@@ -1136,7 +1136,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   ```
 
   Every bot folder shows in the panel, running or not (a gear opens its card;
-  a click on one that isn't running does too). The card is a window:
+  a click on one that isn't running does too). With none, the panel offers
+  Import from Orca. The card is a window:
   `openOverlay({ mod: "bots", kind: "window", key: "bot-card", props: { bot:
   "cto", tab: "settings" } })`. Its header: avatar, name, purpose, running or
   not, and **Open**: the bot's direct conversation. Until herdr-core runs
@@ -1148,14 +1149,18 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   purpose, agent, model, effort, account (Settings → Accounts), permissions,
   working folder, SOUL.md and MEMORY.md, and shows the final command it
   writes into `command:`; a Codex bot always gets `--disable image_generation`
-  (pictures only from the owner's button). Saving refuses a file changed
-  meanwhile; a new conversation uses the change, a running one keeps its own.
+  (pictures only from the owner's button). **Soul and memory** edits SOUL.md
+  and MEMORY.md. Saving refuses a file changed meanwhile (the bot edits its
+  memory too); a new conversation uses the change, a running one keeps its own.
   The ↓ in the panel's header opens **Import from Orca**: Orca's bots in
   `~/.orca/bots/` (read only), each copied into a new bot folder: SOUL.md,
   MEMORY.md, `memory/`, `skills/` (into `.agents/skills/`), `avatar.png`, the
   name and agent from `bot.json`. Never links, secrets or logins (`.env`, keys,
   `auth*.json`, credentials, tokens), Orca's AGENTS.md/CLAUDE.md, chats or
   items. The copy keeps its memory apart from Orca's.
+  The same from a shell or a key: `herdr-app do bots.import` (the window),
+  `bots.import-<orca folder>` (that bot at once, then its card),
+  `bots.card-<id>` or `bots.card-<id>.<tab>`, `bots.open-<id>` (Open).
 
   The card's tabs are modules, so a mod adds one without touching the card
   (`mods/bots/card/tabs.js` has the full contract):
@@ -1163,7 +1168,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   ```js
   import { registerTab } from "./card/tabs.js"; // a file of your copy of the bots mod (mod.clone)
   registerTab({
-    id: "notes", title: "Notes", order: 50,          // order: Settings 10, Conversations 20, Routines 30, Skills 40
+    id: "notes", title: "Notes", order: 50,          // Settings 10, Soul and memory 12, Conversations 20, Routines 30, Skills 40
     when: (bot) => true,                             // optional
     init(bot, ctx) { ctx.state.n = 0; },             // optional, once, when first shown
     render(bot, ctx) { return div().id("bot-notes-body").child(bot.fields.name); },
