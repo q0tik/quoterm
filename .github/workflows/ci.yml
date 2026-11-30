@@ -43,13 +43,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Match release's glibc floor and native platform runners.
-          - { platform: linux-x86_64, runner: ubuntu-22.04 }
-          - { platform: macos-aarch64, runner: macos-15 }
-          - { platform: windows-x86_64, runner: windows-2022 }
-        # Push and PR runs (no inputs) skip macOS; see workflow_dispatch.
-        exclude: ${{ fromJSON(inputs.macos && '[]' || '[{"platform":"macos-aarch64"}]') }}
+        # Match release's glibc floor and native platform runners. Push and PR
+        # runs (no inputs) leave macOS out; see workflow_dispatch.
+        include: >-
+          ${{ fromJSON(inputs.macos && '[
+            {"platform": "linux-x86_64", "runner": "ubuntu-22.04"},
+            {"platform": "macos-aarch64", "runner": "macos-15"},
+            {"platform": "windows-x86_64", "runner": "windows-2022"}
+          ]' || '[
+            {"platform": "linux-x86_64", "runner": "ubuntu-22.04"},
+            {"platform": "windows-x86_64", "runner": "windows-2022"}
+          ]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
