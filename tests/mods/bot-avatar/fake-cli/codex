@@ -1,0 +1,18 @@
+#!/bin/sh
+# Plays `codex exec` with its image tool: records each call, then saves a picture
+# under CODEX_HOME as Codex does (generated_images/<thread>).
+log=${FAKE_LOG:?}
+echo call >>"$log/calls"
+printf '%s\n' "$*" >"$log/args"
+printf '%s' "${CODEX_HOME-<unset>}" >"$log/codex_home"
+cat >"$log/prompt"
+case ${FAKE_MODE:-} in
+  limit) echo '{"type":"turn.failed","error":{"message":"You have hit your usage limit. Try again later."}}'; exit 1 ;;
+  signed-out) echo 'Error: Not logged in. Run codex login.' >&2; exit 1 ;;
+  no-image) echo '{"type":"thread.started","thread_id":"0199-abc"}'; echo '{"type":"item.completed","item":{"type":"agent_message","text":"REFUSED"}}'; exit 0 ;;
+  hang) exec sleep 30 ;;
+esac
+echo '{"type":"thread.started","thread_id":"0199-abc"}'
+dir="${CODEX_HOME:-$HOME/.codex}/generated_images/0199-abc"
+mkdir -p "$dir" && cp "${FAKE_IMAGE:?}" "$dir/ig_0199.png"
+echo '{"type":"turn.completed","usage":{"input_tokens":401}}'
