@@ -6,6 +6,8 @@ mod bench;
 mod commands;
 mod control;
 mod core_bin;
+#[cfg(target_os = "macos")]
+mod disclaim;
 mod files;
 mod hc;
 mod home;

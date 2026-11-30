@@ -102,9 +102,35 @@ pub struct CoreInfo {
     pub ready: Option<String>,
     pub updating: bool,
     pub error: Option<String>,
+    /// The core's version when `error` happened, if known.
+    #[serde(skip)]
+    pub failed_on: Option<String>,
 }
 
-static CORE: Mutex<CoreInfo> = Mutex::new(CoreInfo { version: None, managed: None, ready: None, updating: false, error: None });
+static CORE: Mutex<CoreInfo> =
+    Mutex::new(CoreInfo { version: None, managed: None, ready: None, updating: false, error: None, failed_on: None });
+
+/// How an update of the core ended. `running`: the version the core runs
+/// once it is over, asked of it then: a failure part way (Herdr's core moved
+/// to the bridge, the installer failed) is a failure of that core, not of the
+/// one the update started from (`have`, the fallback when it can't answer).
+fn finish_core_update(c: &mut CoreInfo, result: Result<String, String>, have: Option<&str>, running: Option<String>) {
+    match result {
+        Ok(now) => {
+            c.version = Some(now.trim_start_matches("hc ").to_owned());
+            c.ready = None;
+            c.error = None;
+            c.failed_on = None;
+        }
+        Err(e) => fail(c, e, running.as_deref().or(have)),
+    }
+}
+
+/// A failed update of the core that ran `on` (its version, if known).
+fn fail(c: &mut CoreInfo, error: String, on: Option<&str>) {
+    c.error = Some(error);
+    c.failed_on = on.map(|v| v.trim_start_matches("hc ").to_owned()).filter(|v| !v.is_empty());
+}
 /// When the last check succeeded (unix seconds); a failed check clears it.
 static CHECKED: Mutex<Option<u64>> = Mutex::new(None);
 /// "Check now" wakes the checker early.
@@ -119,7 +145,17 @@ pub fn core() -> CoreInfo {
 
 /// What the connected core says about itself (on connect and every reconnect).
 pub fn set_core(version: Option<String>, managed: Option<String>) {
-    let mut c = CORE.lock().unwrap();
+    apply_core(&mut CORE.lock().unwrap(), version, managed);
+}
+
+fn apply_core(c: &mut CoreInfo, version: Option<String>, managed: Option<String>) {
+    // A failed update is old news once a core of another version than the
+    // one it failed on runs (updated from a terminal, by the installer, or by
+    // the app's own retry). Not knowing that version, keep it.
+    if version.is_some() && c.failed_on.is_some() && version != c.failed_on {
+        c.error = None;
+        c.failed_on = None;
+    }
     if let (Some(have), Some(ready)) = (&version, &c.ready)
         && !newer(ready, have)
     {
@@ -284,19 +320,11 @@ pub fn update_core() {
             Some(have) => crate::core_bin::update_from(Some(have), target.as_deref()),
             None => crate::core_bin::update(),
         };
+        crate::telemetry::count(if result.is_ok() { "core_update_ok" } else { "core_update_failed" });
+        let running = result.is_err().then(|| crate::core_bin::version(&crate::core_bin::path())).flatten();
         let mut c = CORE.lock().unwrap();
         c.updating = false;
-        match result {
-            Ok(now) => {
-                c.version = Some(now.trim_start_matches("hc ").to_owned());
-                c.ready = None;
-                crate::telemetry::count("core_update_ok");
-            }
-            Err(e) => {
-                c.error = Some(e);
-                crate::telemetry::count("core_update_failed");
-            }
-        }
+        finish_core_update(&mut c, result, have.as_deref(), running);
     });
 }
 
@@ -669,7 +697,10 @@ pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
             }
             Err(e) => {
                 tracing::warn!("herdr-core update: {e}");
-                core.error = Some(e);
+                drop(core);
+                let running = crate::core_bin::version(&crate::core_bin::path());
+                let mut core = CORE.lock().unwrap();
+                finish_core_update(&mut core, Err(e), Some(&have), running);
             }
         }
     });
@@ -951,6 +982,55 @@ mod tests {
         assert!(!newer("1.0.0-rc.1", "1.0.0"));
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("0.0.9", "0.1.0"));
+    }
+
+    #[test]
+    fn a_failed_core_update_is_forgotten_once_another_core_runs() {
+        let mut c = CoreInfo { version: Some("0.1.22".into()), ..Default::default() };
+        fail(&mut c, "Operation not permitted".into(), Some("hc 0.1.22"));
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "the same core reconnecting: the error still stands");
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        assert_eq!(c.error, None, "updated another way: the error is old news");
+        assert_eq!(c.version.as_deref(), Some("0.1.22-qt.3"));
+
+        // The app learns the version only after the failure: the first answer
+        // is the version it failed on, not a change.
+        let mut c = CoreInfo::default();
+        fail(&mut c, "offline".into(), Some("hc 0.1.22"));
+        apply_core(&mut c, None, None);
+        assert!(c.error.is_some(), "no core answering is no new version");
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "None, then the version it failed on: still the same core");
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        assert_eq!(c.error, None);
+
+        let mut c = CoreInfo::default();
+        fail(&mut c, "failed".into(), None);
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "not knowing which core failed, keep the error");
+    }
+
+    /// The bridge: Herdr's core already moved to qt.3 (the app reconnected
+    /// to it), then the installer failed short of qt.4. The error belongs to
+    /// qt.3, and stays while qt.3 runs.
+    #[test]
+    fn an_update_failing_part_way_is_a_failure_of_the_core_it_reached() {
+        let mut c = CoreInfo::default();
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        finish_core_update(&mut c, Err("Quoterm's installer couldn't install it".into()), Some("0.1.22"), Some("hc 0.1.22-qt.3".into()));
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        assert!(c.error.is_some(), "reconnecting to the bridge it stopped on is no recovery");
+        apply_core(&mut c, Some("0.1.22-qt.4".into()), None);
+        assert_eq!(c.error, None, "the release it was after: recovered");
+
+        let mut c = CoreInfo::default();
+        finish_core_update(&mut c, Err("no answer".into()), Some("0.1.22"), None);
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "the core can't say: the version it started from");
+        finish_core_update(&mut c, Ok("hc 0.1.22-qt.4".into()), Some("0.1.22"), None);
+        assert_eq!((c.error.as_deref(), c.version.as_deref()), (None, Some("0.1.22-qt.4")));
     }
 
     #[test]

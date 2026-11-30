@@ -36,3 +36,17 @@ pub fn detached_command(program: impl AsRef<OsStr>) -> Command {
     }
     cmd
 }
+
+/// `cmd.output()` with stdin from /dev/null. On macOS the program is its own
+/// responsible process (src/disclaim.rs): the core updating itself must not
+/// need Quoterm to have the App Management permission.
+pub fn own_output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::disclaim::output(cmd)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        cmd.stdin(std::process::Stdio::null()).output()
+    }
+}

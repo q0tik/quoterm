@@ -341,7 +341,7 @@ pub fn install() -> Result<PathBuf, String> {
         c.args(["-c", &format!("curl -fsSL {releases}/core/install.sh | sh")]);
         c
     };
-    let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run the installer: {e}"))?;
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run the installer: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
         return Err(if err.is_empty() { "the installer failed".into() } else { err });
@@ -378,25 +378,100 @@ pub fn update_from(have: Option<&str>, target: Option<&str>) -> Result<String, S
     update_core_at(&path(), &releases(), have, target, &std::env::temp_dir())
 }
 
+/// The first Quoterm core that knows Quoterm's own signing certificate (it
+/// checks its pin). Releases from it on are signed with that certificate on
+/// macOS, which older cores refuse: Herdr's, and Quoterm's ad-hoc ones.
+const FIRST_PINNED: &str = "0.1.22-qt.4";
+/// The last ad-hoc Quoterm release. Herdr's own core takes it with
+/// `hc update --force` and replaces its own bundle itself; nothing else may
+/// replace that bundle once macOS protects it (App Management, Herdr's team).
+const BRIDGE: &str = "0.1.22-qt.3";
+
+/// One step of bringing the running core to a checked Quoterm release.
+#[derive(Debug, PartialEq)]
+enum Step {
+    /// `hc update [--version X]`: a core that can check the release itself.
+    Update(Option<String>),
+    /// Herdr's core, `hc update --force` on a private list of exactly this release.
+    Move(String),
+    /// Quoterm's installer with `HC_VERSION` = exactly this release: the new
+    /// binary checks its own signature, sha256 against the list; terminals kept.
+    Install(String),
+}
+
+/// How a core at `have` gets to `target` (already checked: one of Quoterm's,
+/// this generation, not older). `signed`: releases after [`BRIDGE`] are signed
+/// with Quoterm's certificate (macOS), which a core before [`FIRST_PINNED`] refuses.
+fn plan(have: &str, target: &str, signed: bool) -> Vec<Step> {
+    let newer = crate::update::newer;
+    let needs_pin = signed && newer(target, BRIDGE);
+    if is_quoterm_core(have) {
+        if needs_pin && newer(FIRST_PINNED, have.trim_start_matches("hc ")) {
+            return vec![Step::Install(target.into())];
+        }
+        return vec![Step::Update(Some(target.into()))];
+    }
+    if needs_pin { vec![Step::Move(BRIDGE.into()), Step::Install(target.into())] } else { vec![Step::Move(target.into())] }
+}
+
 /// `scratch`: where the private release list for a move is made.
 fn update_core_at(hc: &Path, releases: &str, have: Option<&str>, target: Option<&str>, scratch: &Path) -> Result<String, String> {
-    match have.filter(|have| !is_quoterm_core(have)) {
-        Some(herdrs) => move_to_quoterm(hc, releases, herdrs, target, scratch),
-        None => run_update(hc, releases, &update_args(target)),
+    update_core_with(hc, releases, have, target, scratch, cfg!(target_os = "macos"))
+}
+
+fn update_core_with(
+    hc: &Path,
+    releases: &str,
+    have: Option<&str>,
+    target: Option<&str>,
+    scratch: &Path,
+    signed: bool,
+) -> Result<String, String> {
+    let Some(have) = have else { return run_update(hc, releases, &update_args(target)) };
+    // Quoterm's own core that knows the pin checks releases itself.
+    if is_quoterm_core(have) && !(signed && crate::update::newer(FIRST_PINNED, have.trim_start_matches("hc "))) {
+        return run_update(hc, releases, &update_args(target));
     }
+    let (version, text) = checked_release(releases, have, target)?;
+    let mut now = have.to_owned();
+    for step in plan(have, &version, signed) {
+        now = match step {
+            Step::Update(v) => run_update(hc, releases, &update_args(v.as_deref()))?,
+            Step::Move(v) if v == version => move_to_quoterm(hc, &text, &v, scratch)?,
+            Step::Move(v) => {
+                let (bridge, list) = checked_release(releases, &now, Some(&v))?;
+                move_to_quoterm(hc, &list, &bridge, scratch)?
+            }
+            Step::Install(v) => install_release(hc, releases, &now, &v)?,
+        };
+    }
+    if now.trim_start_matches("hc ") != version {
+        return Err(format!("expected Quoterm core {version}, the core now says {now}"));
+    }
+    Ok(now)
+}
+
+/// The Quoterm release `want` names (else the latest), checked for a core at
+/// `have`: its version and its list as read.
+fn checked_release(releases: &str, have: &str, want: Option<&str>) -> Result<(String, String), String> {
+    let list = move_list(releases, want);
+    let text = crate::update::curl_text(&list)?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
+    let version = check_move(have, &manifest, want, crate::hc::GENERATION, &crate::update::target())?;
+    if crate::update::newer(have.trim_start_matches("hc "), &version) {
+        return Err(format!("Quoterm core {version} is older than this core {have}; it stays"));
+    }
+    Ok((version, text))
 }
 
 /// Herdr's core → exactly the Quoterm release checked here: its list is the
 /// only release `hc update --force` can see (a private folder), the archive
 /// is checked against the list's sha256 by hc, and the result must be it.
-fn move_to_quoterm(hc: &Path, releases: &str, have: &str, want: Option<&str>, scratch: &Path) -> Result<String, String> {
-    let list = move_list(releases, want);
-    let text = crate::update::curl_text(&list)?;
-    let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
-    let version = check_move(have, &manifest, want, crate::hc::GENERATION, &crate::update::target())?;
+/// `text`: the release list exactly as [`checked_release`] read and checked it.
+fn move_to_quoterm(hc: &Path, text: &str, version: &str, scratch: &Path) -> Result<String, String> {
     let pin = private_dir(scratch, "quoterm-core-move").map_err(|e| format!("{}: {e}", scratch.display()))?;
     let result = std::fs::create_dir(pin.join("core"))
-        .and_then(|()| std::fs::write(pin.join("core/latest.json"), &text))
+        .and_then(|()| std::fs::write(pin.join("core/latest.json"), text))
         .map_err(|e| e.to_string())
         .and_then(|()| run_update(hc, &file_url(&pin), &["update".into(), "--json".into(), "--force".into()]));
     let _ = std::fs::remove_dir_all(&pin);
@@ -407,11 +482,35 @@ fn move_to_quoterm(hc: &Path, releases: &str, have: &str, want: Option<&str>, sc
     Ok(now)
 }
 
+/// A core that can't check Quoterm's signature (before [`FIRST_PINNED`]) gets
+/// `version` from Quoterm's installer: `HC_VERSION` pins the release list,
+/// install.sh checks the archive's sha256, the new binary checks its own
+/// signature and swaps it in the planned way (terminals kept).
+fn install_release(hc: &Path, releases: &str, have: &str, version: &str) -> Result<String, String> {
+    let mut cmd = crate::spawn::command("sh");
+    cmd.args(["-c", "curl -fsSL \"$1/core/install.sh\" | sh", "sh", releases]);
+    cmd.env("HC_VERSION", version).env("HERDR_RELEASES_URL", releases);
+    // Where this core is: the installer updates it there.
+    if let Some(dir) = hc.parent().filter(|d| d.is_absolute()) {
+        cmd.env("HC_INSTALL_DIR", dir);
+    }
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run Quoterm's installer: {e}"))?;
+    let installed = self::version(hc);
+    if !out.status.success() || installed.as_deref().map(|v| v.trim_start_matches("hc ")) != Some(version) {
+        let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(format!(
+            "this core ({have}) can't check Quoterm core {version}'s signature, and Quoterm's installer couldn't install it either{}",
+            if said.is_empty() { String::new() } else { format!(": {said}") }
+        ));
+    }
+    Ok(installed.unwrap_or_default())
+}
+
 fn run_update(hc: &Path, releases: &str, args: &[String]) -> Result<String, String> {
     let mut cmd = crate::spawn::command(hc);
     cmd.args(args);
     cmd.env("HERDR_RELEASES_URL", releases);
-    let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run hc update: {e}"))?;
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run hc update: {e}"))?;
     let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
     if out.status.success() {
         let now = reply.get("now").and_then(|v| v.as_str()).unwrap_or("the latest").to_owned();
@@ -476,10 +575,7 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
     {
         cmd.env("HC_INSTALL_DIR", dir);
     }
-    let out = cmd
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot finish core bundle installation: {e}"))?;
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot finish core bundle installation: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -554,12 +650,143 @@ mod tests {
             "#!/bin/sh\nlog='{log}'\nprintf '%s\\n' \"$*\" > \"$log/args\"\nprintf '%s\\n' \"$HERDR_RELEASES_URL\" > \"$log/url\"\n\
              case \"$HERDR_RELEASES_URL\" in file://*) curl -fsS \"$HERDR_RELEASES_URL/core/latest.json\" -o \"$log/list\" ;; esac\n\
              v=$(sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$log/list\" 2>/dev/null | head -1)\n\
-             [ \"$3\" = --version ] && v=$4\nprintf '{{\"now\":\"hc %s\"}}\\n' \"$v\"\n",
+             [ \"$3\" = --version ] && v=$4\n\
+             if [ -f \"$log/pause\" ]; then echo $$ > \"$log/pid\"; sleep 2; fi\n\
+             printf '{{\"now\":\"hc %s\"}}\\n' \"$v\"\n",
             log = dir.display()
         );
         std::fs::write(&hc, script).unwrap();
         std::fs::set_permissions(&hc, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         hc
+    }
+
+    /// App Management: macOS refuses an app's child the replacement of
+    /// another team's core bundle, so `hc update` runs as its own
+    /// responsible process, not Quoterm's (src/disclaim.rs).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn hc_update_runs_as_its_own_responsible_process() {
+        let dir = std::env::temp_dir().join(format!("quoterm-own-responsible-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hc = fake_hc(&dir);
+        std::fs::write(dir.join("pause"), "").unwrap();
+        let releases = file_url(&dir);
+        let run = std::thread::spawn(move || run_update(&hc, &releases, &["update".into(), "--json".into()]));
+        let pid_file = dir.join("pid");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !pid_file.is_file() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let responsible = crate::disclaim::responsible_for(pid);
+        assert!(run.join().unwrap().is_ok());
+        if let Some(responsible) = responsible {
+            assert_eq!(responsible, pid, "hc update is charged to Quoterm (App Management would refuse it)");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cores_that_cant_check_quoterms_certificate_get_it_from_the_installer() {
+        let p = |have, target, signed| plan(have, target, signed);
+        let install = |v: &str| Step::Install(v.into());
+        assert_eq!(p("hc 0.1.22", "0.1.22-qt.4", true), vec![Step::Move(BRIDGE.into()), install("0.1.22-qt.4")]);
+        assert_eq!(p("hc 0.1.22", "0.1.22-qt.3", true), vec![Step::Move("0.1.22-qt.3".into())], "ad-hoc: Herdr's core takes it");
+        assert_eq!(p("hc 0.1.22-qt.3", "0.1.22-qt.4", true), vec![install("0.1.22-qt.4")]);
+        assert_eq!(p("hc 0.1.22-qt.4", "0.1.22-qt.5", true), vec![Step::Update(Some("0.1.22-qt.5".into()))]);
+        assert_eq!(p("hc 0.1.22", "0.1.22-qt.4", false), vec![Step::Move("0.1.22-qt.4".into())], "no signatures off macOS");
+        assert_eq!(p("hc 0.1.22-qt.3", "0.1.22-qt.4", false), vec![Step::Update(Some("0.1.22-qt.4".into()))]);
+    }
+
+    /// A Herdr-like core that, as the real ones do, refuses a release signed
+    /// with Quoterm's certificate unless it knows the pin (qt.4 on), and an
+    /// installer whose new binary installs itself.
+    #[cfg(unix)]
+    fn signing_feed(dir: &Path) -> (PathBuf, String) {
+        let generation = crate::hc::GENERATION;
+        let target = crate::update::target();
+        for (version, signed) in [("0.1.22-qt.3", false), ("0.1.22-qt.4", true), ("0.1.22-qt.5", true)] {
+            let m = serde_json::json!({"version": version, "generation": generation, "signed": signed,
+                "targets": {target.clone(): {"url": format!("https://x/{version}.tar.gz"), "sha256": "ab"}}});
+            let file = dir.join(format!("releases/core/{version}/manifest.json"));
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, serde_json::to_string_pretty(&m).unwrap()).unwrap();
+            if version == "0.1.22-qt.4" {
+                std::fs::write(dir.join("releases/core/latest.json"), serde_json::to_string_pretty(&m).unwrap()).unwrap();
+            }
+        }
+        let log = dir.display();
+        std::fs::write(
+            dir.join("releases/core/install.sh"),
+            format!("echo \"install HC_VERSION=$HC_VERSION dir=$HC_INSTALL_DIR\" >> '{log}/calls'\n[ -f '{log}/installer-fails' ] && {{ echo 'hc: download failed' >&2; exit 1; }}\necho \"$HC_VERSION\" > '{log}/version'\n"),
+        )
+        .unwrap();
+        let hc = dir.join("bin/hc");
+        std::fs::create_dir_all(hc.parent().unwrap()).unwrap();
+        std::fs::write(
+            &hc,
+            format!(
+                r#"#!/bin/sh
+log='{log}'
+v=$(cat "$log/version")
+[ "$1" = --version ] && {{ echo "hc $v"; exit 0; }}
+echo "$*" >> "$log/calls"
+case $v in *-qt.[4-9]|*-qt.[1-9][0-9]) pin=1 ;; *) pin=0 ;; esac
+case "$*" in
+  *--force*) list=$(curl -fsS "$HERDR_RELEASES_URL/core/latest.json") ;;
+  *--version*) for last; do :; done; list=$(curl -fsS "$HERDR_RELEASES_URL/core/$last/manifest.json") ;;
+esac
+case $list in *'"signed": true'*) [ $pin = 1 ] || {{ echo '{{"error":{{"message":"invalid release signature: expected Herdr'"'"'s Developer ID signature"}}}}' >&2; exit 1; }} ;; esac
+new=$(printf '%s' "$list" | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -1)
+echo "$new" > "$log/version"
+printf '{{"now":"hc %s"}}
+' "$new"
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&hc, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        (hc, file_url(&dir.join("releases")))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn herdrs_core_and_quoterms_ad_hoc_ones_reach_a_signed_release() {
+        let dir = std::env::temp_dir().join(format!("quoterm-signed-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (hc, releases) = signing_feed(&dir);
+        let calls = || std::fs::read_to_string(dir.join("calls")).unwrap_or_default();
+        let start = |v: &str| {
+            std::fs::write(dir.join("version"), v).unwrap();
+            let _ = std::fs::remove_file(dir.join("calls"));
+        };
+        let run = |have: &str, target| update_core_with(&hc, &releases, Some(have), target, &dir, true);
+
+        // Herdr's core: it takes the ad-hoc bridge itself, the installer the signed release.
+        start("0.1.22");
+        assert_eq!(run("hc 0.1.22", None).as_deref(), Ok("hc 0.1.22-qt.4"), "{}", calls());
+        let lines: Vec<String> = calls().lines().map(str::to_owned).collect();
+        assert_eq!(lines[0], "update --json --force", "{lines:?}");
+        assert!(lines[1].starts_with("install HC_VERSION=0.1.22-qt.4 dir="), "{lines:?}");
+
+        // Quoterm's ad-hoc core: the installer, with exactly the offered release.
+        start("0.1.22-qt.3");
+        assert_eq!(run("hc 0.1.22-qt.3", Some("0.1.22-qt.5")).as_deref(), Ok("hc 0.1.22-qt.5"));
+        assert!(calls().starts_with("install HC_VERSION=0.1.22-qt.5"), "{}", calls());
+
+        // A core that knows the pin updates by name.
+        start("0.1.22-qt.4");
+        assert_eq!(run("hc 0.1.22-qt.4", Some("0.1.22-qt.5")).as_deref(), Ok("hc 0.1.22-qt.5"));
+        assert_eq!(calls().trim(), "update --json --version 0.1.22-qt.5");
+
+        // The installer fails too: a plain answer, not "invalid release signature".
+        start("0.1.22-qt.3");
+        std::fs::write(dir.join("installer-fails"), "").unwrap();
+        let err = run("hc 0.1.22-qt.3", Some("0.1.22-qt.4")).unwrap_err();
+        assert!(err.contains("can't check Quoterm core 0.1.22-qt.4's signature") && err.contains("download failed"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Quoterm's releases with a stale latest.json (qt.2), the offered qt.3,
