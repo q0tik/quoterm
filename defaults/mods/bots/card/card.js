@@ -9,7 +9,8 @@ import { botsRoot, listFolders, readBot, settingsOf, avatarAsset } from "../lib/
 import { directOf, openDirect } from "../lib/open.js";
 import { openWindow } from "../lib/windows.js";
 import { tabById, tabsFor } from "./tabs.js";
-import { button, control, iconButton, tile } from "./kit.js";
+import { button, control, iconButton, tag, tile } from "./kit.js";
+import { pausedOf } from "../lib/extras.js";
 
 export const CARD = { kind: "window", key: "bot-card", width: 900, height: 0.9 };
 
@@ -141,6 +142,7 @@ export class Card {
 
   header(t, bot) {
     const live = bot.live;
+    const paused = pausedOf(bot.fields);
     const name = bot.fields?.name || bot.id;
     return h_flex().flex_none().px(18).pt(16).pb(12).gap(14).items_center()
       .child(tile(t, bot, this.asset, 56))
@@ -149,10 +151,11 @@ export class Card {
           .child(div().id("bot-card-name").truncate().text_size(17).font_semibold().text_color(t.foreground).child(name))
           .child(div().id("bot-card-state").flex_none().px(6).h(18).rounded(5).flex().items_center().text_size(10.5).font_medium()
             .bg((live ? t.working : t.dim) + "22").text_color(live ? t.working : t.dim)
-            .child(live ? "running" : "not running")))
+            .child(live ? "running" : "not running"))
+          .when(paused && !live, (el) => el.child(tag(t, "paused", t.blocked))))
         .child(div().truncate().text_size(12.5).text_color(t.muted).child(bot.fields?.description || "No purpose yet: Settings → Purpose."))
         .child(div().truncate().text_size(11).text_color(t.dim).child(bot.dir)))
-      .child(button(t, "bot-card-open", live ? "Show" : "Open", (_e, cx) => { cx.spawn(async (next) => this.open(next)); }, { primary: true, disabled: Boolean(bot.error) }))
+      .child(button(t, "bot-card-open", live ? "Show" : "Open", (_e, cx) => { cx.spawn(async (next) => this.open(next)); }, { primary: true, disabled: Boolean(bot.error) || (paused && !live) }))
       .child(iconButton(t, "bot-card-close", "mods/workspace-chrome/x.svg", "Close", () => this.dismiss()));
   }
 

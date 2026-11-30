@@ -1,5 +1,8 @@
 {
   "place": "none",
   "title": "Bots",
-  "palette": [{ "title": "Import bots from Orca", "command": "bots.import", "words": "orca bots import боты импорт" }]
+  "palette": [
+    { "title": "Import bots from Orca", "command": "bots.import", "words": "orca bots import боты импорт" },
+    { "title": "New bot", "command": "bots.new", "words": "bot create новый бот" }
+  ]
 }

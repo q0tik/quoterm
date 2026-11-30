@@ -71,6 +71,7 @@ export async function openDirect(bot, { terminals = [], agents = [], homeDir = "
     return { action: "peek", address: running.address };
   }
   if (bot.error) throw new Error(bot.error);
+  if (/^(yes|true|1)$/i.test(bot.fields?.paused ?? "")) throw new Error("The bot is paused: turn it on in its card, Notifications → Paused");
   const { args, typeAfter } = launch(bot, homeDir);
   const r = await hc(args);
   if (r.code !== 0) throw new Error((r.stderr || r.stdout || `hc run exited ${r.code}`).trim());

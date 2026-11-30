@@ -73,3 +73,15 @@ export function saveBar(t, id, state, onSave, onRevert) {
     .when(!state.saved, (el) => el.child(button(t, `${id}-revert`, "Revert", onRevert)))
     .when(Boolean(state.error), (el) => el.child(div().id(`${id}-error`).flex_1().min_w(0).text_size(12).text_color(t.blocked).child(state.error)));
 }
+
+/** An on/off switch. */
+export function toggle(t, id, on, onClick) {
+  return control(div().id(id).w(30).h(18).p(2).flex_none().rounded(9).cursor_pointer().flex().items_center()
+    .bg(on ? t.accent : t.border).when(on, (el) => el.justify_end())
+    .on_click(onClick)
+    .child(div().size(14).rounded(7).bg(on ? t.accent_foreground ?? t.background : t.muted)));
+}
+
+/** A small label in a row ("linked", "paused"). */
+export const tag = (t, text, color = null) => div().flex_none().px(6).h(18).rounded(5).flex().items_center()
+  .text_size(10.5).font_medium().bg((color ?? t.dim) + "22").text_color(color ?? t.muted).child(text);

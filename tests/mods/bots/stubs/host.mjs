@@ -9,7 +9,7 @@ const NODE = Symbol("node");
 const fresh = () => ({
   props: null, shared: {}, agents: [], terminals: [], layout: null, storage: {}, window: { platform: "linux", visible: true, active: true },
   hc: async () => ({ code: 0, stdout: '{"messages":[],"threads":[]}', stderr: "" }),
-  home: "/nonexistent-home", appHome: "/nonexistent-app", execs: [], writes: [], env: {},
+  home: "/nonexistent-home", appHome: "/nonexistent-app", execs: [], writes: [], env: {}, pickers: [], picked: null,
   hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
 });
 export const host = fresh();
@@ -119,6 +119,8 @@ export function draw(view, cx) {
 }
 export const run = (name, args) => { host.runs.push([name, args]); return null; };
 export const home = () => host.home;
+/** The folder picker: host.picked answers it (null: the person cancelled). */
+export const pickFolder = async (o) => { host.pickers.push(o); return host.picked ?? null; };
 export const appHome = () => host.appHome;
 export const exec = (command, args = [], options = {}) => {
   host.execs.push([command, args]);
