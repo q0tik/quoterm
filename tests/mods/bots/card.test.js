@@ -68,8 +68,8 @@ test("a tab registers by the documented API: shown in order, init once when firs
     close() { seen.close += 1; },
   });
   try {
-    assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "soul", "probe", "conversations", "routines", "skills", "pause"]);
-    assert.deepEqual(tabsFor({ id: "qa" }).map((x) => x.id), ["settings", "soul", "conversations", "routines", "skills", "pause"], "when() hides it for other bots");
+    assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "soul", "probe", "conversations", "tasks", "routines", "skills", "pause"]);
+    assert.deepEqual(tabsFor({ id: "qa" }).map((x) => x.id), ["settings", "soul", "conversations", "tasks", "routines", "skills", "pause"], "when() hides it for other bots");
     const { view, tree, cx } = await card("settings");
     assert.equal(seen.init, 0, "not shown yet: not started");
     await click(byId(tree(), "bot-card-tab-probe"));
@@ -90,7 +90,7 @@ test("a tab registers by the documented API: shown in order, init once when firs
   } finally {
     remove();
   }
-  assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "soul", "conversations", "routines", "skills", "pause"]);
+  assert.deepEqual(tabsFor({ id: "cto" }).map((x) => x.id), ["settings", "soul", "conversations", "tasks", "routines", "skills", "pause"]);
   assert.throws(() => registerTab({ id: "Bad id", render() {} }), /id of a-z/);
   assert.throws(() => registerTab({ id: "x" }), /render/);
 });

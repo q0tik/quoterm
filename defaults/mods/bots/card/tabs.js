@@ -36,6 +36,7 @@ import pause from "../settings/pause.js";
 import conversations from "../conversations/tab.js";
 import routines from "../routines/tab.js";
 import skills from "../skills/tab.js";
+import tasks from "../tasks/tab.js";
 
 const registry = new Map();
 
@@ -55,4 +56,4 @@ export function tabsFor(bot) {
 /** A tab by id, or null. */
 export const tabById = (id) => registry.get(id) ?? null;
 
-for (const tab of [settings, soul, conversations, routines, skills, pause]) registerTab(tab);
+for (const tab of [settings, soul, conversations, tasks, routines, skills, pause]) registerTab(tab);

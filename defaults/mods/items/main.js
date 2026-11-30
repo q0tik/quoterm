@@ -60,7 +60,7 @@ export default class Items extends View {
     else this.initBar(cx);
     if (checking()) return;
     this.poll(cx);
-    cx.timer.every(this.inWindow ? WINDOW_POLL_MS : BAR_POLL_MS, (next) => this.poll(next));
+    cx.timer.every(this.inWindow ? WINDOW_POLL_MS : BAR_POLL_MS, (next) => this.tick(next));
   }
 
   initBar(cx) {
@@ -121,6 +121,15 @@ export default class Items extends View {
   }
 
   // ---- looking
+
+  /** The timer. The bar looks always: its count and notifications are for when
+   *  the person isn't looking. The window looks only while it is shown (minimized,
+   *  hidden or covered it waits, `window()` being null during a check); shown
+   *  again, its next tick looks at once. */
+  tick(cx) {
+    if (this.inWindow && appWindow()?.visible === false) return;
+    this.poll(cx);
+  }
 
   poll(cx) {
     if (this.polling) return;

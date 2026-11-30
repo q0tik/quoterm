@@ -377,3 +377,26 @@ test("Done sends the note with the version shown; the closed item leaves Needs y
   assert.equal(byId(w.draw(), "items-done"), null, "a closed item has no Done… or Cancel…");
   assert.ok(texts(w.draw()).includes("Nothing needs you."));
 });
+
+test("M12: a hidden window doesn't look; shown again, its next tick does; the bar looks either way", async () => {
+  const core = fresh();
+  core.add({ title: "Release 1.4", status: "in-progress" });
+  const lists = () => host.hcs.filter((a) => a[1] === "ls").length;
+  const tick = async (s) => { const [[, every]] = s.cx.timers; every(s.cx); await settle(s.cx); };
+  const w = await start({ overlay: "mod-items", item: "i1" });
+  const bar = await start();
+  host.window = { platform: "macos", visible: false, active: false };
+  const before = lists();
+  await tick(w);
+  await tick(w);
+  assert.equal(lists(), before, "hidden: the window waits");
+  core.agentComment("i1", "progress while hidden");
+  await tick(w);
+  assert.equal(host.hcs.filter((a) => a[1] === "show").length, 1, "nor reads the card");
+  await tick(bar);
+  assert.equal(lists(), before + 1, "the bar still counts");
+  host.window = { platform: "macos", visible: true, active: true };
+  await tick(w);
+  assert.equal(lists(), before + 2, "shown again: it looks");
+  assert.equal(w.view.item().version, 2, "and reads the card that changed");
+});

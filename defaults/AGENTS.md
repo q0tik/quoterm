@@ -1104,7 +1104,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   Done or Cancel say so; a write whose answer was lost is found in the feed,
   not written twice. An agent that has gone can't be answered: its buttons
   are off. It looks with `hc item ls --json` every few seconds (faster while
-  the window is open) and keeps, in shared `"quoterm.items.seen"`, the last
+  the window is open; a hidden or minimized window doesn't look) and keeps, in shared `"quoterm.items.seen"`, the last
   event the person saw of each item (bold until then); `"quoterm.items.window"`
   and `"quoterm.items.show"` pass the open window and an item to show between
   its copies. A bot's card (the `bots` mod) has a Tasks tab with that bot's
