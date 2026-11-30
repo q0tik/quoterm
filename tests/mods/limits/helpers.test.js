@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HERE, writeTool } from "./_util.js";
-import { FAKE, alive, claudeHome, run, session } from "./_helpers.js";
+import { FAKE, HANG_S, alive, claudeHome, hungSleep, run, session } from "./_helpers.js";
 
 test("claude helper: bogus bin → exit 127", () => {
   const r = run("claude-usage.sh", { HERDR_USAGE_CLAUDE_BIN: "/nonexistent/claude" });
@@ -31,7 +31,7 @@ function assertGaveUpInTime(r, leftover, leftoverMessage) {
 
 test("claude helper: CLI that never answers → exit 1 within 20 s and no leftover process", { timeout: 30000 }, () => {
   const r = run("claude-usage.sh", { HERDR_USAGE_CLAUDE_BIN: FAKE, HANG: "1" });
-  assertGaveUpInTime(r, "sleep 60", "hung CLI left running");
+  assertGaveUpInTime(r, hungSleep(), "hung CLI left running");
 });
 
 function slowSleepPath() {
@@ -43,7 +43,7 @@ function slowSleepPath() {
 
 test("claude helper: with a slow sleep, as on Git Bash, the 15 s deadline still holds", { timeout: 60000 }, () => {
   const r = run("claude-usage.sh", { HERDR_USAGE_CLAUDE_BIN: FAKE, HANG: "1", PATH: slowSleepPath() });
-  assertGaveUpInTime(r, "sleep 240", "hung CLI left running");
+  assertGaveUpInTime(r, hungSleep(Number(HANG_S) * 4), "hung CLI left running");
 });
 
 test("codex helper: bogus bin and no sessions dir → exit 127", () => {
@@ -64,7 +64,7 @@ test("codex helper: app-server answers through the pipe → prints the id 2 line
 
 test("codex helper: app-server that never answers → exit 1 within 20 s and no leftover process", { timeout: 30000 }, () => {
   const r = run("codex-limits.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX, HANG: "1", CODEX_HOME: mkdtempSync(join(tmpdir(), "codex-home-")) });
-  assertGaveUpInTime(r, "sleep 60", "hung app-server left running");
+  assertGaveUpInTime(r, hungSleep(), "hung app-server left running");
 });
 
 // QUOTERM: an added Codex account's limits come from its own CODEX_HOME.
@@ -103,7 +103,7 @@ test("codex account helper: signed out, another CODEX_HOME, missing CLI, hung ap
   assert.equal(run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: "/nonexistent/codex" }).status, 127);
   assert.equal(run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX }, ["--flag"]).status, 1);
   const hung = run("codex-account.sh", { HERDR_USAGE_CODEX_BIN: FAKE_CODEX, HANG: "1" });
-  assertGaveUpInTime(hung, "sleep 60", "hung app-server left running");
+  assertGaveUpInTime(hung, hungSleep(), "hung app-server left running");
 });
 
 test("codex helper: codex missing but session logs exist → exit 127 (not a stale 'ok')", () => {
