@@ -1,16 +1,12 @@
-// The card's Conversations tab: stream A2 (direct "Terminal"/"Mail", tasks,
-// routines, asks, owed marks). A placeholder until it lands; see card/tabs.js.
-import { div } from "gpui-kit";
-import { v_flex } from "gpui-base";
+// The card's Conversations tab (stream A2): registered by card/tabs.js; the
+// screen itself is view.js (`render(bot, ctx)`, as bots.md §11.6 says).
+import { init, render, tick } from "./view.js";
 
 export default {
   id: "conversations",
   title: "Conversations",
   order: 20,
-  render(bot, ctx) {
-    const t = ctx.t;
-    return v_flex().id("bot-conversations").gap(6).p(4).text_size(12.5).line_height("18px").text_color(t.dim)
-      .child(div().child("Conversations with this bot come with herdr-core's bots."))
-      .child(div().child(bot.live ? "Its direct conversation is running: Open shows it." : "Open starts its direct conversation."));
-  },
+  init,
+  tick,
+  render,
 };
