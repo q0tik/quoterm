@@ -98,6 +98,22 @@ app you were in, then take shots. When done: stop the app, stop the core that
 holds the scratch `HC_SOCKET` (`lsof <socket>`, never another core) and delete
 the scratch folders.
 
+The scratch `HOME` and `XDG_*` are for the app and the core only. Terminals
+the core starts inherit them, so a real `claude`, `codex` or `agy` started in
+such a run must get the owner's own environment back: `env -u` for every
+`XDG_*`, and `HOME` set to the owner's real home, which `~$(id -un)` reads from
+the user database even while `HOME` is the scratch one (`env -u HOME` alone
+isn't enough: Node finds the home without it, a shell or a Go program doesn't).
+Otherwise their installers and logins write into the scratch folders, and links
+outside them (`~/.local/bin/claude`) end up pointing at folders that are
+deleted later. For example, on the isolated core:
+
+```sh
+hc run --bg --name probe -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
+  -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$(eval echo ~"$(id -un)")" \
+  claude --model haiku
+```
+
 ## CI
 
 GitHub CI runs Linux and Windows on every push and PR. macOS is checked
