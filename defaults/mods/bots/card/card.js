@@ -9,7 +9,8 @@ import { botsRoot, listFolders, readBot, settingsOf, avatarAsset } from "../lib/
 import { directOf, openDirect } from "../lib/open.js";
 import { openWindow } from "../lib/windows.js";
 import { tabById, tabsFor } from "./tabs.js";
-import { button, control, iconButton, tile } from "./kit.js";
+import { button, control, iconButton, tag, tile } from "./kit.js";
+import { pausedOf } from "../lib/extras.js";
 
 export const CARD = { kind: "window", key: "bot-card", width: 900, height: 0.9 };
 
@@ -60,18 +61,21 @@ export class Card {
     }
     this.loading = false;
     // The shown tab starts here, out of render: its init may make text states.
-    this.show(this.tab);
+    this.show(this.tab, cx);
     cx.notify();
   }
 
-  /** Switches to a tab and starts it (init) the first time: from a load, a click or a tick, never from render. */
-  show(id) {
+  /** Switches to a tab and starts it the first time: init, then at once its first tick (its
+   *  first read, even in a window that isn't visible). From a load, a click or a tick, never from render. */
+  show(id, cx = null) {
     if (!this.bot) return;
     const list = tabsFor(this.view());
     const tab = list.find((x) => x.id === id) ?? list[0];
     if (!tab) return;
     this.tab = tab.id;
-    this.ctxFor(tab);
+    const fresh = !this.ctxs.has(tab.id);
+    const ctx = this.ctxFor(tab);
+    if (fresh && cx) tab.tick?.(this.view(), ctx, cx);
   }
 
   /** Rereads the bot on the next tick (within a second). */
@@ -85,7 +89,7 @@ export class Card {
     if (this.stale && !this.loading) cx.spawn(async (next) => this.load(next));
     if (!this.bot) return;
     // A tab registered while the card was open, or a when() that changed: start what shows.
-    if (!this.ctxs.has(this.tab)) this.show(this.tab);
+    if (!this.ctxs.has(this.tab)) this.show(this.tab, cx);
     if (appWindow()?.visible === false) return;
     const tab = tabById(this.tab);
     const ctx = tab && this.ctxs.get(tab.id);
@@ -141,6 +145,7 @@ export class Card {
 
   header(t, bot) {
     const live = bot.live;
+    const paused = pausedOf(bot.fields);
     const name = bot.fields?.name || bot.id;
     return h_flex().flex_none().px(18).pt(16).pb(12).gap(14).items_center()
       .child(tile(t, bot, this.asset, 56))
@@ -149,10 +154,11 @@ export class Card {
           .child(div().id("bot-card-name").truncate().text_size(17).font_semibold().text_color(t.foreground).child(name))
           .child(div().id("bot-card-state").flex_none().px(6).h(18).rounded(5).flex().items_center().text_size(10.5).font_medium()
             .bg((live ? t.working : t.dim) + "22").text_color(live ? t.working : t.dim)
-            .child(live ? "running" : "not running")))
+            .child(live ? "running" : "not running"))
+          .when(paused && !live, (el) => el.child(tag(t, "paused", t.blocked))))
         .child(div().truncate().text_size(12.5).text_color(t.muted).child(bot.fields?.description || "No purpose yet: Settings → Purpose."))
         .child(div().truncate().text_size(11).text_color(t.dim).child(bot.dir)))
-      .child(button(t, "bot-card-open", live ? "Show" : "Open", (_e, cx) => { cx.spawn(async (next) => this.open(next)); }, { primary: true, disabled: Boolean(bot.error) }))
+      .child(button(t, "bot-card-open", live ? "Show" : "Open", (_e, cx) => { cx.spawn(async (next) => this.open(next)); }, { primary: true, disabled: Boolean(bot.error) || (paused && !live) }))
       .child(iconButton(t, "bot-card-close", "mods/workspace-chrome/x.svg", "Close", () => this.dismiss()));
   }
 
@@ -161,7 +167,7 @@ export class Card {
       .children(list.map((tab) => control(div().id(`bot-card-tab-${tab.id}`).px(10).py(7).text_size(12.5).cursor_pointer()
         .border_b(2).border_color(tab.id === this.tab ? t.accent : "#00000000")
         .text_color(tab.id === this.tab ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
-        .on_click((_e, cx) => { this.show(tab.id); this.note = null; cx.notify(); })
+        .on_click((_e, cx) => { this.show(tab.id, cx); this.note = null; cx.notify(); })
         .child(tab.title))));
   }
 

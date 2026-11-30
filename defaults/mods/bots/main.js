@@ -14,11 +14,12 @@ import { PREF, placeCommands, pref } from "./lib/place.js";
 import { avatarAsset, botsRoot, initials, listFolders, tint } from "./lib/botfiles.js";
 import { Card, openCard } from "./card/card.js";
 import { ImportScreen, openImport } from "./import/screen.js";
+import { NewBotScreen, openNewBot } from "./card/new.js";
 import { copyScript, importOne, listOrca } from "./import/orca.js";
 import { openDirect } from "./lib/open.js";
 import { readBot } from "./lib/botfiles.js";
 
-export { openCard, openImport };
+export { openCard, openImport, openNewBot };
 /** How often the panel looks at the bots' folders when a watch isn't available. */
 const FOLDERS_POLL_MS = 15000;
 
@@ -64,6 +65,10 @@ export default class Bots extends View {
       this.screen = new Card();
       return this.screen.init(p, cx);
     }
+    if (p.new) {
+      this.screen = new NewBotScreen();
+      return this.screen.init(p, cx);
+    }
     if (p.import) {
       this.screen = new ImportScreen();
       return this.screen.init(p, cx);
@@ -87,12 +92,13 @@ export default class Bots extends View {
   }
 
   /** `bots.<command>` (keys, the palette, `herdr-app do`), for the copy where the bots show:
-   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `card-<id>[.<tab>]`, `open-<id>`. */
+   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `new` (the New bot window), `card-<id>[.<tab>]`, `open-<id>`. */
   async command(c, cx) {
     const choice = pref(shared(PREF));
     if (!(choice.enabled && choice.place === this.place)) return;
     try {
       if (c === "import") await openImport((ms) => cx.sleep(ms));
+      else if (c === "new") await openNewBot((ms) => cx.sleep(ms));
       else if (c.startsWith("import-")) {
         const root = await botsRoot();
         const b = (await listOrca(root)).find((x) => x.folder === c.slice("import-".length));
@@ -245,6 +251,8 @@ export default class Bots extends View {
           later(cx, (sleep) => openCard(b.id, "settings", sleep));
         })
         .child(svg("mods/workspace-chrome/settings.svg").size(12))))
+      .when(Boolean(b.paused) && !b.address, (el) => el.child(div().id(`bot-paused-${b.id}`).flex_none().px(5).h(16).rounded(4)
+        .bg(t.dim + "22").text_size(10).text_color(t.dim).flex().items_center().child("paused")))
       .child(this.status(t, shown));
   }
 
@@ -345,6 +353,16 @@ export default class Bots extends View {
       .child(div().flex_1())
       .child(
         div()
+          .id("bots-new")
+          .text_color(t.dim)
+          .cursor_pointer()
+          .hover((s) => s.text_color(t.foreground))
+          .tooltip("New bot")
+          .on_click((_e, cx) => later(cx, (sleep) => openNewBot(sleep)))
+          .child(svg("mods/workspace-chrome/plus.svg").size(13)),
+      )
+      .child(
+        div()
           .id("bots-import")
           .text_color(t.dim)
           .cursor_pointer()
@@ -370,8 +388,8 @@ export default class Bots extends View {
       .pt(4)
       .gap(8)
       .items_start()
-      .child(div().text_size(12).line_height("17px").text_color(t.dim).child("No bots yet. Bring yours over from Orca: their soul, memory, skills and avatar."))
-      .child(
+      .child(div().text_size(12).line_height("17px").text_color(t.dim).child("No bots yet. Bring yours over from Orca (soul, memory, skills, avatar), or make a new one."))
+      .child(h_flex().gap(6).flex_wrap().child(
         div()
           .id("bots-empty-import")
           .h(26)
@@ -390,7 +408,26 @@ export default class Bots extends View {
           .on_click((_e, cx) => later(cx, (sleep) => openImport(sleep)))
           .child(svg("mods/bots/import.svg").size(12).text_color(t.muted))
           .child("Import from Orca"),
-      );
+      ).child(
+        div()
+          .id("bots-empty-new")
+          .h(26)
+          .px(10)
+          .gap(6)
+          .rounded(6)
+          .flex()
+          .items_center()
+          .border_1()
+          .border_color(t.border)
+          .bg(t.raised)
+          .text_size(12)
+          .font_medium()
+          .cursor_pointer()
+          .hover((s) => s.opacity(0.88))
+          .on_click((_e, cx) => later(cx, (sleep) => openNewBot(sleep)))
+          .child(svg("mods/workspace-chrome/plus.svg").size(12).text_color(t.muted))
+          .child("New bot"),
+      ));
     return v_flex()
       .size_full()
       .min_h(0)

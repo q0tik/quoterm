@@ -10,8 +10,9 @@
 //     when: (bot) => true,          // optional: shown for this bot only when true
 //     init(bot, ctx) {},            // optional: once per bot per open card (ctx.state starts empty)
 //     render(bot, ctx) { return div()… },   // each frame; must not notify or setShared
-//     tick(bot, ctx, cx) {},        // optional: about once a second while this tab shows and
-//                                   //   the window is visible; read the core here (cx.spawn, cx.notify)
+//     tick(bot, ctx, cx) {},        // optional: once right after init (even in a hidden window),
+//                                   //   then about once a second while this tab shows and the window
+//                                   //   is visible; read the core here (cx.spawn, cx.notify)
 //     close(bot, ctx) {},           // optional: when the card closes
 //   };
 //
@@ -31,6 +32,7 @@
 // or a test adds one more with `registerTab(tab)` (same id: replaced).
 import settings from "../settings/tab.js";
 import soul from "../settings/soul.js";
+import pause from "../settings/pause.js";
 import conversations from "../conversations/tab.js";
 import routines from "../routines/tab.js";
 import skills from "../skills/tab.js";
@@ -53,4 +55,4 @@ export function tabsFor(bot) {
 /** A tab by id, or null. */
 export const tabById = (id) => registry.get(id) ?? null;
 
-for (const tab of [settings, soul, conversations, routines, skills]) registerTab(tab);
+for (const tab of [settings, soul, conversations, routines, skills, pause]) registerTab(tab);

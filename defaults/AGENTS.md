@@ -1152,7 +1152,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (required), `description`, `command` (required; what runs, through `sh`),
   `cwd` (default: the bot's folder), `agent` (`claude` | `codex` | `agy` |
   `pi` | `other`), `model`, `effort`, `account` (an id from `accounts.json`),
-  `permissions` (`ask` | `auto` | `full`), `paused`; unknown fields are kept.
+  `permissions` (`ask` | `auto` | `full`), `paused` (`yes`: nothing of it
+  starts); unknown fields are kept.
   Values are the text after the first colon, one line, no quotes:
 
   ```markdown
@@ -1168,8 +1169,12 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   ```
 
   Every bot folder shows in the panel, running or not (a gear opens its card;
-  a click on one that isn't running does too). With none, the panel offers
-  Import from Orca. The card is a window:
+  a click on one that isn't running does too; a paused one says so). With
+  none, the panel offers Import from Orca and New bot. **New bot** (+ in the
+  panel's header, the palette, `bots.new`) asks name, id (made from the name,
+  Cyrillic spelled in Latin: "[CTO] Колямба" is `cto-kolyamba`; correct it if
+  you like), purpose, agent, model and account, makes the folder and opens
+  its card. The card is a window:
   `openOverlay({ mod: "bots", kind: "window", key: "bot-card", props: { bot:
   "cto", tab: "settings" } })`. Its header: avatar, name, purpose, running or
   not, and **Open**: the bot's direct conversation. Until herdr-core runs
@@ -1187,17 +1192,32 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `--disable image_generation` (pictures only from the owner's button). **Soul and memory** edits SOUL.md
   and MEMORY.md. Saving refuses a file changed meanwhile (the bot edits its
   memory too); a new conversation uses the change, a running one keeps its own.
+  **Skills and MCP**: skills in `.agents/skills/<name>/` are on, in
+  `.agents/skills-off/<name>/` off (a switch moves them); the owner's shared
+  skills (`~/.agents/skills`) and any folder with a SKILL.md are added by a
+  link, and only a link is ever removed. MCP servers in `.agents/mcp.json`,
+  added by a command line or a URL. The card writes only `.agents/mcp.json`;
+  then `~/Developer/universal-harness/bin/uh sync <bot folder>` makes each
+  agent's files (`.mcp.json` link, `.agents/mcp_config.json`, the managed block
+  in `.codex/config.toml`), or, without the harness, a built-in generator
+  writes the same bytes and modes (0600, `.gitignore` lines when a server has
+  headers or env). **Pause**: `paused: yes` (Open refuses a paused bot until
+  herdr-core runs bots). A bot's own notifications come when the core has them.
   The ↓ in the panel's header opens **Import from Orca**: Orca's bots in
   `~/.orca/bots/` (read only), each copied into a new bot folder. Only what is
-  known: SOUL.md, MEMORY.md, `avatar.png`, the Markdown in `memory/`,
-  `skills/` (into `.agents/skills/`), the name and agent from `bot.json`; never
-  a link, a hidden file or a name that looks like a key, token, credential,
-  session or login. The rest under `memory/` and `skills/` is skipped and the
-  result says how many; Orca's AGENTS.md/CLAUDE.md, chats and items stay in
-  Orca. The copy keeps its memory apart from Orca's.
+  known: SOUL.md, MEMORY.md, `avatar.png`, Markdown and pictures (png, jpg,
+  gif, webp) in `memory/`, `skills/` (into `.agents/skills/`), the name and
+  agent from `bot.json`. Never a link, nothing hidden (a file or folder
+  starting with a dot: `.aws/`, `.git-credentials`, `.env`), nor a file whose
+  name speaks of a secret or a login (credential, token, password, secret,
+  `auth.json`, oauth, `session.json`, `api_key`, keys; any case); other folder
+  names don't matter (`authoring/`, `session-notes/`, `tokenizer/`). What's left
+  is listed by name after the import; Orca's AGENTS.md/CLAUDE.md, chats and
+  items stay in Orca. The copy keeps its memory apart from Orca's.
   The same from a shell or a key: `herdr-app do bots.import` (the window),
   `bots.import-<orca folder>` (that bot at once, then its card),
-  `bots.card-<id>` or `bots.card-<id>.<tab>`, `bots.open-<id>` (Open).
+  `bots.new` (the New bot window), `bots.card-<id>` or `bots.card-<id>.<tab>`,
+  `bots.open-<id>` (Open).
 
   The card's tabs are modules, so a mod adds one without touching the card
   (`mods/bots/card/tabs.js` has the full contract):
@@ -1205,7 +1225,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   ```js
   import { registerTab } from "./card/tabs.js"; // a file of your copy of the bots mod (mod.clone)
   registerTab({
-    id: "notes", title: "Notes", order: 50,          // Settings 10, Soul and memory 12, Conversations 20, Routines 30, Skills 40
+    id: "notes", title: "Notes", order: 50,          // Settings 10, Soul 12, Conversations 20, Routines 30, Skills 40, Pause 45
     when: (bot) => true,                             // optional
     init(bot, ctx) { ctx.state.n = 0; },             // optional, once, when first shown
     render(bot, ctx) { return div().id("bot-notes-body").child(bot.fields.name); },

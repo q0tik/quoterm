@@ -119,8 +119,8 @@ export function listBots(terminals, agents, mail, folders = []) {
 
 // What a bot's folder adds: its name from bot.md, purpose, avatar, a parse error.
 function fromFolder(f) {
-  if (!f) return { folder: false, description: "", avatar: null, error: null };
-  return { ...(f.name ? { name: f.name } : {}), folder: true, description: f.description ?? "", avatar: f.avatar ?? null, error: f.error ?? null };
+  if (!f) return { folder: false, description: "", avatar: null, error: null, paused: false };
+  return { ...(f.name ? { name: f.name } : {}), folder: true, description: f.description ?? "", avatar: f.avatar ?? null, error: f.error ?? null, paused: Boolean(f.paused) };
 }
 
 function kid(t, listed) {

@@ -230,6 +230,7 @@ export async function listFolders(root) {
       name: fields.name || id,
       description: fields.description ?? "",
       agent: fields.agent ?? null,
+      paused: /^(yes|true|1)$/i.test(fields.paused ?? ""),
       avatar: stamp && stamp !== "-" ? { path: join(dir, "avatar.png"), stamp } : null,
     });
   }

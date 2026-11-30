@@ -64,15 +64,17 @@ export async function listOrca(quotermRoot, orcaRoot = join(home(), ...ORCA_BOTS
 const LIST = `cd "$1" 2>/dev/null || exit 0
 for d in */; do d=\${d%/}; [ -f "$d/bot.json" ] || continue
   f() { [ -f "$d/$1" ] && [ ! -L "$d/$1" ] && echo 1 || echo 0; }
+  # Memory files the import takes: Markdown and pictures.
+  m() { if [ -d "$d/memory" ] && [ ! -L "$d/memory" ]; then (cd "$d/memory" && find . -type f | grep -Eic '\\.(md|png|jpe?g|gif|webp)$' || :); else echo 0; fi; }
   n() { [ -d "$d/$1" ] && [ ! -L "$d/$1" ] && (set -f; cd "$d/$1" && find . $2 | wc -l | tr -d ' ') || echo 0; }
-  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$(f SOUL.md)" "$(f MEMORY.md)" "$(f avatar.png)" "$(n memory '-type f -name *.md')" "$(n skills '-mindepth 1 -maxdepth 1 -type d')"
+  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$(f SOUL.md)" "$(f MEMORY.md)" "$(f avatar.png)" "$(m)" "$(n skills '-mindepth 1 -maxdepth 1 -type d')"
 done`;
 
 /**
  * Copies one Orca bot into `<quotermRoot>/<id>/`: its files (copy.sh), then
- * bot.md, AGENTS.md and the links. Resolves `{ id, dir, copied: [paths], skipped: n }`
- * (`skipped`: files under memory/ and skills/ left in Orca: not Markdown memory,
- * hidden, links or secret-looking);
+ * bot.md, AGENTS.md and the links. Resolves `{ id, dir, copied: [paths], skipped: [paths] }`
+ * (`skipped`: files left in Orca, as `memory/…` or `skills/…`: in memory/ not
+ * Markdown or a picture; links; names of secrets and logins);
  * rejects when the bot exists or the copy fails. `script` is copy.sh's path.
  */
 export async function importOne(orca, quotermRoot, script) {
@@ -89,6 +91,6 @@ export async function importOne(orca, quotermRoot, script) {
   return {
     id: orca.id, dir,
     copied: lines.filter((l) => l.startsWith("copied ")).map((l) => l.slice("copied ".length)),
-    skipped: Number(lines.find((l) => l.startsWith("skipped "))?.slice("skipped ".length)) || 0,
+    skipped: lines.filter((l) => l.startsWith("skipped ")).map((l) => l.slice("skipped ".length)),
   };
 }
