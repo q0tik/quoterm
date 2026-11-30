@@ -459,11 +459,58 @@ test("no answer from the core is tried again, at most once per look", async () =
   const s = await start({ overlay: "o1", thread: "th1" });
   assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 1);
   assert.equal(host.hcs.length, 2, "no look right after a failed ack");
-  assert.equal(s.view.sendError, null, "nothing to tell the owner yet");
+  assert.match(s.view.sendError, /isn't answering/);
   await poll(s);
   assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 2, "the next look tries again");
   down = false;
   await poll(s);
   assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 3);
   assert.equal(host.hcs.at(-1)[1], "ls", "after it went through, one look");
+  assert.equal(s.view.sendError, null, "the trouble is gone with it");
+});
+
+// What `hc mail ack … --json` prints when the core is restarting (exit 5, the error as JSON).
+const RESTARTING = {
+  code: 5,
+  stdout: "",
+  stderr: '{"error":{"hint":"run the command again; terminals kept running","kind":"unavailable","message":"the core restarted while this ran (an update?)"}}\n',
+};
+
+test("the core restarting (kind unavailable) is passing: ack is tried again on the next look, and the note goes once it works", async () => {
+  resetHost();
+  core(THREAD);
+  const ok = host.hc;
+  let restarting = true;
+  host.hc = async (args) => (args[1] === "ack" && restarting ? RESTARTING : ok(args));
+  const s = await start({ overlay: "o1", thread: "th1" });
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 1);
+  assert.equal(host.hcs.length, 2, "no look right after it failed");
+  assert.equal(s.view.sendError, "The core isn't answering, so this isn't marked read yet; trying again.");
+  await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 2, "once per look");
+  restarting = false;
+  await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 3);
+  assert.equal(s.view.sendError, null, "read now: nothing to say");
+  await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 3, "nothing left to mark");
+});
+
+test("a passing ack failure doesn't replace an answer's own error", async () => {
+  resetHost();
+  core(THREAD);
+  const ok = host.hc;
+  host.hc = async (args) => (args[1] === "ack" ? RESTARTING : ok(args));
+  const s = await start({ overlay: "o1", thread: "th1" });
+  s.view.sendError = "m3 was already answered: nothing new went out.";
+  await poll(s);
+  assert.equal(s.view.sendError, "m3 was already answered: nothing new went out.");
+});
+
+test("refusal: the core saying no holds; the core not answering passes", async () => {
+  const { refusal, AS_TERMINAL } = await import("../../../defaults/mods/mail/main.js");
+  for (const kind of ["unavailable", "busy", "unreachable", "io"]) assert.equal(refusal({ kind, error: "x" }), null, kind);
+  assert.equal(refusal({ error: "cannot run hc" }), null, "no answer at all");
+  assert.equal(refusal({ kind: "not_yours", error: "x" }), AS_TERMINAL);
+  assert.equal(refusal({ kind: "not_found", error: "no message" }), "The core refused: no message");
 });
