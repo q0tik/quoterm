@@ -527,4 +527,6 @@ fn accounts_copies_of_the_limits_mod_match_it() {
     // QUOTERM: the New menu starts agents on the registry's default account.
     let file = |p: &str| DEFAULT_MODS.iter().find(|(path, _)| *path == p).map(|(_, b)| *b).unwrap_or_else(|| panic!("no {p}"));
     assert!(file("new-menu/registry.js") == file("limits/lib/registry.js"), "defaults/mods/new-menu/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
+    // QUOTERM: the bot avatar draws on the same accounts (Codex's CODEX_HOME).
+    assert!(file("bots/avatar/registry.js") == file("limits/lib/registry.js"), "defaults/mods/bots/avatar/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
 }

@@ -3,10 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_VARIANTS, avatarFile, botFolder, botsRoot, configHome, isBotId, previewDir, previewKey, relativeToApp, variantFile, variantsDir,
-} from "../../../defaults/mods/bot-avatar/lib/paths.js";
-import { BEFORE, added, canUndo, chosen, dropped, effect, nextNumber, opened, undone } from "../../../defaults/mods/bot-avatar/lib/session.js";
+} from "../../../../defaults/mods/bots/avatar/paths.js";
+import { BEFORE, added, canUndo, chosen, dropped, effect, nextNumber, opened, undone } from "../../../../defaults/mods/bots/avatar/session.js";
 
-test("a bot's avatar goes in its folder under the core's config (bots plan §2.1)", () => {
+test("a bot's avatar goes in its folder under the core's config (bots plan §11.1)", () => {
   const config = configHome("", "/home/pat");
   assert.equal(config, "/home/pat/.config");
   assert.equal(configHome("/xdg/", "/home/pat"), "/xdg");
@@ -25,18 +25,19 @@ test("a folder handed over wins: the bot folder can move without touching the re
 });
 
 test("only a plan id names a folder: nothing outside the bots root", () => {
-  for (const bad of ["../x", "a/b", "CTO", "", null, "-a", "a--b"]) {
+  for (const bad of ["../x", "a/b", "CTO", "", null, "-a", "a".repeat(33)]) {
     assert.equal(isBotId(bad), false, String(bad));
     assert.equal(botFolder({ config: "/c", id: bad }), null);
   }
   assert.equal(isBotId("bot-2"), true);
+  assert.equal(isBotId("a".repeat(32)), true, "§11.1: up to 32");
 });
 
 test("previews live in the app's folder, where images can be shown from", () => {
-  assert.equal(previewDir("/app", "cto"), "/app/data/bot-avatar/preview/cto");
+  assert.equal(previewDir("/app", "cto"), "/app/data/bots/avatar-preview/cto");
   assert.equal(previewKey("cto", "/x"), "cto");
   assert.equal(previewKey(null, "/x/bots/My Bot"), "f-x-bots-My-Bot");
-  assert.equal(relativeToApp("/app/", "/app/data/bot-avatar/preview/cto/1-5.png"), "data/bot-avatar/preview/cto/1-5.png");
+  assert.equal(relativeToApp("/app/", "/app/data/bots/avatar-preview/cto/1-5.png"), "data/bots/avatar-preview/cto/1-5.png");
   assert.equal(relativeToApp("/app", "/elsewhere/1.png"), null);
 });
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
-export const MOD = join(HERE, "..", "..", "..", "defaults", "mods", "bot-avatar");
+export const MOD = join(HERE, "..", "..", "..", "..", "defaults", "mods", "bots", "avatar");
 export const FAKE = join(HERE, "fake-cli");
 
 function chunk(kind, body) {

@@ -3,18 +3,23 @@
 #
 #   avatar.sh list <bot folder> <preview dir>   the pictures in avatars/, then the avatar
 #   avatar.sh keep <bot folder>                 sets the current avatar aside (Undo's start)
-#   avatar.sh use <bot folder> <n>              avatars/<n>.png becomes avatar.png
+#   avatar.sh use <bot folder> <n>              avatars/<n>.png (and .txt) becomes avatar.png (.txt)
 #   avatar.sh restore <bot folder>              the avatar set aside comes back (or none)
 #   avatar.sh drop <bot folder> <n>...          removes pictures past the strip's 20
-#   avatar.sh import <bot folder> <png>         a picture from elsewhere (Orca) becomes avatar.png
+#   avatar.sh import <bot folder> <png> [text]  a picture from elsewhere (Orca) becomes avatar.png
+#
+# A picture's description sits beside it as .txt (bots plan §11.1): avatar.txt,
+# avatars/<n>.txt.
 #   avatar.sh bots <bots root> [orca bots dir]  the bots to choose from
 #
 # Prints JSON lines. avatar.png is replaced atomically (copy, then rename).
 cmd=$1
 folder=${2:-}
 AVATAR=avatar.png
+TEXT=avatar.txt
 VARIANTS=avatars
 BEFORE=.before.png
+BEFORE_TEXT=.before.txt
 NONE=.before-none
 
 die() { printf '{"ok":false,"detail":"%s"}\n' "$1"; exit 1; }
@@ -23,6 +28,10 @@ case $folder in /*) ;; *) die "the folder must be absolute" ;; esac
 
 put() { # <src> <dst>: an atomic copy
   cp "$1" "$2.tmp.$$" && mv "$2.tmp.$$" "$2"
+}
+
+text_from() { # <src .txt> <dst .txt>: the description goes with its picture, or none
+  if [ -f "$1" ]; then put "$1" "$2"; else rm -f "$2"; fi
 }
 
 case $cmd in
@@ -51,9 +60,10 @@ case $cmd in
     ;;
   keep)
     mkdir -p "$folder/$VARIANTS" || die "can't write to $folder"
-    rm -f "$folder/$VARIANTS/$BEFORE" "$folder/$VARIANTS/$NONE"
+    rm -f "$folder/$VARIANTS/$BEFORE" "$folder/$VARIANTS/$BEFORE_TEXT" "$folder/$VARIANTS/$NONE"
     if [ -f "$folder/$AVATAR" ]; then
       put "$folder/$AVATAR" "$folder/$VARIANTS/$BEFORE" || die "can't keep the avatar"
+      [ ! -f "$folder/$TEXT" ] || put "$folder/$TEXT" "$folder/$VARIANTS/$BEFORE_TEXT"
     else
       : >"$folder/$VARIANTS/$NONE"
     fi
@@ -64,13 +74,15 @@ case $cmd in
     case $n in '' | *[!0-9]*) die "not a picture number" ;; esac
     [ -f "$folder/$VARIANTS/$n.png" ] || die "no picture $n"
     put "$folder/$VARIANTS/$n.png" "$folder/$AVATAR" || die "can't write the avatar"
+    text_from "$folder/$VARIANTS/$n.txt" "$folder/$TEXT"
     printf '{"ok":true}\n'
     ;;
   restore)
     if [ -f "$folder/$VARIANTS/$BEFORE" ]; then
       put "$folder/$VARIANTS/$BEFORE" "$folder/$AVATAR" || die "can't write the avatar"
+      text_from "$folder/$VARIANTS/$BEFORE_TEXT" "$folder/$TEXT"
     elif [ -f "$folder/$VARIANTS/$NONE" ]; then
-      rm -f "$folder/$AVATAR"
+      rm -f "$folder/$AVATAR" "$folder/$TEXT"
     else
       die "nothing set aside"
     fi
@@ -80,7 +92,7 @@ case $cmd in
     shift 2
     for n in "$@"; do
       case $n in '' | *[!0-9]*) continue ;; esac
-      rm -f "$folder/$VARIANTS/$n.png"
+      rm -f "$folder/$VARIANTS/$n.png" "$folder/$VARIANTS/$n.txt"
     done
     printf '{"ok":true}\n'
     ;;
@@ -90,6 +102,7 @@ case $cmd in
     [ "$(od -An -tx1 -N8 "$src" | tr -d ' \n')" = 89504e470d0a1a0a ] || die "not a PNG"
     mkdir -p "$folder" || die "can't write to $folder"
     put "$src" "$folder/$AVATAR" || die "can't write the avatar"
+    if [ -n "${4:-}" ]; then printf '%s\n' "$4" >"$folder/$TEXT"; else rm -f "$folder/$TEXT"; fi
     printf '{"ok":true}\n'
     ;;
   bots)

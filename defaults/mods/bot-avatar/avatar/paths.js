@@ -1,20 +1,20 @@
 // QUOTERM: where a bot's avatar lives. Pure.
 //
-// The bots plan (quoterm-core docs/plans/bots.md §2.1, §5.3) puts a bot in
-// `$XDG_CONFIG_HOME/herdr-core/bots/<id>/`: its avatar is `avatar.png`, the
-// pictures made for it `avatars/<n>.png`. That folder isn't settled yet, so
-// this file is the only place that names it; a caller can also hand over the
-// folder itself (the mod's `folder` prop).
+// The bots plan's frozen folder (quoterm-core docs/plans/bots.md §11.1):
+// `$XDG_CONFIG_HOME/herdr-core/bots/<id>/`, with `avatar.png` + `avatar.txt`
+// (the picture and the description it was made from) and `avatars/<n>.png`
+// + `<n>.txt`. The card hands over the folder (`bot.dir`, from the settings'
+// lib/botfiles.js); the root and id here are only for a caller without one.
 
 export const BOTS_DIR = "herdr-core/bots";
 export const AVATAR = "avatar.png";
 export const VARIANTS = "avatars";
 /** Pictures kept per bot, as Orca keeps a session's (generated-avatar-descriptions.ts). */
 export const MAX_VARIANTS = 20;
-// What a bot folder is called: the plan's id, `[a-z0-9-]`.
-const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+// What a bot folder is called (§11.1).
+const ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
-export const isBotId = (id) => typeof id === "string" && id.length <= 64 && ID.test(id);
+export const isBotId = (id) => typeof id === "string" && ID.test(id);
 
 /** `$XDG_CONFIG_HOME` when set (absolute), else `~/.config`. */
 export function configHome(xdgConfigHome, home) {
@@ -35,7 +35,7 @@ export const variantsDir = (folder) => `${folder}/${VARIANTS}`;
 export const variantFile = (folder, n) => `${variantsDir(folder)}/${n}.png`;
 
 /** Images show only from the app's folder: the mod keeps copies of a bot's pictures there. */
-export const previewDir = (appHome, key) => `${appHome}/data/bot-avatar/preview/${key}`;
+export const previewDir = (appHome, key) => `${appHome}/data/bots/avatar-preview/${key}`;
 /** The preview folder's name for a bot folder: its id, or a safe name made of its path. */
 export const previewKey = (id, folder) => (isBotId(id) ? id : `f-${String(folder).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(-60)}`);
 /** A preview's path for the image's own path: relative to the app's folder, as `image()` takes it. */

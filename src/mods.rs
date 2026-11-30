@@ -2304,6 +2304,21 @@ mod tests {
         }
     }
 
+    // QUOTERM: the bot avatar window (`bot-avatar`) carries the bots mod's
+    // avatar block as a copy, since a mod imports only its own files.
+    #[test]
+    fn the_bot_avatar_window_carries_an_exact_copy_of_the_bots_avatar_block() {
+        let file = |p: &str| DEFAULT_MODS.iter().find(|(path, _)| *path == p).map(|(_, b)| *b);
+        let originals: Vec<&str> = DEFAULT_MODS.iter().map(|(p, _)| *p).filter(|p| p.starts_with("bots/avatar/") && p.ends_with(".js") && !p[12..].contains('/')).collect();
+        assert!(originals.len() >= 9, "{originals:?}");
+        for original in originals {
+            let copy = format!("bot-avatar/avatar/{}", &original[12..]);
+            assert!(file(&copy) == file(original), "defaults/mods/{copy} differs from defaults/mods/{original}: copy it again");
+        }
+        let copies = DEFAULT_MODS.iter().filter(|(p, _)| p.starts_with("bot-avatar/avatar/")).count();
+        assert_eq!(copies, DEFAULT_MODS.iter().filter(|(p, _)| p.starts_with("bots/avatar/") && p.ends_with(".js") && !p[12..].contains('/')).count(), "bot-avatar/avatar/ has a file bots/avatar/ hasn't");
+    }
+
     // QUOTERM: the limits mod ships, and a usage-limits mod someone installed
     // by hand (the one it is forked from) is left exactly as it was.
     #[test]

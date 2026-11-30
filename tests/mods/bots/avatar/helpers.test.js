@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FAKE, MOD, avatar, calls, generate, png, pngSize, scratch, world } from "./_util.js";
-import { agyPrompt, codexPrompt } from "../../../defaults/mods/bot-avatar/lib/prompt.js";
+import { agyPrompt, codexPrompt } from "../../../../defaults/mods/bots/avatar/prompt.js";
 
 const PROMPT = codexPrompt("Технический директор. pixel art");
 

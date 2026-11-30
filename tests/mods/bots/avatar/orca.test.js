@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { scratch } from "./_util.js";
-import { descriptionFrom, descriptionQuery, orcaBot, orcaBotsDir, orcaStateDb } from "../../../defaults/mods/bot-avatar/lib/orca.js";
-import { accountHome, accountsFor, failureText, pickAccount } from "../../../defaults/mods/bot-avatar/lib/providers.js";
+import { descriptionFrom, descriptionQuery, orcaBot, orcaBotsDir, orcaStateDb } from "../../../../defaults/mods/bots/avatar/orca.js";
+import { accountHome, accountsFor, failureText, pickAccount } from "../../../../defaults/mods/bots/avatar/providers.js";
 
 const BOT = '{"id":"09194cc0-2e2e-4d37-a3f5-48961e663416","name":"[CTO] Колямба","avatar":"upload:4dc820eb6aeb3c2b","agent":"claude"}';
 

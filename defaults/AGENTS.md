@@ -1110,6 +1110,27 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   → Bots says what's missing. `layout.toggle {id: "bots"}` on a key hides
   and shows the left block until the next start.
 
+- Bot avatars (Quoterm): `mods/bots/avatar/` draws a bot's avatar with an
+  image agent through the person's own subscription, never an API key:
+  ChatGPT through `codex exec` and its `image_gen` tool (on the Codex account
+  chosen from Settings → Accounts: that account's `CODEX_HOME`), or Google
+  through `agy -p` and its `generate_image` tool (a plan without an image
+  model says so and offers Codex). The prompt is Orca's, word for word, with
+  the description as its subject and a "pixel art" chip on by default. Only
+  Generate / Another variant runs an agent, one picture per press (it spends
+  the subscription's limit). The picture is cropped square and saved as a
+  512×512 PNG in the bot's folder (`$XDG_CONFIG_HOME/herdr-core/bots/<id>/`):
+  `avatar.png` + `avatar.txt` (its description), every picture made as
+  `avatars/<n>.png` + `<n>.txt` (20 kept); any can be chosen, and Undo puts the
+  earlier avatar back. "Description from Orca" reads the description an Orca
+  bot of the same name was drawn from (Orca's `generatedAvatarDescriptions`,
+  read only) and takes its `avatar.png` where the bot has none. The bot
+  card's Profile section embeds it (`init`/`render`/`close(bot, ctx)` in
+  `view.js`); until then the palette's "Bot avatar" (`mod.open {name:
+  "bot-avatar"}`) opens it in a window that lists the bots, and that window
+  takes `bot-avatar.generate`, `.undo`, `.choose-<n>`, `.provider-codex`,
+  `.provider-agy`, `.pick-<quoterm|orca>-<id>`.
+
 ### Accounts (Quoterm)
 
 Settings → Accounts can add more Claude accounts. Add asks a name, makes the

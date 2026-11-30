@@ -2,12 +2,13 @@
 # QUOTERM: one picture for a bot's avatar, made by an image agent the person
 # is signed in to, through their subscription (no API key).
 #
-#   generate.sh codex|agy <variants dir> <preview dir> [CODEX_HOME]  <prompt on stdin>
+#   generate.sh codex|agy <variants dir> <preview dir> [CODEX_HOME] [description]  <prompt on stdin>
 #
 # Runs the agent once in an empty temp folder, as Orca does
 # (src/main/avatar-generation/avatar-image-agent-run.ts), takes the image it
 # saved, crops it square from the centre, scales it to a 512×512 PNG, and
-# saves it as the next <n>.png in the variants folder, with a copy in the
+# saves it as the next <n>.png in the variants folder (with the description it
+# was made from as <n>.txt, bots plan §11.1), and a copy in the
 # preview folder (the app shows images only from its own folder). Prints one
 # JSON line: {"ok":true,"n":3,"file":"…","preview":"…"} or
 # {"ok":false,"error":"<kind>","detail":"…"}. Kinds: not-installed,
@@ -25,6 +26,7 @@ provider=$1
 variants=$2
 previews=$3
 account=${4:-}
+description=${5:-}
 
 say() { printf '%s\n' "$1"; exit 0; }
 json_text() { printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g' | cut -c1-"$MAX_DETAIL"; }
@@ -160,6 +162,7 @@ last=$(ls "$variants" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.png$/\1/p' | sor
 n=$((${last:-0} + 1))
 file="$variants/$n.png"
 cp "$tmp/avatar.png" "$file.tmp" && mv "$file.tmp" "$file" || fail failed "can't write $file"
+if [ -n "$description" ]; then printf '%s\n' "$description" >"$variants/$n.txt"; else rm -f "$variants/$n.txt"; fi
 preview="$previews/$n-$(date +%s).png"
 cp "$file" "$preview" 2>/dev/null || preview=""
 say "{\"ok\":true,\"provider\":\"$provider\",\"n\":$n,\"file\":\"$(json_text "$file")\",\"preview\":\"$(json_text "$preview")\"}"

@@ -3,7 +3,7 @@
 // avatars come out in the same style as the ones the owner made in Orca.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_DESCRIPTION_CHARS, PIXEL_ART, agyPrompt, avatarPrompt, codexPrompt, hasStyle, subject } from "../../../defaults/mods/bot-avatar/lib/prompt.js";
+import { MAX_DESCRIPTION_CHARS, PIXEL_ART, agyPrompt, avatarPrompt, codexPrompt, hasStyle, subject } from "../../../../defaults/mods/bots/avatar/prompt.js";
 
 // Copied from Orca 1.4.280 (orca-ref 97b3279a), lines 5-11, joined by one space.
 const ORCA = "Use your image generation tool to create exactly one image, then stop. It is a profile avatar for an AI assistant in a chat app, shown small and cropped to a circle, so it must read instantly at thumbnail size. Subject: [CTO] Колямба. Технический директор. Очень уверенный в себе, скуфоватый. pixel art Make it a square 1:1 image with the subject centered and filling most of the frame, on a simple uncluttered background that runs to the edges. Use a stylized character illustration with bold readable shapes and a limited palette, unless the subject names another art style. Do not draw a circle, badge, border or frame. No text, letters, logos, watermarks or interface elements. Do not run shell commands or edit files.";
