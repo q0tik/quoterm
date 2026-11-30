@@ -41,12 +41,19 @@ export function showMail(thread) {
 /** Why the core refuses the owner's mail from this app, in words. */
 export const AS_TERMINAL = "Quoterm was started inside a terminal of the core (HC_TERMINAL_ID is set), so the core takes its mail for that terminal's. Start Quoterm from the Dock or your launcher to write as yourself.";
 
-/** A refusal from the core (it answered, with a kind) holds until something
- *  changes outside the window: said once, not retried. No answer at all (the
- *  core restarting, a slow machine) is tried again on the next look. */
+/** Kinds that say the core couldn't answer now (`unavailable`: it is starting,
+ *  restarting or stopped; `busy`; a machine `unreachable`; `io`): it will again. */
+const PASSING = new Set(["unavailable", "busy", "unreachable", "io"]);
+
+/** Said while a passing failure keeps mail from being marked read. */
+export const PASSING_ACK = "The core isn't answering, so this isn't marked read yet; trying again.";
+
+/** A refusal from the core (it answered no, with any other kind) holds until
+ *  something changes outside the window: said once, not retried. A passing
+ *  failure, or no answer at all, is null: tried again on the next look. */
 export function refusal(r) {
   if (r.kind === "not_an_agent" || r.kind === "not_yours") return AS_TERMINAL;
-  return r.kind ? `The core refused: ${r.error}` : null;
+  return r.kind && !PASSING.has(r.kind) ? `The core refused: ${r.error}` : null;
 }
 
 export default class Mail extends View {
@@ -87,6 +94,8 @@ export default class Mail extends View {
     // Each conversation (and the new letter) keeps its own draft.
     this.drafts = new Map();
     this.ackRefused = null;
+    // A passing failure to mark mail read, shown until an ack goes through.
+    this.ackTrouble = null;
     this.sending = false;
     this.sendError = null;
     this.acking = false;
@@ -170,8 +179,18 @@ export default class Mail extends View {
     cx.spawn(async (next) => {
       const r = await core.ack(ids);
       this.acking = false;
-      if (r.ok) this.poll(next);
-      else if (refusal(r)) this.ackRefused = this.sendError = refusal(r);
+      if (r.ok) {
+        if (this.ackTrouble && this.sendError === this.ackTrouble) this.sendError = null;
+        this.ackTrouble = null;
+        this.poll(next);
+      } else if (refusal(r)) {
+        this.ackRefused = this.sendError = refusal(r);
+      } else {
+        // The next look tries again, not sooner.
+        const was = this.ackTrouble;
+        this.ackTrouble = PASSING_ACK;
+        if (!this.sendError || this.sendError === was) this.sendError = this.ackTrouble;
+      }
       next.notify();
     });
   }
@@ -199,7 +218,7 @@ export default class Mail extends View {
   go(screen, thread) {
     const was = this.draftKey();
     if (was) this.drafts.set(was, this.draft.value());
-    if (this.draftKey(screen, thread) !== was) this.sendError = this.ackRefused;
+    if (this.draftKey(screen, thread) !== was) this.sendError = this.ackRefused ?? this.ackTrouble;
     this.screen = screen;
     this.thread = thread;
     this.draft.set_value(this.drafts.get(this.draftKey()) ?? "");
