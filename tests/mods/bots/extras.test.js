@@ -242,3 +242,24 @@ test("a stale bot.md isn't overwritten by a switch", async () => {
   assert.match(texts(byId(tree(), "bot-notify-error")).join(""), /stale/);
   assert.equal("paused" in bf.parseBotMd(readFileSync(join(root, "cto/bot.md"), "utf8")).fields, false);
 });
+
+test("the bot's own skill is never deleted: only a link is removed", async () => {
+  const dir = join(root, "cto");
+  mkdirSync(join(dir, ".agents/skills/spec"), { recursive: true });
+  writeFileSync(join(dir, ".agents/skills/spec/SKILL.md"), "# spec\n");
+  await assert.rejects(ex.unlinkSkill(dir, "spec", true), /only a linked skill/);
+  assert.ok(existsSync(join(dir, ".agents/skills/spec/SKILL.md")));
+});
+
+test("MCP: an mcp.json changed by hand since it was read isn't overwritten", async () => {
+  const dir = join(root, "cto");
+  const { v, tree } = await tab("skills");
+  writeFileSync(join(dir, ".agents/mcp.json"), '{"mcpServers": {"mine": {"command": "x"}}}\n');
+  const st = v.screen.ctxs.get("skills").state;
+  st.name.type("github", fakeCx());
+  st.line.type("npx gh", fakeCx());
+  await click(byId(tree(), "bot-mcp-add"));
+  assert.match(texts(byId(tree(), "bot-mcp-error")).join(""), /stale/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, ".agents/mcp.json"), "utf8")), { mcpServers: { mine: { command: "x" } } });
+  assert.ok(byId(tree(), "bot-mcp-mine"), "and now shows the hand-made one");
+});
