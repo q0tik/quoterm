@@ -2,7 +2,8 @@
 // brings, the warning that the copy keeps its memory apart, and Import.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, openOverlay, theme } from "herdr";
+import { closeOverlay, theme } from "herdr";
+import { openWindow } from "../lib/windows.js";
 import { avatarAsset, botsRoot } from "../lib/botfiles.js";
 import { APART, copyScript, importOne, listOrca } from "./orca.js";
 import { button, control, iconButton, tile } from "../card/kit.js";
@@ -10,7 +11,7 @@ import { button, control, iconButton, tile } from "../card/kit.js";
 export const IMPORT = { kind: "window", key: "bots-import", width: 640, height: 560 };
 
 /** Opens the Import from Orca window. */
-export const openImport = () => openOverlay({ mod: "bots", ...IMPORT, props: { import: true } });
+export const openImport = (sleep = null) => openWindow({ mod: "bots", ...IMPORT, props: { import: true } }, sleep);
 
 /** What an Orca bot brings, in words. */
 export function brings(b) {

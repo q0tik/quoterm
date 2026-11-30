@@ -4,17 +4,18 @@
 // file only reads the bot, keeps each tab's state and draws the frame.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, hc, home, openOverlay, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
+import { agents, checking, closeOverlay, hc, home, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import { botsRoot, listFolders, readBot, settingsOf, avatarAsset } from "../lib/botfiles.js";
 import { directOf, openDirect } from "../lib/open.js";
+import { openWindow } from "../lib/windows.js";
 import { tabById, tabsFor } from "./tabs.js";
 import { button, control, iconButton, tile } from "./kit.js";
 
 export const CARD = { kind: "window", key: "bot-card", width: 900, height: 0.9 };
 
 /** Opens a bot's card on a tab ("settings" by default); an open card switches to it. */
-export function openCard(bot, tab = "settings") {
-  return openOverlay({ mod: "bots", ...CARD, props: { bot, tab } });
+export function openCard(bot, tab = "settings", sleep = null) {
+  return openWindow({ mod: "bots", ...CARD, props: { bot, tab } }, sleep);
 }
 
 /** Reads what the card shows of a bot: its files, its listing and its settings. */

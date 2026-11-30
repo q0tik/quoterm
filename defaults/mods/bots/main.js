@@ -40,12 +40,18 @@ function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
+// A window opened from a click: through cx.spawn, so the one it replaces can go first (see lib/windows.js).
+function later(cx, open) {
+  if (cx?.spawn) cx.spawn(async (next) => open((ms) => next.sleep(ms)));
+  else open(null);
+}
+
 /** Opens a bot's (or a helper's) terminal: its pane, or a peek when it has none.
  *  A bot with nothing running opens its card. */
-export function openTerminal(b) {
+export function openTerminal(b, cx = null) {
   if (b.pane) run("pane.focus", { pane: b.pane });
   else if (b.address) run("terminal.peek", { terminal: b.address });
-  else if (b.folder) openCard(b.id, "settings");
+  else if (b.folder) later(cx, (sleep) => openCard(b.id, "settings", sleep));
 }
 
 /** Opens a conversation in the Mail window, through the mail mod's bar. */
@@ -86,18 +92,18 @@ export default class Bots extends View {
     const choice = pref(shared(PREF));
     if (!(choice.enabled && choice.place === this.place)) return;
     try {
-      if (c === "import") openImport();
+      if (c === "import") await openImport((ms) => cx.sleep(ms));
       else if (c.startsWith("import-")) {
         const root = await botsRoot();
         const b = (await listOrca(root)).find((x) => x.folder === c.slice("import-".length));
         if (!b) throw new Error(`no Orca bot ${c.slice("import-".length)} in ~/.orca/bots`);
         await importOne(b, root, copyScript());
         await this.readFolders(root);
-        openCard(b.id, "settings");
+        await openCard(b.id, "settings", (ms) => cx.sleep(ms));
       } else if (c.startsWith("card-")) {
         // card-<id>, or card-<id>.<tab>
         const [id, tab] = c.slice("card-".length).split(".");
-        openCard(id, tab || "settings");
+        await openCard(id, tab || "settings", (ms) => cx.sleep(ms));
       }
       else if (c.startsWith("open-")) {
         const root = await botsRoot();
@@ -207,7 +213,7 @@ export default class Bots extends View {
       .when(b.focused, (el) => el.bg(t.selected))
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click(() => openTerminal(b))
+      .on_click((_e, cx) => openTerminal(b, cx))
       .child(
         div()
           .id(`bot-fold-${b.id}`)
@@ -236,7 +242,7 @@ export default class Bots extends View {
         .tooltip("The bot's card: settings, soul and memory")
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          openCard(b.id, "settings");
+          later(cx, (sleep) => openCard(b.id, "settings", sleep));
         })
         .child(svg("mods/workspace-chrome/settings.svg").size(12))))
       .child(this.status(t, shown));
@@ -308,7 +314,7 @@ export default class Bots extends View {
         .when(b.focused, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
         .tooltip(b.name)
-        .on_click(() => openTerminal(b))
+        .on_click((_e, cx) => openTerminal(b, cx))
         .child(this.face(t, b, 14))
         .child(this.status(t, urgent(b), true))));
   }
@@ -344,7 +350,7 @@ export default class Bots extends View {
           .cursor_pointer()
           .hover((s) => s.text_color(t.foreground))
           .tooltip("Import bots from Orca")
-          .on_click(() => openImport())
+          .on_click((_e, cx) => later(cx, (sleep) => openImport(sleep)))
           .child(svg("mods/bots/import.svg").size(13)),
       )
       .child(
@@ -381,7 +387,7 @@ export default class Bots extends View {
           .font_medium()
           .cursor_pointer()
           .hover((s) => s.opacity(0.88))
-          .on_click(() => openImport())
+          .on_click((_e, cx) => later(cx, (sleep) => openImport(sleep)))
           .child(svg("mods/bots/import.svg").size(12).text_color(t.muted))
           .child("Import from Orca"),
       );

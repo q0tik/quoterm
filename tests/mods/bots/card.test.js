@@ -185,3 +185,14 @@ test("a bot.md the core would refuse: the card says so and Open is off", async (
   assert.ok(texts(byId(t, "bot-card-note")).join("").includes("bot.md has no command"));
   assert.equal(byId(t, "bot-card-open").handlers.on_click, undefined);
 });
+
+test("opening a card again closes the open one first (a replaced window would lose its reads)", async () => {
+  host.overlays.length = 0;
+  const slept = [];
+  await openCard("cto");
+  await openCard("cto", "soul", async (ms) => { slept.push(ms); });
+  assert.deepEqual(slept, [150], "the closed one goes before the new one opens");
+  assert.deepEqual(host.closed, ["o1"], "the first card closed");
+  assert.equal(host.overlays.length, 2);
+  assert.equal(host.shared["quoterm.bots.windows"]["bot-card"].id, "o2");
+});

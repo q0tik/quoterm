@@ -90,7 +90,8 @@ function agentRows(t, bot, state, registry) {
   }
   rows.push(row(t, "Working folder", "Empty: the bot's own folder.", field(t, "bot-settings-cwd", state.inputs.cwd)));
   const command = buildCommand(s, registry, home());
-  rows.push(row(t, "Final command", s.agent === "codex"
+  // First, so it shows without scrolling: exactly what a new conversation runs.
+  rows.unshift(row(t, "Final command", s.agent === "codex"
     ? "What the core runs. Codex bots can't draw pictures themselves: --disable image_generation."
     : "What the core runs for a new conversation.", mono(t, "bot-settings-command", command || "—")));
   return rows;
