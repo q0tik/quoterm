@@ -49,3 +49,37 @@ export async function removeRoutine(dir, name) {
   const r = windows() ? await exec("cmd", ["/c", "del", "/q", routinePath(dir, name)]) : await exec("rm", ["-f", "--", routinePath(dir, name)]);
   if (r.code !== 0) throw new Error((r.stderr || `rm exited ${r.code}`).trim());
 }
+
+// Who made each routine and when (§6.4): in a git folder the commit that
+// added the file (its author), else the file's birth time (its change time
+// where the file system keeps none). GNU stat first: BSD stat -f means
+// something else there.
+const ORIGINS = `cd "$1" 2>/dev/null || exit 0
+shift
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git=1 || git=0
+for n in "$@"; do f="routines/$n.md"; [ -f "$f" ] || continue
+  line=""
+  [ $git = 1 ] && line=$(git log --diff-filter=A --follow --format='%an%x09%at' -- "$f" 2>/dev/null | tail -n 1)
+  if [ -n "$line" ]; then printf '%s\\t%s\\n' "$n" "$line"; continue; fi
+  b=$(stat -c %W "$f" 2>/dev/null || stat -f %B "$f" 2>/dev/null)
+  case "$b" in ''|0|-*) b=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) ;; esac
+  printf '%s\\t\\t%s\\n' "$n" "$b"
+done`;
+
+/**
+ * `{ <name>: { by, at_ms } }` for these routines: `by` the git author who
+ * added the file, or null when the folder isn't a git repository (then
+ * `at_ms` is the file's birth). Windows: none yet (no sh to ask).
+ */
+export async function routineOrigins(dir, names) {
+  if (!dir || !names.length || windows()) return {};
+  const r = await exec("sh", ["-c", ORIGINS, "sh", dir, ...names.filter((n) => NAME.test(n))]).catch(() => null);
+  if (!r || r.code !== 0) return {};
+  const out = {};
+  for (const line of r.stdout.split("\n")) {
+    const [name, by, at] = line.split("\t");
+    const s = Number(at);
+    if (NAME.test(name ?? "") && s > 0) out[name] = { by: by || null, at_ms: s * 1000 };
+  }
+  return out;
+}

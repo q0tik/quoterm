@@ -12,12 +12,14 @@ import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import * as core from "../conversations/core.js";
 import { when } from "../conversations/model.js";
 import { button, control, row, section, segmented } from "../card/kit.js";
-import { DEFAULTS, NAME, SCHEDULES, check, lastMark, merge, newRoutine, parseRoutine, runMark, runs, writeRoutine } from "./model.js";
-import { listRoutineFiles, removeRoutine, saveRoutine } from "./files.js";
+import { DEFAULTS, NAME, SCHEDULES, lastMark, merge, newRoutine, originText, parseRoutine, runMark, runs, writeRoutine } from "./model.js";
+import { listRoutineFiles, removeRoutine, routineOrigins, saveRoutine } from "./files.js";
 
 export function init(_bot, ctx) {
   Object.assign(ctx.state, {
     files: null, filesError: null,
+    // Who made each routine and when: name -> { by, at_ms }; asked once per name.
+    origins: {}, asked: new Set(),
     lastPoll: 0, polling: false,
     // Routines whose history is open, and their letters: name -> { data, error }.
     history: new Set(), mail: new Map(),
@@ -49,7 +51,12 @@ export async function refresh(bot, ctx, now = Date.now()) {
     core.readBot(bot.id, { hc: ctx.hc, now }),
   ]);
   s.files = files ?? [];
-  const list = merge(s.files, f.data?.routines);
+  const fresh = s.files.map((x) => x.name).filter((n) => !s.asked.has(n));
+  if (fresh.length) {
+    for (const n of fresh) s.asked.add(n);
+    Object.assign(s.origins, await routineOrigins(bot.dir, fresh));
+  }
+  const list = merge(s.files, f.data?.routines, s.origins);
   await Promise.all(list.filter((r) => s.history.has(r.name) && r.thread).map(async (r) => {
     const got = await core.conversationMail(address(bot, r), ctx.hc);
     const old = s.mail.get(r.name);
@@ -106,7 +113,7 @@ export function edited(e) {
   const once = e.once.value().trim();
   const changes = { every: once ? null : every, once: once || null, missed: e.fields.missed, fresh: e.fields.fresh, notify: e.fields.notify, enabled: e.fields.enabled };
   const text = writeRoutine(e.base, changes, e.body.value());
-  const err = check(parseRoutine(text).fields);
+  const err = parseRoutine(text).error;
   return err ? { error: err } : { name, text };
 }
 
@@ -162,9 +169,11 @@ function routineRow(t, bot, ctx, r, now) {
   if (r.enabled && r.next_ms) sub.push(`next ${when(r.next_ms, now)}`);
   if (!r.enabled) sub.push("off");
   if (r.fields.fresh === "no") sub.push("continues the last conversation");
+  const origin = originText(r.origin, now);
+  if (origin) sub.push(origin);
   const lines = [
     h_flex().id(id).w_full().py(8).gap(10).items_center()
-      .child(toggle(t, `${id}-enabled`, r.enabled, (_e, cx) => toggleEnabled(bot, ctx, cx, r), busy || Boolean(r.error && !r.fields.every && !r.fields.once)))
+      .child(toggle(t, `${id}-enabled`, r.enabled, (_e, cx) => toggleEnabled(bot, ctx, cx, r), busy || Boolean(r.error && !r.fields.every && !r.fields.once && !r.fields.on)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().truncate().text_size(12.5).font_medium().text_color(r.enabled ? t.foreground : t.muted).child(r.name))
         .child(div().truncate().text_size(11.5).text_color(t.dim).child(sub.join(" · "))))
@@ -193,13 +202,15 @@ function history(t, bot, ctx, r, now) {
   if (!got?.data) return box.child(div().text_size(12).text_color(got?.error ? t.blocked : t.dim).child(got?.error ? `Can't read its runs: ${got.error}` : "Loading runs…"));
   const list = runs(got.data.messages, address(bot, r));
   if (!list.length) return box.child(div().text_size(12).text_color(t.dim).child("No runs yet."));
-  return box.children(list.slice(0, 20).map((run) => {
-    const m = runMark(run);
-    const answer = run.answers[run.answers.length - 1]?.text ?? run.notes[run.notes.length - 1]?.text ?? "";
-    return h_flex().id(`${id}-${run.id}`).gap(8).items_start().text_size(12)
-      .child(div().w(110).flex_none().text_color(t.dim).child(when(run.at, now)))
-      .child(div().w(130).flex_none().text_color(TONE(t, m.tone)).child(m.text))
-      .child(div().flex_1().min_w(0).text_color(t.foreground).child(String(answer).split("\n").find((l) => l.trim()) ?? ""));
+  return box.children(list.slice(0, 20).map((entry) => {
+    const m = runMark(entry);
+    const said = entry.kind === "run"
+      ? entry.answers[entry.answers.length - 1]?.text ?? ""
+      : String(entry.text).replace(/^routine (skipped \([^)]*\)|failed):?\s*/, "");
+    return h_flex().id(`${id}-${entry.id}`).gap(8).items_start().text_size(12)
+      .child(div().w(110).flex_none().text_color(t.dim).child(when(entry.at, now)))
+      .child(div().w(150).flex_none().text_color(TONE(t, m.tone)).child(m.text))
+      .child(div().flex_1().min_w(0).text_color(entry.kind === "run" ? t.foreground : t.muted).child(String(said).split("\n").find((l) => l.trim()) ?? ""));
   }));
 }
 
@@ -241,7 +252,7 @@ export function render(bot, ctx, now = Date.now()) {
   const f = core.feedOf(bot.id);
   const root = v_flex().id("bot-routines").w_full().gap(2).text_size(12.5);
   if (s.files == null) return root.child(div().p(4).text_color(t.dim).child("Loading routines…"));
-  const list = merge(s.files, f.data?.routines);
+  const list = merge(s.files, f.data?.routines, s.origins);
   const off = f.unsupported || (f.data && !Array.isArray(f.data.routines));
   return root
     .child(h_flex().gap(8).items_center()

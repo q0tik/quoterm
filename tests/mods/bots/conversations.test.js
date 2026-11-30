@@ -210,7 +210,37 @@ test("the buttons on a forgotten letter: remind again, no answer needed, restart
   await click("bot-conversations-restart-m42");
   const acts = calls().filter((c) => /nudge|ack|restart/.test(c));
   assert.deepEqual(acts, ["mail nudge m42 --json", "mail ack m42 --for bot:cto#th13 --json", "bots restart cto th13 --json"]);
-  assert.match(ctx.state.note.text, /Restarting the conversation/);
+  assert.match(ctx.state.note.text, /Restarting its agent/);
+});
+
+test("a forgotten letter in direct: Remind again and No answer needed, never a restart (it would archive the letter)", async () => {
+  const bot2 = clone(CTO);
+  bot2.conversations[0].owed = 1;
+  const forgotten = { messages: [{ id: "m5", thread: "th7", from: "owner", to: "bot:cto#th7", text: "Ты забыл", state: "delivered", created_ms: 1796099000000, owed_ms: 1796099100000, forgotten_ms: 1796099700000 }] };
+  coreWith({ "bots show": ok(bot2), "mail ls --conversation bot:cto#th7": ok(forgotten), "mail ls --conversation bot:cto#th13": ok({ messages: [] }) });
+  await tick();
+  const t = tree();
+  assert.ok(byId(t, "bot-conversations-owed-m5"), "it shows under No answer");
+  assert.ok(byId(t, "bot-conversations-nudge-m5") && byId(t, "bot-conversations-ack-m5"));
+  assert.equal(byId(t, "bot-conversations-restart-m5"), null);
+  assert.deepEqual(model.forgottenActions({ id: "m5" }, CTO.conversations[0]).map((a) => a.key), ["nudge", "ack"]);
+  assert.deepEqual(model.forgottenActions({ id: "m42" }, CTO.conversations[1]).map((a) => a.key), ["nudge", "ack", "restart"]);
+  assert.match(model.forgottenActions({ id: "m42" }, CTO.conversations[1])[2].tip, /conversation and its letters stay/);
+});
+
+test("owed counts as the core counts it: a letter queued again after the agent slept is still owed", () => {
+  const c = CTO.conversations[1];
+  const mail = { messages: [
+    { id: "m1", thread: "th13", from: "owner", to: c.address, text: "a", state: "queued", created_ms: 1, owed_ms: 2 },
+    { id: "m2", thread: "th13", from: "owner", to: c.address, text: "b", state: "delivered", created_ms: 3, owed_ms: 4 },
+    { id: "m3", thread: "th13", from: "owner", to: c.address, text: "c", state: "read", created_ms: 5, owed_ms: 6 },
+    { id: "m4", thread: "th13", from: "owner", to: c.address, text: "d", state: "bounced", created_ms: 7, owed_ms: 8, forgotten_ms: 9 },
+  ] };
+  const list = model.letters(mail, c);
+  assert.deepEqual(model.unanswered(list).map((l) => l.id), ["m1", "m2"]);
+  assert.equal(model.mark(mail.messages[0]).text, "owed · typed again when it wakes");
+  assert.equal(model.mark(mail.messages[3]).text, "returned", "a returned letter isn't forgotten");
+  assert.deepEqual(model.badges({ ...c, owed: 2 }, list).map((b) => b.text), ["owed · 2", "1 unread"], "the badge and No answer agree");
 });
 
 test("Terminal shows the live direct terminal (its pane, else a peek); an asleep conversation wakes", async () => {
@@ -282,13 +312,21 @@ test("a task's row opens its history: items' letters marked, the older ones a cl
   assert.ok(w.includes("run 0"));
 });
 
-test("after 60 turns the direct row offers a fresh conversation: bots restart on its thread", async () => {
+test("after 60 turns the direct row offers a fresh conversation, asked twice and warned of unanswered letters first", async () => {
   const long = clone(CTO);
   long.conversations[0].turns = 60;
+  long.conversations[0].owed = 2;
   coreWith({ "bots show": ok(long) });
   await tick();
   assert.ok(byId(tree(), "bot-conversations-fresh"));
   await click("bot-conversations-fresh-start");
+  assert.ok(!calls().includes("bots restart cto th7 --json"), "one click only asks");
+  const warning = texts(byId(tree(), "bot-conversations-fresh-warning")).join(" ");
+  assert.match(warning, /2 letters to the bot still wait for an answer/);
+  await click("bot-conversations-fresh-cancel");
+  assert.equal(byId(tree(), "bot-conversations-fresh-confirm"), null);
+  await click("bot-conversations-fresh-start");
+  await click("bot-conversations-fresh-confirm");
   assert.ok(calls().includes("bots restart cto th7 --json"));
   core.forget();
   coreWith();

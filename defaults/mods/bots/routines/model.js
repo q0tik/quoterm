@@ -9,74 +9,72 @@ export const FIELDS = ["every", "once", "missed", "fresh", "notify", "enabled"];
 export const DEFAULTS = { missed: "once", fresh: "yes", notify: "attention", enabled: "yes" };
 
 const DAYS = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
-const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 /** Examples the schedule field offers, as the core reads them. */
-export const SCHEDULES = ["hourly", "daily 08:30", "weekdays 09:00", "weekly mon 10:00", "0 */2 * * *"];
+export const SCHEDULES = ["hourly", "daily 08:30", "weekdays 09:00", "weekly mon 10:00", "0 9 * * mon-fri"];
 
 /**
  * A routine file: `{ fields, order, body, error }`. The header is the
- * templates' line format (`---`, `key: value` lines, `---`); unknown fields
- * (`on`, `check`, later ones) are kept in `order` so a save doesn't drop them.
+ * templates' line format (`---`, `key: value` lines, `---`), read as the core
+ * reads it: keys keep their case (`Check:` is not `check:`), every non-empty
+ * header line is a field. Unknown fields (`on`, `check`, later ones) are kept
+ * in `order` so a save doesn't drop them.
  */
 export function parseRoutine(text) {
   const src = String(text ?? "").replace(/\r\n/g, "\n");
   const lines = src.split("\n");
   const fields = {};
   const order = [];
-  if (lines[0]?.trim() !== "---") return { fields, order, body: src.trim(), error: "no header (--- … ---)" };
+  if (lines[0] !== "---") return { fields, order, body: src.trim(), error: "no header (--- … ---)" };
   let end = -1;
   for (let i = 1; i < lines.length; i += 1) {
     const line = lines[i];
-    if (line.trim() === "---") { end = i; break; }
-    if (!line.trim() || line.trim().startsWith("#")) continue;
+    if (line.startsWith("---")) { end = i; break; }
+    if (!line.trim()) continue;
     const at = line.indexOf(":");
     if (at < 0) return { fields, order, body: "", error: `not a field: ${line.trim()}` };
-    const key = line.slice(0, at).trim().toLowerCase();
+    const key = line.slice(0, at).trim();
     fields[key] = line.slice(at + 1).trim();
     if (!order.includes(key)) order.push(key);
   }
   if (end < 0) return { fields, order, body: "", error: "the header has no closing ---" };
-  const body = lines.slice(end + 1).join("\n").replace(/^\n+/, "").replace(/\s+$/, "");
-  return { fields, order, body, error: check(fields) };
+  const body = lines.slice(end + 1).join("\n").trim();
+  return { fields, order, body, error: check(fields, body) };
 }
 
-/** What's wrong with a routine's header, or null (§11.1). */
-export function check(fields) {
-  if (!fields.every && !fields.once) return "needs every: or once:";
-  if (fields.every && fields.once) return "has both every: and once:; keep one";
-  if (fields.every && !scheduleOk(fields.every)) return `every: ${fields.every} isn't a schedule (e.g. ${SCHEDULES.slice(0, 4).join(", ")})`;
-  if (fields.once && Number.isNaN(Date.parse(fields.once))) return `once: ${fields.once} isn't a date and time (e.g. 2026-12-12T10:00)`;
+/**
+ * What is surely wrong with a routine, or null. Only what no core would take:
+ * when it runs is missing or doubled, a closed choice has another word, the
+ * text is empty. Schedules, dates and events are the core's to judge (its
+ * error shows in the list, see `merge`): it reads more than a copy here would.
+ */
+export function check(fields, body = null) {
+  const has = (k) => fields[k] != null && fields[k] !== "";
+  if (!has("every") && !has("once") && !has("on")) return "needs every:, once: or on: (when it runs)";
+  if (has("every") && has("once")) return "has both every: and once:; keep one";
   for (const [k, ok] of [["missed", ["once", "skip"]], ["fresh", ["yes", "no"]], ["notify", ["attention", "always", "never"]], ["enabled", ["yes", "no"]]]) {
-    if (fields[k] != null && fields[k] !== "" && !ok.includes(fields[k])) return `${k}: is ${ok.join(" or ")}`;
+    if (has(k) && !ok.includes(fields[k])) return `${k}: is ${ok.join(" or ")}`;
   }
+  if (body != null && !String(body).trim()) return "the text is empty: it is the letter each run sends";
   return null;
 }
 
-/** Whether `every` is one the core reads: a preset or five cron fields. */
-export function scheduleOk(every) {
-  const w = String(every ?? "").trim().split(/\s+/);
-  if (w.length === 1) return w[0] === "hourly";
-  if (w.length === 2) return (w[0] === "daily" || w[0] === "weekdays") && TIME.test(w[1]);
-  if (w.length === 3) return w[0] === "weekly" && w[1] in DAYS && TIME.test(w[2]);
-  if (w.length === 5) return w.every((f) => /^[\d*/,-]+$/.test(f));
-  return false;
-}
-
-/** The schedule in words: "Every Monday at 10:00", "Once, 2026-12-12 10:00". */
+/** The schedule in words: "Every Monday at 10:00", "Once, 2026-12-12 10:00", "When a letter is forgotten". */
 export function human(fields) {
   if (fields.once) {
     const d = new Date(fields.once);
     return Number.isNaN(d.getTime()) ? `Once, ${fields.once}` : `Once, ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
   const every = String(fields.every ?? "").trim();
+  if (!every) return fields.on ? (fields.on === "forgotten" ? "When a letter to the bot is forgotten" : `On ${fields.on}`) : "No schedule";
   const w = every.split(/\s+/);
+  const day = DAYS[String(w[1] ?? "").toLowerCase()];
   if (every === "hourly") return "Every hour";
   if (w[0] === "daily" && w.length === 2) return `Every day at ${w[1]}`;
   if (w[0] === "weekdays" && w.length === 2) return `Weekdays at ${w[1]}`;
-  if (w[0] === "weekly" && w.length === 3 && DAYS[w[1]]) return `Every ${DAYS[w[1]]} at ${w[2]}`;
+  if (w[0] === "weekly" && w.length === 3 && day) return `Every ${day} at ${w[2]}`;
   if (w.length === 5) return `Cron ${every}`;
-  return every || "No schedule";
+  return every;
 }
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -120,10 +118,12 @@ const SKIPPED = { missed: "missed while off", check: "its check said no", paused
 
 /**
  * The routines the screen lists: every file (by name), with what the core
- * says of it (`next_ms`, `last`, `thread`, its error) when it lists one.
- * A file the core doesn't list yet is `seen: false`.
+ * says of it (`next_ms`, `last`, `thread`, its error) when it lists one, and
+ * who made it and when (`origins`, see files.js). A file the core doesn't
+ * list yet is `seen: false`. The core's error wins over the local check: it
+ * is the one that decides whether the routine runs.
  */
-export function merge(files, coreList) {
+export function merge(files, coreList, origins = {}) {
   const byName = new Map((coreList ?? []).map((r) => [r.name, r]));
   return (files ?? []).map((f) => {
     const parsed = parseRoutine(f.text);
@@ -137,31 +137,62 @@ export function merge(files, coreList) {
       next_ms: enabled ? r?.next_ms ?? null : null,
       last: r?.last ?? null,
       thread: r?.thread ?? null,
-      error: parsed.error ?? r?.error ?? null,
+      error: (r ? r.error : null) ?? parsed.error ?? null,
+      origin: origins[f.name] ?? null,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Who made a routine and when, in words: "added by Колямба, Dec 1" (git) or "file made Dec 1". */
+export function originText(origin, now) {
+  if (!origin?.at_ms) return null;
+  const at = when(origin.at_ms, now);
+  return origin.by ? `added by ${origin.by}, ${at}` : `file made ${at}`;
+}
+
+/** Notices the core writes into a routine's conversation (c3 routines.rs SKIPPED, FAILED). */
+const SKIP = /^routine skipped \(([^)]*)\)/;
+const FAIL = /^routine failed/;
+
 /**
- * A routine's history (§6.3): its conversation's letters as runs, the
- * latest first. Each run is the owner's letter (the start) with the bot's
- * answers and the core's notices after it, up to the next run.
+ * A routine's history (§6.3): its whole conversation, the latest first. A
+ * run is the owner's letter to the conversation (the start), with the bot's
+ * answers after it up to the next run. The core's notices are entries of
+ * their own, wherever they fall: a skip (`routine skipped (missed): …`, also
+ * before the first run or after an answered one), a failure, any other.
  */
 export function runs(messages, address) {
-  const list = [...(messages ?? [])].sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0));
+  const list = [...(messages ?? [])].sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
   const out = [];
+  let run = null;
   for (const m of list) {
-    if (m.from === "owner" && m.to === address) out.push({ id: m.id, at: m.created_ms ?? 0, state: m.state, owed: Boolean(m.owed_ms), forgotten: Boolean(m.forgotten_ms) && m.state !== "answered", answers: [], notes: [] });
-    else if (out.length && m.from === address) out[out.length - 1].answers.push(m);
-    else if (m.from === "mail" && out.length) out[out.length - 1].notes.push(m);
+    if (m.from === "owner" && m.to === address) {
+      const settled = ["read", "answered", "bounced"].includes(m.state);
+      run = { kind: "run", id: m.id, at: m.created_ms ?? 0, state: m.state, owed: Boolean(m.owed_ms) && !settled, forgotten: Boolean(m.forgotten_ms) && !settled, answers: [] };
+      out.push(run);
+    } else if (m.from === address && run) run.answers.push(m);
+    else if (m.from === "mail") {
+      const skipped = SKIP.exec(m.text ?? "");
+      out.push({ kind: skipped ? "skipped" : FAIL.test(m.text ?? "") ? "failed" : "notice", id: m.id, at: m.created_ms ?? 0, why: skipped?.[1] ?? null, text: m.text ?? "" });
+    }
   }
   return out.reverse();
 }
 
-/** A run's mark in the history list. */
-export function runMark(run) {
-  if (run.forgotten) return { text: "No answer", tone: "blocked" };
-  if (run.answers.length || run.state === "answered") return { text: "✓✓ answered", tone: "done" };
-  if (run.owed) return { text: "Owed", tone: "working" };
-  return lastMark({ state: run.state });
+/** An entry's mark in the history list. */
+export function runMark(entry) {
+  if (entry.kind === "skipped") return { text: `Skipped: ${SKIPPED[entry.why] ?? entry.why ?? "?"}`, tone: "dim" };
+  if (entry.kind === "failed") return { text: "Didn't run", tone: "blocked" };
+  if (entry.kind === "notice") return { text: "Note", tone: "dim" };
+  if (entry.forgotten) return { text: "No answer", tone: "blocked" };
+  if (entry.answers.length || entry.state === "answered") return { text: "✓✓ answered", tone: "done" };
+  if (entry.owed) return { text: "Owed", tone: "working" };
+  return lastMark({ state: entry.state });
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function when(ms, nowMs) {
+  const d = new Date(ms);
+  const date = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return new Date(nowMs).getFullYear() === d.getFullYear() ? date : `${date}, ${d.getFullYear()}`;
 }

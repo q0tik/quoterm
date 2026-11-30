@@ -31,6 +31,8 @@ export function init(_bot, ctx) {
     digest: null, digestAt: 0,
     lastPoll: 0, polling: false,
     busy: null, note: null,
+    // Start fresh asks once more before archiving the direct conversation.
+    confirmFresh: false,
     draft,
     // Cmd/Ctrl+Enter sends what compose() last drew (the direct thread, or the first letter).
     sendNow: null,
@@ -182,12 +184,33 @@ function row(t, bot, ctx, c, now) {
   return v_flex().w_full().gap(2).children(body);
 }
 
-/** After LONG_DIRECT turns: offer a fresh direct conversation (§3.8); the owner decides. */
+/**
+ * After LONG_DIRECT turns: offer a fresh direct conversation (§3.8). The
+ * owner decides, in two steps: Start fresh… asks again and says first how
+ * many letters still wait for the bot's answer, since the old conversation is
+ * archived with them (`bots restart` on direct).
+ */
 function fresh(t, bot, ctx, c) {
-  return h_flex().id("bot-conversations-fresh").ml(28).mt(2).px(10).py(6).gap(10).rounded(6).items_center().bg(t.accent + "14")
-    .child(div().flex_1().text_size(12).text_color(t.foreground)
-      .child(`This conversation is ${c.turns} turns long. A fresh one starts lighter: the old one is archived, the bot keeps its MEMORY.md and a link to it.`))
-    .child(button(t, "bot-conversations-fresh-start", "Start fresh", (_e, cx) => act(bot, ctx, cx, "fresh", () => core.restart(bot.id, c.thread, ctx.hc), "Started a fresh direct conversation."), { disabled: Boolean(ctx.state.busy) }));
+  const s = ctx.state;
+  const box = h_flex().id("bot-conversations-fresh").ml(28).mt(2).px(10).py(6).gap(10).rounded(6).items_center();
+  if (!s.confirmFresh) {
+    return box.bg(t.accent + "14")
+      .child(div().flex_1().text_size(12).text_color(t.foreground)
+        .child(`This conversation is ${c.turns} turns long. A fresh one starts lighter: the old one is archived, the bot keeps its MEMORY.md and a link to it.`))
+      .child(button(t, "bot-conversations-fresh-start", "Start fresh…", (_e, cx) => { s.confirmFresh = true; cx.notify(); }, { disabled: Boolean(s.busy) }));
+  }
+  const waiting = Math.max(c.owed ?? 0, (lettersOf(ctx, c) ?? []).filter((l) => l.toBot && (l.owed || l.forgotten)).length);
+  const warn = waiting
+    ? `${waiting} ${waiting === 1 ? "letter" : "letters"} to the bot still ${waiting === 1 ? "waits" : "wait"} for an answer. ${waiting === 1 ? "It goes" : "They go"} to the archive with this conversation and won't be answered there: answer them, or mark them No answer needed, first.`
+    : "Nothing here waits for an answer.";
+  return box.bg((waiting ? t.blocked : t.accent) + "14")
+    .child(div().id("bot-conversations-fresh-warning").flex_1().text_size(12).text_color(t.foreground)
+      .child(`Start a fresh direct conversation and archive this one? ${warn}`))
+    .child(button(t, "bot-conversations-fresh-confirm", "Start fresh", (_e, cx) => {
+      s.confirmFresh = false;
+      act(bot, ctx, cx, "fresh", () => core.restart(bot.id, c.thread, ctx.hc), "Started a fresh direct conversation.");
+    }, { danger: true, disabled: Boolean(s.busy) }))
+    .child(button(t, "bot-conversations-fresh-cancel", "Cancel", (_e, cx) => { s.confirmFresh = false; cx.notify(); }));
 }
 
 /** A conversation's letters, the latest SHOWN (all on request), oldest first. */
@@ -233,10 +256,10 @@ function actions(t, bot, ctx, c, l) {
     ack: () => core.ackFor(l.id, c.address, ctx.hc),
     restart: () => core.restart(bot.id, c.thread, ctx.hc),
   };
-  const done = { nudge: "Reminded: the letter is typed to the bot once more.", ack: "Marked: no answer needed.", restart: "Restarting the conversation: a fresh agent reads its mail." };
+  const done = { nudge: "Reminded: the letter is typed to the bot once more.", ack: "Marked: no answer needed.", restart: "Restarting its agent: a fresh one, without the old context, reads the conversation's mail." };
   return h_flex().gap(6).flex_wrap()
     .children(forgottenActions(l, c).map((a) => button(t, `bot-conversations-${a.key}-${l.id}`, a.label,
-      (_e, cx) => act(bot, ctx, cx, `${a.key}-${l.id}`, work[a.key], done[a.key]), { disabled: busy, danger: a.key === "restart" })));
+      (_e, cx) => act(bot, ctx, cx, `${a.key}-${l.id}`, work[a.key], done[a.key]), { disabled: busy, danger: a.key === "restart" }).tooltip(a.tip)));
 }
 
 /** The owner's letter into the direct conversation. */

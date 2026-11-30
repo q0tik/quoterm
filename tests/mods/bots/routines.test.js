@@ -7,9 +7,10 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { byId, fakeCx, finish, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
-import { ROUTINES, fakeHc } from "./stubs/core.mjs";
+import { BOTS, ROUTINES, fakeHc } from "./stubs/core.mjs";
 
 const herdr = await import("herdr");
 const core = await import("../../../defaults/mods/bots/conversations/core.js");
@@ -34,10 +35,12 @@ on: item-idle
 const ok = (v) => ({ code: 0, stdout: JSON.stringify(v), stderr: "" });
 const RUNS = {
   messages: [
+    { id: "m70", thread: "th20", from: "mail", to: "owner", text: "routine skipped (paused): the bot was paused at 10:00", state: "read", created_ms: 1794560400000 },
     { id: "m80", thread: "th20", from: "owner", to: "bot:cto#th20", text: "Проведи аудит", state: "answered", created_ms: 1795165200000 },
     { id: "m81", thread: "th20", from: "bot:cto#th20", to: "owner", text: "Застряли i12 и i14.\nПодробно…", state: "read", created_ms: 1795165800000 },
     { id: "m88", thread: "th20", from: "owner", to: "bot:cto#th20", text: "Проведи аудит", state: "delivered", created_ms: 1795770000000, owed_ms: 1795770300000, forgotten_ms: 1795770900000 },
-    { id: "m89", thread: "th20", from: "mail", to: "bot:cto#th20", text: "skipped: missed while off", state: "delivered", created_ms: 1795780000000 },
+    { id: "m84", thread: "th20", from: "mail", to: "owner", text: "routine skipped (missed): the Mac slept through 10:00", state: "read", created_ms: 1795300000000 },
+    { id: "m89", thread: "th20", from: "mail", to: "owner", text: "routine failed: bot.md has no command", state: "delivered", created_ms: 1795780000000 },
   ],
 };
 
@@ -99,39 +102,53 @@ test("a save changes only what was edited: order, unknown fields (on:) and the t
   assert.equal(m.parseRoutine(m.newRoutine()).error, null, "a new routine is valid as written");
 });
 
-test("what's wrong with a header, in words", () => {
-  assert.equal(m.check({}), "needs every: or once:");
+test("what is surely wrong, and only that: the core judges schedules and dates", () => {
+  assert.equal(m.check({}), "needs every:, once: or on: (when it runs)");
+  assert.equal(m.check({ on: "forgotten" }), null, "an event alone is a routine (c3 routines.rs:163)");
   assert.match(m.check({ every: "daily", once: "2026-12-12" }), /both/);
-  assert.match(m.check({ every: "sometimes" }), /isn't a schedule/);
-  assert.match(m.check({ once: "tomorrow" }), /isn't a date/);
+  assert.equal(m.check({ every: "sometimes" }), null, "the core's to refuse, with its own words");
+  assert.equal(m.check({ once: "tomorrow" }), null);
   assert.match(m.check({ every: "hourly", notify: "loud" }), /notify: is attention or always or never/);
+  assert.equal(m.check({ every: "hourly" }, "  \n"), "the text is empty: it is the letter each run sends");
   assert.equal(m.parseRoutine("no header").error, "no header (--- … ---)");
   assert.equal(m.parseRoutine("---\nevery: hourly\n").error, "the header has no closing ---");
+  assert.equal(m.parseRoutine("---\nevery: hourly\n---\n").error, "the text is empty: it is the letter each run sends");
+  assert.equal(m.parseRoutine("---\non: forgotten\n---\nНапомни владельцу\n").error, null);
 });
 
-test("schedules the core reads (§11.1), and in words", () => {
-  for (const ok of ["hourly", "daily 08:30", "weekdays 09:00", "weekly mon 10:00", "weekly sun 23:59", "0 */2 * * *", "30 9 * * 1-5"]) assert.ok(m.scheduleOk(ok), ok);
-  for (const bad of ["", "daily", "daily 25:00", "weekly 10:00", "weekly xyz 10:00", "monthly 1 10:00", "* * * *"]) assert.ok(!m.scheduleOk(bad), bad);
+test("header keys keep their case, as the core reads them: Check: isn't check:", () => {
+  const text = "---\nevery: hourly\nCheck: test -f /tmp/x\n---\nHi\n";
+  const r = m.parseRoutine(text);
+  assert.deepEqual(r.fields, { every: "hourly", Check: "test -f /tmp/x" });
+  assert.equal(r.fields.check, undefined);
+  assert.equal(m.writeRoutine(text, { enabled: "no" }), "---\nevery: hourly\nCheck: test -f /tmp/x\nenabled: no\n---\nHi\n");
+});
+
+test("schedules in words; day names in any case, cron with names, all left to the core", () => {
   assert.equal(m.human({ every: "hourly" }), "Every hour");
   assert.equal(m.human({ every: "daily 08:30" }), "Every day at 08:30");
   assert.equal(m.human({ every: "weekdays 09:00" }), "Weekdays at 09:00");
   assert.equal(m.human({ every: "weekly mon 10:00" }), "Every Monday at 10:00");
-  assert.equal(m.human({ every: "0 */2 * * *" }), "Cron 0 */2 * * *");
+  assert.equal(m.human({ every: "weekly MON 10:00" }), "Every Monday at 10:00");
+  assert.equal(m.human({ every: "0 9 * * mon-fri" }), "Cron 0 9 * * mon-fri");
   assert.equal(m.human({ once: "2026-12-12T10:00" }), "Once, 2026-12-12 10:00");
+  assert.equal(m.human({ on: "forgotten" }), "When a letter to the bot is forgotten");
+  for (const every of ["weekly MON 10:00", "0 9 * * mon-fri", "0 9 * JAN *"]) assert.equal(m.check({ every }), null, every);
 });
 
-test("the last run's mark (§11.3 last), and the runs of the routine's conversation (§6.3)", () => {
+test("the last run's mark (§11.3 last)", () => {
   assert.equal(m.lastMark(null).text, "Never ran");
   assert.equal(m.lastMark(ROUTINES.routines[0].last).text, "✓✓ answered");
   assert.equal(m.lastMark({ state: "delivered", owed: true }).text, "No answer");
   assert.equal(m.lastMark({ state: "delivered", skipped: "missed" }).text, "Skipped: missed while off");
   assert.equal(m.lastMark({ state: null, skipped: "paused" }).text, "Skipped: the bot was paused");
+});
+
+test("the history is the whole conversation (§6.3): runs, and skips before the first run and after an answered one", () => {
   const list = m.runs(RUNS.messages, "bot:cto#th20");
-  assert.deepEqual(list.map((r) => r.id), ["m88", "m80"], "latest first");
-  assert.equal(m.runMark(list[0]).text, "No answer");
-  assert.equal(list[0].notes[0].id, "m89");
-  assert.equal(m.runMark(list[1]).text, "✓✓ answered");
-  assert.equal(list[1].answers[0].id, "m81");
+  assert.deepEqual(list.map((e) => [e.id, e.kind]), [["m89", "failed"], ["m88", "run"], ["m84", "skipped"], ["m80", "run"], ["m70", "skipped"]], "latest first");
+  assert.deepEqual(list.map((e) => m.runMark(e).text), ["Didn't run", "No answer", "Skipped: missed while off", "✓✓ answered", "Skipped: the bot was paused"]);
+  assert.equal(list[3].answers[0].id, "m81");
 });
 
 test("the list: files with what the core says of them; one it doesn't list yet, and one off", () => {
@@ -207,18 +224,43 @@ test("Edit: an example schedule, Continue and Never, saved into the same file wi
   assert.equal(ctx.state.edit, null);
 });
 
-test("Edit refuses a schedule the core can't read, and a file changed meanwhile", async () => {
+test("Edit refuses an empty text and a file changed meanwhile; a schedule is the core's to judge, and its error shows", async () => {
   await tick();
   await click("bot-routines-weekly-audit-edit");
-  ctx.state.edit.schedule.set_value("every other tuesday");
+  ctx.state.edit.body.set_value("   ");
   await click("bot-routines-edit-save");
-  assert.match(texts(tree()).join("|"), /isn't a schedule/);
+  assert.match(texts(tree()).join("|"), /the text is empty/);
   assert.equal(read("weekly-audit"), AUDIT);
+  ctx.state.edit.body.set_value("Аудит");
   ctx.state.edit.schedule.set_value("hourly");
   writeFileSync(join(dir, "routines/weekly-audit.md"), AUDIT.replace("10:00", "11:00"));
   await click("bot-routines-edit-save");
   assert.match(ctx.state.edit.error, /changed on disk/);
   assert.match(read("weekly-audit"), /11:00/, "theirs kept");
+  // A schedule this screen can't read is saved; the core says what's wrong, and that shows.
+  await click("bot-routines-edit-cancel");
+  await tick(NOW + core.POLL_MS);
+  await click("bot-routines-weekly-audit-edit");
+  ctx.state.edit.schedule.set_value("every other tuesday");
+  await click("bot-routines-edit-save");
+  assert.match(read("weekly-audit"), /every: every other tuesday/);
+  const broken = { ...ROUTINES.routines[0], next_ms: null, error: "\"every other tuesday\": use hourly, daily HH:MM, weekdays HH:MM, weekly mon HH:MM or 5 cron fields" };
+  coreWith({ "bots show": ok({ ...BOTS.bots[0], routines: [broken] }) });
+  core.forget();
+  await tick(NOW + 2 * core.POLL_MS);
+  assert.match(texts(byId(tree(), "bot-routines-weekly-audit-error")).join(""), /use hourly, daily HH:MM/);
+});
+
+test("the core's error wins over the local one; an on: routine is no error, and its switch works", async () => {
+  assert.equal(m.merge([{ name: "x", text: "---\nevery: hourly\nnotify: loud\n---\nhi\n" }], [{ name: "x", error: "notify: \"loud\" (attention, always or never)" }])[0].error, "notify: \"loud\" (attention, always or never)");
+  assert.equal(m.merge([{ name: "x", text: "---\nevery: hourly\n---\nhi\n" }], [{ name: "x", error: null }])[0].error, null);
+  writeFileSync(join(dir, "routines/nudge-me.md"), "---\non: forgotten\n---\nНапомни владельцу о забытом письме.\n");
+  await tick();
+  const t = tree();
+  assert.equal(byId(t, "bot-routines-nudge-me-error"), null);
+  assert.ok(texts(t).some((w) => w.startsWith("When a letter to the bot is forgotten")), texts(t).join("|"));
+  await click("bot-routines-nudge-me-enabled");
+  assert.match(read("nudge-me"), /enabled: no/);
 });
 
 test("New routine writes routines/<name>.md; a taken or bad name is refused", async () => {
@@ -258,7 +300,9 @@ test("History reads the routine's conversation and lists its runs, latest first"
   const box = byId(tree(), "bot-routines-weekly-audit-runs");
   const words = texts(box);
   assert.ok(words.indexOf("No answer") < words.indexOf("✓✓ answered"), words.join("|"));
-  assert.ok(words.includes("Застряли i12 и i14.") && words.includes("skipped: missed while off"), words.join("|"));
+  assert.ok(words.includes("Застряли i12 и i14."), words.join("|"));
+  assert.ok(words.includes("Skipped: missed while off") && words.includes("the Mac slept through 10:00"), words.join("|"));
+  assert.ok(words.includes("Skipped: the bot was paused") && words.includes("Didn't run") && words.includes("bot.md has no command"), words.join("|"));
 });
 
 test("a core without routines: the files still show, with a word that they run once it does", async () => {
@@ -268,4 +312,26 @@ test("a core without routines: the files still show, with a word that they run o
   assert.ok(byId(t, "bot-routines-nocore"));
   assert.ok(texts(t).includes("weekly-audit"));
   assert.ok(byId(t, "bot-routines-weekly-audit-unseen"));
+});
+
+test("who made a routine and when (§6.4): the commit that added it in a git folder, else the file's birth", async () => {
+  // Not a repository: the file's birth time.
+  const plain = await files.routineOrigins(dir, ["weekly-audit"]);
+  assert.equal(plain["weekly-audit"].by, null);
+  assert.ok(Math.abs(plain["weekly-audit"].at_ms - Date.now()) < 5 * 60 * 1000, JSON.stringify(plain));
+  // A repository: the author of the commit that added it, at its time.
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { env: { ...process.env, GIT_AUTHOR_NAME: "Колямба", GIT_AUTHOR_EMAIL: "cto@bots", GIT_COMMITTER_NAME: "Колямба", GIT_COMMITTER_EMAIL: "cto@bots", GIT_AUTHOR_DATE: "2026-11-20T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-20T10:00:00Z" } });
+  git("init", "-q");
+  git("add", "routines/weekly-audit.md");
+  git("commit", "-q", "-m", "routine");
+  writeFileSync(join(dir, "routines/later.md"), "---\nevery: hourly\n---\nhi\n");
+  const o = await files.routineOrigins(dir, ["weekly-audit", "later", "missing"]);
+  assert.deepEqual(o["weekly-audit"], { by: "Колямба", at_ms: Date.parse("2026-11-20T10:00:00Z") });
+  assert.equal(o.later.by, null, "not committed yet: its file time");
+  assert.equal(o.missing, undefined);
+  await tick();
+  const words = texts(tree());
+  assert.ok(words.some((w) => w.includes("added by Колямба, Nov 20")), words.join("|"));
+  assert.ok(words.some((w) => w.includes("· file made ")), words.join("|"));
+  assert.equal(m.originText(null, NOW), null);
 });

@@ -82,12 +82,15 @@ export function badges(c, letters = null) {
   return out;
 }
 
+/** Read, answered or returned: nothing more is owed on it (the core's rule). */
+export const settled = (m) => m.state === "read" || m.state === "answered" || m.state === "bounced";
+
 /** The mark beside a letter: where it is and whether it was answered (§3.6, §3.7).
  *  ✓ typed into the agent, ✓✓ read or answered; owed / no answer win over both. */
 export function mark(m) {
-  const done = m.state === "answered" || m.state === "read";
+  const done = settled(m);
   if (m.forgotten_ms && !done) return { text: "no answer", tone: "blocked" };
-  if (m.owed_ms && m.state === "delivered") return { text: m.nudged_ms ? "owed · reminded" : "owed", tone: "warning" };
+  if (m.owed_ms && !done) return { text: m.nudged_ms ? "owed · reminded" : m.state === "delivered" ? "owed" : "owed · typed again when it wakes", tone: "warning" };
   switch (m.state) {
     case "queued":
     case "delivering":
@@ -130,8 +133,10 @@ export function letters(mail, conversation) {
     mark: mark(m),
     // Owed letters are the ones the bot was to answer: letters to the conversation.
     toBot: m.to === address,
-    owed: Boolean(m.owed_ms) && m.state === "delivered",
-    forgotten: Boolean(m.forgotten_ms) && m.state !== "answered" && m.state !== "read" && m.state !== "bounced",
+    // As the core counts them (api/bots.rs): owed until read, answered or returned,
+    // also while it waits (queued) to be typed again after the agent slept.
+    owed: Boolean(m.owed_ms) && !settled(m),
+    forgotten: Boolean(m.forgotten_ms) && !settled(m),
     attention: Boolean(m.attention),
   }));
 }
@@ -148,13 +153,19 @@ function speaker(from, address) {
 export const unanswered = (list) => list.filter((l) => l.toBot && (l.forgotten || l.owed)).sort((a, b) => b.forgotten - a.forgotten || a.at - b.at);
 
 /** What a forgotten letter's buttons run (§3.6 step 5): remind once more, no
- *  answer needed (ack for the conversation's mailbox), restart the conversation. */
+ *  answer needed (ack for the conversation's mailbox), and on a task, routine
+ *  or ask, restart its agent. Never on direct: there a restart archives the
+ *  thread, and the letter would stay forgotten where no one sees it; a fresh
+ *  direct conversation is Start fresh, asked for on its own. */
 export function forgottenActions(letter, conversation) {
-  return [
-    { key: "nudge", label: "Remind again", tip: `hc mail nudge ${letter.id}` },
-    { key: "ack", label: "No answer needed", tip: `hc mail ack ${letter.id} --for ${conversation.address}` },
-    { key: "restart", label: "Restart conversation", tip: "a fresh agent picks up the conversation from its mail" },
+  const out = [
+    { key: "nudge", label: "Remind again", tip: `Types the letter to the bot once more (hc mail nudge ${letter.id})` },
+    { key: "ack", label: "No answer needed", tip: `Marks it done without an answer (hc mail ack ${letter.id} --for ${conversation.address})` },
   ];
+  if (conversation.kind !== "direct") {
+    out.push({ key: "restart", label: "Restart its agent", tip: "Ends this conversation's agent and starts a fresh one without its context; the conversation and its letters stay, and the new agent reads them from mail" });
+  }
+  return out;
 }
 
 /** Whether to offer a fresh direct conversation: after LONG_DIRECT turns (§3.8). */
