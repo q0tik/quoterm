@@ -106,7 +106,12 @@ test("the import window: the warning, the list, a choice, Import; the bots then 
   byId(t, "bots-import-go").handlers.on_click({}, go);
   await finish(go);
   t = nodeOf(draw(view, cx));
-  assert.deepEqual(texts(byId(t, "bots-import-result")), ["Imported [assistant] Крисс: 1 file, skipped: 1 file", "Imported [QA] Август: 5 files, skipped: 6 files"]);
+  assert.deepEqual(texts(byId(t, "bots-import-result")), [
+    "Imported [assistant] Крисс: 1 file, skipped: 1 file",
+    "Imported [QA] Август: 5 files, skipped: 6 files",
+    "[assistant] Крисс, left in Orca: MEMORY.md",
+    "[QA] Август, left in Orca: memory/.env, memory/github-token.txt, memory/linked, memory/notes.md, skills/e2e-tests/auth.json, skills/e2e-tests/id_ed25519",
+  ], "what's left in Orca, by name");
   assert.ok(existsSync(join(root, "bot-2/bot.md")));
   assert.equal(readFileSync(join(root, "bot-2/MEMORY.md"), "utf8"), "# Memory\n", "a MEMORY.md that is a link isn't followed");
   // The panel lists them from their folders, though nothing of them runs.
@@ -164,24 +169,39 @@ test("the panel waits between looks when the bots' folder can't be watched (no b
   assert.ok(waits.filter((ms) => ms === 15000).length >= 2 * (reads - 1), `a poll's wait after each failed watch: ${waits}`);
 });
 
-test("import copies only what it knows: the review's secrets (.credentials.json, oauth.json, session.json, api_key.*) stay in Orca and are counted", async () => {
+test("import copies only what it knows: secrets by file name stay in Orca and are named; memory pictures and harmless skill names come across", async () => {
   const qa = join(orcaBots, "qa");
+  // The review's secret names, in memory/ and in a skill.
   writeFileSync(join(qa, "memory/.credentials.json"), '{"claudeAiOauth":"x"}');
   writeFileSync(join(qa, "memory/api_key.md"), "sk-secret\n");
-  writeFileSync(join(qa, "memory/session.md"), "cookie\n");
-  for (const f of ["oauth.json", "session.json", "api_key.txt", ".credentials.json"]) writeFileSync(join(qa, "skills/e2e-tests", f), "secret\n");
-  mkdirSync(join(qa, "skills/e2e-tests/.hidden"), { recursive: true });
-  writeFileSync(join(qa, "skills/e2e-tests/.hidden/x.md"), "x\n");
-  writeFileSync(join(qa, "skills/e2e-tests/notes.md"), "kept\n");
+  for (const f of ["oauth.json", "session.json", "api_key.txt", ".credentials.json", "github-token.json", ".env.local"]) writeFileSync(join(qa, "skills/e2e-tests", f), "secret\n");
+  // Pictures in memory come across; other kinds don't.
+  mkdirSync(join(qa, "memory/files/posthog"), { recursive: true });
+  writeFileSync(join(qa, "memory/files/posthog/replay.jpg"), "JPG");
+  writeFileSync(join(qa, "memory/files/chart.PNG"), "PNG");
   writeFileSync(join(qa, "memory/raw.json"), "{}");
+  // Skills whose folder names merely sound like secrets are skills.
+  for (const name of ["authoring", "session-notes", "tokenizer"]) {
+    mkdirSync(join(qa, "skills", name), { recursive: true });
+    writeFileSync(join(qa, "skills", name, "SKILL.md"), `# ${name}\n`);
+  }
+  writeFileSync(join(qa, "skills/session-notes/session.md"), "notes\n");
   const b = (await orca.listOrca(root)).find((x) => x.id === "qa");
+  assert.equal(b.has.memoryFiles, 4, "Markdown and pictures in memory/ (names are checked when copying)");
   const r = await orca.importOne(b, root, SCRIPT);
-  assert.deepEqual(r.copied.sort(), [".agents/skills/e2e-tests/SKILL.md", ".agents/skills/e2e-tests/notes.md", "MEMORY.md", "SOUL.md", "avatar.png", "memory/journal/2026-11-27.md"]);
+  assert.deepEqual(r.copied.sort(), [
+    ".agents/skills/authoring/SKILL.md", ".agents/skills/e2e-tests/SKILL.md", ".agents/skills/session-notes/SKILL.md",
+    ".agents/skills/session-notes/session.md", ".agents/skills/tokenizer/SKILL.md",
+    "MEMORY.md", "SOUL.md", "avatar.png",
+    "memory/files/chart.PNG", "memory/files/posthog/replay.jpg", "memory/journal/2026-11-27.md",
+  ]);
+  assert.deepEqual(r.skipped.sort(), [
+    "memory/.credentials.json", "memory/.env", "memory/api_key.md", "memory/github-token.txt", "memory/linked", "memory/notes.md", "memory/raw.json",
+    "skills/e2e-tests/.credentials.json", "skills/e2e-tests/.env.local", "skills/e2e-tests/api_key.txt", "skills/e2e-tests/auth.json",
+    "skills/e2e-tests/github-token.json", "skills/e2e-tests/id_ed25519", "skills/e2e-tests/oauth.json", "skills/e2e-tests/session.json",
+  ]);
   const all = files(join(root, "qa")).join("\n");
-  for (const bad of ["credentials", "api_key", "oauth", "session", ".hidden", "raw.json", "auth.json", "id_ed25519", ".env", "token"]) assert.ok(!all.includes(bad), `${bad} came across:\n${all}`);
-  // Skipped: .env, github-token.txt, notes.md (a link), linked/creds, raw.json, .credentials.json, api_key.md, session.md (memory);
-  // auth.json, id_ed25519, oauth.json, session.json, api_key.txt, .credentials.json, .hidden/x.md (skills).
-  assert.equal(r.skipped, 15);
+  for (const bad of [".credentials", "api_key", "oauth.json", "session.json", "auth.json", "id_ed25519", ".env", "token.json", "raw.json", "creds"]) assert.ok(!all.includes(bad), `${bad} came across:\n${all}`);
 });
 
 test("already in Quoterm: the import's own id (My_Bot is my-bot), not the folder's name", async () => {

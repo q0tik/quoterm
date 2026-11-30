@@ -4,12 +4,13 @@
 import "./stubs/hooks.mjs";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { byId, draw, fakeCx, finish as settle, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
 
 const { div } = await import("gpui-kit");
+const { png } = await import("./avatar/_util.js");
 const bf = await import("../../../defaults/mods/bots/lib/botfiles.js");
 const { registerTab, tabsFor } = await import("../../../defaults/mods/bots/card/tabs.js");
 const { CARD, openCard } = await import("../../../defaults/mods/bots/card/card.js");
@@ -195,4 +196,46 @@ test("opening a card again closes the open one first (a replaced window would lo
   assert.deepEqual(host.closed, ["o1"], "the first card closed");
   assert.equal(host.overlays.length, 2);
   assert.equal(host.shared["quoterm.bots.windows"]["bot-card"].id, "o2");
+});
+
+test("the avatar block shows the bot's avatar.png as soon as the card opens, window visible or not", async () => {
+  // The avatar block's helpers live in the app's mods folder, as shipped.
+  mkdirSync(join(host.appHome, "mods"), { recursive: true });
+  symlinkSync(new URL("../../../defaults/mods/bots", import.meta.url).pathname, join(host.appHome, "mods", "bots"));
+  writeFileSync(join(root, "cto/avatar.png"), png(512, 512));
+  host.window.visible = false;
+  const { tree } = await card("settings");
+  const words = texts(tree());
+  assert.ok(words.includes("Current"), words.filter((w) => /avatar|Current/i.test(w)).join("|"));
+  assert.ok(!words.includes("No avatar yet"));
+});
+
+test("Open from the card and from bots.open-<id> waits for the app to list the terminal (knows)", async () => {
+  host.hc = async (args) => (args[0] === "run" ? { code: 0, stdout: JSON.stringify({ address: "t5" }), stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
+  const peekWhenListed = () => {
+    const at = host.runs.findIndex(([n]) => n === "terminal.peek");
+    return at;
+  };
+  // From the card: the peek comes only once terminals() lists t5.
+  const { tree } = await card();
+  const cx = fakeCx();
+  let sleeps = 0;
+  cx.sleep = async () => { sleeps += 1; assert.equal(peekWhenListed(), -1, "no peek before the app lists it"); if (sleeps === 2) host.terminals = [{ address: "t5", state: "live", labels: { bot: "cto", kind: "direct" } }]; };
+  byId(tree(), "bot-card-open").handlers.on_click({}, cx);
+  await settle(cx);
+  assert.equal(sleeps, 2);
+  assert.ok(peekWhenListed() >= 0);
+  // From the panel's command: the same wait.
+  host.runs.length = 0;
+  host.terminals = [];
+  host.props = { place: "left" };
+  host.layout = { id: "root", children: [{ id: "sidebar", size: { px: 268 }, children: [{ id: "sidebar-lists", children: [{ id: "bots" }, { id: "spaces" }] }] }] };
+  const panel = new Bots();
+  panel.init(host.props, fakeCx());
+  const pcx = fakeCx();
+  let psleeps = 0;
+  pcx.sleep = async () => { psleeps += 1; assert.equal(peekWhenListed(), -1); if (psleeps === 3) host.terminals = [{ address: "t5", state: "live", labels: { bot: "cto", kind: "direct" } }]; };
+  await panel.command("open-cto", pcx);
+  assert.equal(psleeps, 3);
+  assert.ok(peekWhenListed() >= 0);
 });

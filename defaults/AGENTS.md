@@ -1170,12 +1170,13 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (`paused: yes`; Open refuses a paused bot until herdr-core runs bots).
   The ↓ in the panel's header opens **Import from Orca**: Orca's bots in
   `~/.orca/bots/` (read only), each copied into a new bot folder. Only what is
-  known: SOUL.md, MEMORY.md, `avatar.png`, the Markdown in `memory/`,
-  `skills/` (into `.agents/skills/`), the name and agent from `bot.json`; never
-  a link, a hidden file or a name that looks like a key, token, credential,
-  session or login. The rest under `memory/` and `skills/` is skipped and the
-  result says how many; Orca's AGENTS.md/CLAUDE.md, chats and items stay in
-  Orca. The copy keeps its memory apart from Orca's.
+  known: SOUL.md, MEMORY.md, `avatar.png`, Markdown and pictures (png, jpg,
+  gif, webp) in `memory/`, `skills/` (into `.agents/skills/`), the name and
+  agent from `bot.json`. Never a link, nor a file named like a secret or a
+  login (`.credentials*`, `.env*`, `*token*.json`, `auth.json`, `oauth.json`,
+  `session.json`, `api_key*`, keys); folder names don't matter. What's left
+  is listed by name after the import; Orca's AGENTS.md/CLAUDE.md, chats and
+  items stay in Orca. The copy keeps its memory apart from Orca's.
   The same from a shell or a key: `herdr-app do bots.import` (the window),
   `bots.import-<orca folder>` (that bot at once, then its card),
   `bots.new` (the New bot window), `bots.card-<id>` or `bots.card-<id>.<tab>`,
