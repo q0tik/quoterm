@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Items",
+  "overlay": { "kind": "window", "key": "items", "width": 900, "height": 620 },
+  "palette": [{ "title": "Items", "command": "mod.open", "args": { "name": "items" }, "words": "tasks todo needs you questions answers задачи вопросы" }]
+}
