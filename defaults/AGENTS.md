@@ -1110,6 +1110,86 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   → Bots says what's missing. `layout.toggle {id: "bots"}` on a key hides
   and shows the left block until the next start.
 
+  **Bot folders.** A bot also lives as a folder, herdr-core's
+  `$XDG_CONFIG_HOME/herdr-core/bots/<id>/` (default `~/.config/herdr-core/bots/<id>/`;
+  `id`: 1-32 of a-z 0-9 -, never changes): `bot.md` (a template's line header
+  plus the opening of each conversation as its body), `SOUL.md`, `MEMORY.md`,
+  `memory/`, `.agents/skills/<name>/`, `.agents/mcp.json`, `routines/<name>.md`,
+  `avatar.png` with `avatar.txt` and `avatars/`. Quoterm writes `AGENTS.md` from
+  bot.md's body and links `CLAUDE.md` to it. bot.md's header: `name`
+  (required), `description`, `command` (required; what runs, through `sh`),
+  `cwd` (default: the bot's folder), `agent` (`claude` | `codex` | `agy` |
+  `pi` | `other`), `model`, `effort`, `account` (an id from `accounts.json`),
+  `permissions` (`ask` | `auto` | `full`), `paused`; unknown fields are kept.
+  Values are the text after the first colon, one line, no quotes:
+
+  ```markdown
+  ---
+  name: [CTO] Kolyamba
+  description: Runs the Quoterm tasks and accepts the workers' work.
+  command: claude --model sonnet --permission-mode auto
+  agent: claude
+  model: sonnet
+  permissions: auto
+  ---
+  You are the bot [CTO] Kolyamba. Who you are is in SOUL.md, your memory in MEMORY.md.
+  ```
+
+  Every bot folder shows in the panel, running or not (a gear opens its card;
+  a click on one that isn't running does too). With none, the panel offers
+  Import from Orca. The card is a window:
+  `openOverlay({ mod: "bots", kind: "window", key: "bot-card", props: { bot:
+  "cto", tab: "settings" } })`. Its header: avatar, name, purpose, running or
+  not, and **Open**: the bot's direct conversation. Until herdr-core runs
+  bots itself, Open starts it with `hc run --bg --keep --no-parent --name <id>
+  --label bot=<id> --label kind=direct --label conv=direct --cwd <cwd> -- sh -c
+  '<command> "$@"' sh -- "<bot.md's body>"` (the body as the agent's first
+  prompt, after `--`; an agent that takes none gets it typed in once ready)
+  and, once the app lists the terminal, shows it as a peek (keep it as a tab
+  from there); while it runs, Open shows that same terminal: its pane, else
+  the peek. **Settings** edits name, purpose, agent, model, effort, account
+  (Settings → Accounts), permissions and working folder, and shows the final
+  command it writes into `command:`. Permissions are always in it: Claude
+  `--permission-mode manual|auto|bypassPermissions` (ask, auto, full), so the
+  owner's own default never stands in for "ask"; a Codex bot always gets
+  `--disable image_generation` (pictures only from the owner's button). **Soul and memory** edits SOUL.md
+  and MEMORY.md. Saving refuses a file changed meanwhile (the bot edits its
+  memory too); a new conversation uses the change, a running one keeps its own.
+  The ↓ in the panel's header opens **Import from Orca**: Orca's bots in
+  `~/.orca/bots/` (read only), each copied into a new bot folder. Only what is
+  known: SOUL.md, MEMORY.md, `avatar.png`, the Markdown in `memory/`,
+  `skills/` (into `.agents/skills/`), the name and agent from `bot.json`; never
+  a link, a hidden file or a name that looks like a key, token, credential,
+  session or login. The rest under `memory/` and `skills/` is skipped and the
+  result says how many; Orca's AGENTS.md/CLAUDE.md, chats and items stay in
+  Orca. The copy keeps its memory apart from Orca's.
+  The same from a shell or a key: `herdr-app do bots.import` (the window),
+  `bots.import-<orca folder>` (that bot at once, then its card),
+  `bots.card-<id>` or `bots.card-<id>.<tab>`, `bots.open-<id>` (Open).
+
+  The card's tabs are modules, so a mod adds one without touching the card
+  (`mods/bots/card/tabs.js` has the full contract):
+
+  ```js
+  import { registerTab } from "./card/tabs.js"; // a file of your copy of the bots mod (mod.clone)
+  registerTab({
+    id: "notes", title: "Notes", order: 50,          // Settings 10, Soul and memory 12, Conversations 20, Routines 30, Skills 40
+    when: (bot) => true,                             // optional
+    init(bot, ctx) { ctx.state.n = 0; },             // optional, once, when first shown
+    render(bot, ctx) { return div().id("bot-notes-body").child(bot.fields.name); },
+    tick(bot, ctx, cx) {},                           // optional, ~1/s while shown and the window is visible
+    close(bot, ctx) {},                              // optional, when the card closes
+  });
+  ```
+
+  `bot`: `{ id, dir, fields, body, error, soul, memory, settings, live,
+  listing, asset }` (`live`: its running direct terminal or null; `error`: why
+  the core would refuse bot.md). `ctx`: `{ t, state, reload, setNote, open,
+  close, run, hc, shared, setShared }`; `state` is the tab's own, `reload()`
+  rereads the files. `lib/botfiles.js` reads and writes the folder
+  (`botsRoot`, `listFolders`, `readBot`, `parseBotMd`, `updateBotMd`,
+  `saveBotMd`, `buildCommand`).
+
 - Bot avatars (Quoterm): `mods/bots/avatar/` draws a bot's avatar with an
   image agent through the person's own subscription, never an API key:
   ChatGPT through `codex exec` and its `image_gen` tool (on the Codex account
@@ -1126,8 +1206,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   bot of the same name was drawn from (Orca's `generatedAvatarDescriptions`,
   read only) and takes its `avatar.png` where the bot has none. The bot
   card's Profile section embeds it (`init`/`render`/`close(bot, ctx)` in
-  `view.js`); until then the palette's "Bot avatar" (`mod.open {name:
-  "bot-avatar"}`) opens it in a window that lists the bots, and that window
+  `view.js`); the palette's "Bot avatar" (`mod.open {name:
+  "bot-avatar"}`) also opens it in a window that lists the bots, and that window
   takes `bot-avatar.generate`, `.undo`, `.choose-<n>`, `.provider-codex`,
   `.provider-agy`, `.pick-<quoterm|orca>-<id>`.
 

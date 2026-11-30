@@ -2,11 +2,25 @@
 // projects. Each shows its status and unread mail; under it, its conversations
 // and helpers. Settings → Bots turns the panel off or moves it: on the left
 // above the projects (block `bots`) or as a tab at the top right (`bots-panel`).
+// Bots also live as folders (herdr-core's `bots/<id>/`): those show even when
+// not running; a click opens the bot's card (card/card.js), whose tabs come
+// from card/tabs.js. The same mod draws the card (props {bot, tab}) and the
+// Import from Orca window (props {import: true}).
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, layout, props, run, shared, terminals, theme } from "herdr";
+import { agents, checking, home, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
+import { avatarAsset, botsRoot, initials, listFolders, tint } from "./lib/botfiles.js";
+import { Card, openCard } from "./card/card.js";
+import { ImportScreen, openImport } from "./import/screen.js";
+import { copyScript, importOne, listOrca } from "./import/orca.js";
+import { openDirect } from "./lib/open.js";
+import { readBot } from "./lib/botfiles.js";
+
+export { openCard, openImport };
+/** How often the panel looks at the bots' folders when a watch isn't available. */
+const FOLDERS_POLL_MS = 15000;
 
 /** Conversations shown under a bot; the rest are in the Mail window. */
 const THREADS = 3;
@@ -26,20 +40,116 @@ function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
-/** Opens a bot's (or a helper's) terminal: its pane, or a peek when it has none. */
-export function openTerminal(b) {
+// A window opened from a click: through cx.spawn, so the one it replaces can go first (see lib/windows.js).
+function later(cx, open) {
+  if (cx?.spawn) cx.spawn(async (next) => open((ms) => next.sleep(ms)));
+  else open(null);
+}
+
+/** Opens a bot's (or a helper's) terminal: its pane, or a peek when it has none.
+ *  A bot with nothing running opens its card. */
+export function openTerminal(b, cx = null) {
   if (b.pane) run("pane.focus", { pane: b.pane });
   else if (b.address) run("terminal.peek", { terminal: b.address });
+  else if (b.folder) later(cx, (sleep) => openCard(b.id, "settings", sleep));
 }
 
 /** Opens a conversation in the Mail window, through the mail mod's bar. */
 export const openThread = (id) => run(`mail.open-${id}`);
 
 export default class Bots extends View {
-  init() {
+  init(_p, cx) {
+    const p = props() ?? {};
+    if (p.bot) {
+      this.screen = new Card();
+      return this.screen.init(p, cx);
+    }
+    if (p.import) {
+      this.screen = new ImportScreen();
+      return this.screen.init(p, cx);
+    }
+    this.screen = null;
+    this.folders = [];
+    this.assets = new Map();
     this.place = props()?.place === "right" ? "right" : "left";
+    if (!checking()) {
+      this.watchFolders(cx);
+      cx.spawn(async (next) => {
+        for (;;) await this.command(await nextCommand(), next);
+      });
+    }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.applied = null;
+  }
+
+  close(cx) {
+    return this.screen?.close?.(cx);
+  }
+
+  /** `bots.<command>` (keys, the palette, `herdr-app do`), for the copy where the bots show:
+   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `card-<id>[.<tab>]`, `open-<id>`. */
+  async command(c, cx) {
+    const choice = pref(shared(PREF));
+    if (!(choice.enabled && choice.place === this.place)) return;
+    try {
+      if (c === "import") await openImport((ms) => cx.sleep(ms));
+      else if (c.startsWith("import-")) {
+        const root = await botsRoot();
+        const b = (await listOrca(root)).find((x) => x.folder === c.slice("import-".length));
+        if (!b) throw new Error(`no Orca bot ${c.slice("import-".length)} in ~/.orca/bots`);
+        await importOne(b, root, copyScript());
+        await this.readFolders(root);
+        await openCard(b.id, "settings", (ms) => cx.sleep(ms));
+      } else if (c.startsWith("card-")) {
+        // card-<id>, or card-<id>.<tab>
+        const [id, tab] = c.slice("card-".length).split(".");
+        await openCard(id, tab || "settings", (ms) => cx.sleep(ms));
+      }
+      else if (c.startsWith("open-")) {
+        const root = await botsRoot();
+        const bot = await readBot(root, c.slice("open-".length));
+        await openDirect(bot, { terminals: terminals(), agents: agents(), homeDir: home(), sleep: (ms) => cx.sleep(ms), knows: (a) => terminals().some((t) => t.address === a) });
+      }
+    } catch (e) {
+      notify({ title: "Bots", body: String(e?.message ?? e), level: "error" });
+    }
+    cx.notify();
+  }
+
+  // The bots' folders: read now, again on each change under them (or every
+  // FOLDERS_POLL_MS where the folder can't be watched yet).
+  watchFolders(cx) {
+    cx.spawn(async (next) => {
+      const root = await botsRoot();
+      for (;;) {
+        await this.readFolders(root);
+        next.notify();
+        // No folder yet (or no watch to be had): look again in a while, never in a busy loop.
+        const watch = watchFolder(root);
+        const seen = watch.then(() => "changed", () => "failed");
+        const why = await Promise.race([seen, next.sleep(FOLDERS_POLL_MS).then(() => "timeout")]);
+        watch.cancel?.();
+        if (why === "failed") await next.sleep(FOLDERS_POLL_MS);
+      }
+    });
+  }
+
+  async readFolders(root) {
+    this.folders = await listFolders(root).catch(() => []);
+    for (const f of this.folders) {
+      const key = f.avatar ? `${f.id}:${f.avatar.stamp}` : null;
+      if (key && this.assets.get(f.id)?.key === key) continue;
+      this.assets.set(f.id, { key, path: key ? await avatarAsset(f.id, f.avatar) : null });
+    }
+  }
+
+  // The bot's face in the list: its avatar, else its program's icon, else initials.
+  face(t, b, size) {
+    const asset = this.assets?.get(b.id)?.path;
+    if (asset) return image(asset).size(size).flex_none().rounded(size / 2);
+    if (b.program?.icon || !b.folder) return icon(b.program, size, t.foreground);
+    return div().size(size).flex_none().rounded(size / 2).bg(tint(t, b.id)).flex().items_center().justify_center()
+      .text_size(Math.round(size * 0.42)).font_semibold().text_color(t.background).child(initials(b.name).slice(0, 1));
   }
 
   fold(id, cx) {
@@ -103,7 +213,7 @@ export default class Bots extends View {
       .when(b.focused, (el) => el.bg(t.selected))
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click(() => openTerminal(b))
+      .on_click((_e, cx) => openTerminal(b, cx))
       .child(
         div()
           .id(`bot-fold-${b.id}`)
@@ -118,11 +228,23 @@ export default class Bots extends View {
             })
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11))),
       )
-      .child(icon(b.program, 16, t.foreground))
+      .child(this.face(t, b, 16))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center()
-        .child(div().min_w(0).truncate().text_color(b.status === "idle" && !b.focused ? t.muted : t.foreground).child(b.name))
+        .child(div().min_w(0).truncate().text_color((b.status === "idle" || !b.address) && !b.focused ? t.muted : t.foreground).child(b.name))
         .when(Boolean(b.space), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`· ${b.space}`))))
       .when(b.unread > 0, (el) => el.child(this.unread(t, b)))
+      .when(b.folder, (el) => el.child(div()
+        .id(`bot-card-${b.id}`)
+        .flex_none()
+        .text_color(t.dim)
+        .cursor_pointer()
+        .hover((s) => s.text_color(t.foreground))
+        .tooltip("The bot's card: settings, soul and memory")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          later(cx, (sleep) => openCard(b.id, "settings", sleep));
+        })
+        .child(svg("mods/workspace-chrome/settings.svg").size(12))))
       .child(this.status(t, shown));
   }
 
@@ -192,12 +314,13 @@ export default class Bots extends View {
         .when(b.focused, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
         .tooltip(b.name)
-        .on_click(() => openTerminal(b))
-        .child(icon(b.program, 14, t.muted))
+        .on_click((_e, cx) => openTerminal(b, cx))
+        .child(this.face(t, b, 14))
         .child(this.status(t, urgent(b), true))));
   }
 
-  render() {
+  render(cx) {
+    if (this.screen) return this.screen.render(cx);
     const t = theme();
     const choice = pref(shared(PREF));
     this.follow(choice);
@@ -207,7 +330,7 @@ export default class Bots extends View {
       return v_flex().size_full().bg(t.chrome).p(16).text_size(12).text_color(t.dim)
         .child(choice.enabled ? "The bots are on the left: Settings → Bots." : "The bots are off: Settings → Bots.");
     }
-    const bots = listBots(terminals(), agents(), shared(MAIL_PEERS));
+    const bots = listBots(terminals(), agents(), shared(MAIL_PEERS), this.folders);
     const narrow = this.place === "left" && (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
     if (narrow) return this.compact(t, bots);
     const header = h_flex()
@@ -222,6 +345,16 @@ export default class Bots extends View {
       .child(div().flex_1())
       .child(
         div()
+          .id("bots-import")
+          .text_color(t.dim)
+          .cursor_pointer()
+          .hover((s) => s.text_color(t.foreground))
+          .tooltip("Import bots from Orca")
+          .on_click((_e, cx) => later(cx, (sleep) => openImport(sleep)))
+          .child(svg("mods/bots/import.svg").size(13)),
+      )
+      .child(
+        div()
           .id("bots-settings")
           .text_color(t.dim)
           .cursor_pointer()
@@ -230,13 +363,34 @@ export default class Bots extends View {
           .on_click(() => run("app.settings", { section: "bots" }))
           .child(svg("mods/workspace-chrome/settings.svg").size(13)),
       );
-    const empty = div()
+    // No commands here: the CLI's name is the core's business (hc today, qc later).
+    const empty = v_flex()
+      .id("bots-empty")
       .px(16)
       .pt(4)
-      .text_size(12)
-      .line_height("17px")
-      .text_color(t.dim)
-      .child("No bots yet. A bot is an agent with a name: start one with hc run --name <name> claude, or from a template (hc templates).");
+      .gap(8)
+      .items_start()
+      .child(div().text_size(12).line_height("17px").text_color(t.dim).child("No bots yet. Bring yours over from Orca: their soul, memory, skills and avatar."))
+      .child(
+        div()
+          .id("bots-empty-import")
+          .h(26)
+          .px(10)
+          .gap(6)
+          .rounded(6)
+          .flex()
+          .items_center()
+          .border_1()
+          .border_color(t.border)
+          .bg(t.raised)
+          .text_size(12)
+          .font_medium()
+          .cursor_pointer()
+          .hover((s) => s.opacity(0.88))
+          .on_click((_e, cx) => later(cx, (sleep) => openImport(sleep)))
+          .child(svg("mods/bots/import.svg").size(12).text_color(t.muted))
+          .child("Import from Orca"),
+      );
     return v_flex()
       .size_full()
       .min_h(0)
