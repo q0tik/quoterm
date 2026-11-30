@@ -162,3 +162,25 @@ test("the shipped main layout has both places, the left one above the projects",
   assert.deepEqual(find(main, "bots-panel").content, { mod: "bots", props: { place: "right" } });
   assert.deepEqual(placeCommands(main, null), [], "a clean config needs no command to show the bots on the left");
 });
+
+test("listBots: a bot with several terminals is headed by its direct conversation (kind=direct), else the oldest root", () => {
+  const T = [
+    term("t11", { labels: { bot: "cto", conv: "th1", kind: "task" }, status: "working" }),
+    term("t12", { labels: { bot: "cto", conv: "th2", kind: "direct" }, status: "blocked", parent: "t11", name: "cto" }),
+    term("t13", { labels: { bot: "cto", conv: "th3", kind: "routine" }, status: "idle" }),
+    term("t14", { parent: "t12", status: "working" }),
+    term("t15", { parent: "t13", status: "working" }),
+  ];
+  const agentsIn = [{ address: "t12", pane: "p12", focused: true, status: "blocked", space_name: "hq" }];
+  const [cto] = listBots(T, agentsIn, null);
+  assert.deepEqual(
+    { address: cto.address, status: cto.status, pane: cto.pane, focused: cto.focused, space: cto.space },
+    { address: "t12", status: "blocked", pane: "p12", focused: true, space: "hq" },
+    "the direct conversation's terminal, though another started it",
+  );
+  assert.deepEqual(cto.kids.map((k) => [k.address, k.depth]), [["t14", 1], ["t11", 1], ["t13", 1], ["t15", 2]], "every other terminal once, the head never among them");
+  // No kind=direct: the oldest root, as before.
+  const [plain] = listBots(T.map((t) => (t.labels?.kind === "direct" ? { ...t, labels: { bot: "cto", conv: "th2" } } : t)), agentsIn, null);
+  assert.equal(plain.address, "t11");
+  assert.deepEqual(plain.kids.map((k) => k.address).sort(), ["t12", "t13", "t14", "t15"]);
+});

@@ -1082,8 +1082,10 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
 - `bots` (Quoterm): the person's bots, as Orca lists its bots above the
   projects. A bot is an agent on this computer with a name (`hc run --name
   cto claude`, or one a template started: `hc run reviewer "..."`), or a
-  terminal herdr-core labels `bot=<id>`; unnamed agents stay in the Agents
-  list, and a named agent another agent started is that agent's helper.
+  terminal herdr-core labels `bot=<id>` (all such terminals are one bot,
+  headed by the one labelled `kind=direct`, else the oldest); unnamed agents
+  stay in the Agents list, and a named agent another agent started is that
+  agent's helper.
   Each row: the program's icon, the name, its space, an envelope with its
   unread mail and its status (as the Agents list draws it; "Needs you" when
   blocked). Under it, folding with its chevron: its latest conversations

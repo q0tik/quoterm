@@ -66,14 +66,20 @@ export function listBots(terminals, agents, mail) {
   }
   const threads = mail?.threads ?? [];
   const bots = [...groups.values()].map((g) => {
-    // The bot's own terminal: the one no other of its terminals started, the oldest first.
+    // The bot's own terminal: its direct conversation with the owner (the core
+    // labels it kind=direct); without one, the one no other of its terminals
+    // started, the oldest first.
     const mine = new Set(g.members.map((t) => t.address));
     const roots = g.members.filter((t) => !mine.has(t.parent)).sort((a, b) => num(a.address) - num(b.address));
-    const head = roots[0] ?? g.members[0];
+    const direct = g.members.filter((t) => t.labels?.kind === "direct").sort((a, b) => num(a.address) - num(b.address));
+    const head = direct[0] ?? roots[0] ?? g.members[0];
     const a = listed.get(head.address);
     const addresses = new Set(g.members.map((t) => t.address));
-    const kids = tree(all, head.address, listed, 1, new Set([head.address]))
-      .concat(roots.slice(1).flatMap((r) => [{ ...kid(r, listed), depth: 1 }, ...tree(all, r.address, listed, 2, new Set([r.address]))]));
+    // Its other terminals' roots under it, each once, with what they started.
+    const others = roots.filter((r) => r.address !== head.address);
+    const seen = new Set([head.address, ...others.map((r) => r.address)]);
+    const kids = tree(all, head.address, listed, 1, seen)
+      .concat(others.flatMap((r) => [{ ...kid(r, listed), depth: 1 }, ...tree(all, r.address, listed, 2, seen)]));
     for (const k of kids) addresses.add(k.address);
     const own = threads
       .filter((th) => th.labels?.bot === g.id || addresses.has(th.peer))
