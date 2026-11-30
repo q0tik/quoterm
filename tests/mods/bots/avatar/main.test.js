@@ -206,3 +206,44 @@ test("the card embeds the block: init reads files only, render draws it, a chang
   assert.equal(reloads, 1);
   assert.ok(existsSync(join(m.bot, "avatar.png")));
 });
+
+/** The card's ctx for the embedded block, as A1's settings tab passes it. */
+async function embedded(m) {
+  const avatar = await import("../../../../defaults/mods/bots/avatar/view.js");
+  const cx = fakeCx();
+  const bot = { id: "cto", dir: m.bot, root: join(m.bot, ".."), fields: { name: "[CTO] Колямба", description: "Технический директор" } };
+  const ctx = { t: new Proxy({}, { get: (_t, k) => `theme.${String(k)}` }), state: {}, reload() {} };
+  return { avatar, cx, bot, ctx };
+}
+
+test("the card's init and tick, called on every poll, never run an agent", async () => {
+  const m = machine();
+  const { avatar, cx, bot, ctx } = await embedded(m);
+  for (let i = 0; i < 5; i += 1) avatar.init(bot, ctx);
+  for (let i = 0; i < 200; i += 1) {
+    avatar.tick(bot, ctx, cx);
+    avatar.render(bot, ctx);
+    if (i % 20 === 0) await new Promise((r) => setTimeout(r, 10));
+  }
+  await until(() => ctx.state.avatar.ready);
+  for (let i = 0; i < 50; i += 1) avatar.tick(bot, ctx, cx);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(agentCalls(m), 0, "no codex or agy run");
+  assert.equal(generateRuns(), 0, "the generate helper never started");
+  const lists = host.execs.filter((e) => e.includes("list")).length;
+  assert.equal(lists, 1, "the pictures are read once, not on every tick");
+});
+
+test("two presses of Generate in a row make one picture: the second does nothing", async () => {
+  const m = machine();
+  const { avatar, cx, bot, ctx } = await embedded(m);
+  avatar.tick(bot, ctx, cx);
+  await until(() => ctx.state.avatar.ready);
+  const generate = byId(nodeOf(avatar.render(bot, ctx)), "bot-avatar-generate");
+  generate.handlers.on_click({}, cx);
+  generate.handlers.on_click({}, cx);
+  await until(() => ctx.state.avatar.session.variants.length > 0 && !ctx.state.avatar.busy);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(agentCalls(m), 1);
+  assert.equal(generateRuns(), 1);
+});

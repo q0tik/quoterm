@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,17 @@ export function pngSize(bytes) {
   return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
 }
 
-export const scratch = (name) => mkdtempSync(join(tmpdir(), `qt-avatar-${name}-`));
+// Every scratch folder goes when the test file's process ends, pass or fail
+// (rm doesn't follow the links to the mod inside them).
+const made = [];
+process.on("exit", () => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+export function scratch(name) {
+  const dir = mkdtempSync(join(tmpdir(), `qt-avatar-${name}-`));
+  made.push(dir);
+  return dir;
+}
 
 /** A scratch HOME, a log folder for the fake CLIs and the picture they "make". */
 export function world(image = png(1024, 1024)) {
