@@ -341,7 +341,7 @@ pub fn install() -> Result<PathBuf, String> {
         c.args(["-c", &format!("curl -fsSL {releases}/core/install.sh | sh")]);
         c
     };
-    let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run the installer: {e}"))?;
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run the installer: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
         return Err(if err.is_empty() { "the installer failed".into() } else { err });
@@ -411,7 +411,7 @@ fn run_update(hc: &Path, releases: &str, args: &[String]) -> Result<String, Stri
     let mut cmd = crate::spawn::command(hc);
     cmd.args(args);
     cmd.env("HERDR_RELEASES_URL", releases);
-    let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run hc update: {e}"))?;
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run hc update: {e}"))?;
     let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
     if out.status.success() {
         let now = reply.get("now").and_then(|v| v.as_str()).unwrap_or("the latest").to_owned();
@@ -476,10 +476,7 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
     {
         cmd.env("HC_INSTALL_DIR", dir);
     }
-    let out = cmd
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot finish core bundle installation: {e}"))?;
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot finish core bundle installation: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -554,12 +551,41 @@ mod tests {
             "#!/bin/sh\nlog='{log}'\nprintf '%s\\n' \"$*\" > \"$log/args\"\nprintf '%s\\n' \"$HERDR_RELEASES_URL\" > \"$log/url\"\n\
              case \"$HERDR_RELEASES_URL\" in file://*) curl -fsS \"$HERDR_RELEASES_URL/core/latest.json\" -o \"$log/list\" ;; esac\n\
              v=$(sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$log/list\" 2>/dev/null | head -1)\n\
-             [ \"$3\" = --version ] && v=$4\nprintf '{{\"now\":\"hc %s\"}}\\n' \"$v\"\n",
+             [ \"$3\" = --version ] && v=$4\n\
+             if [ -f \"$log/pause\" ]; then echo $$ > \"$log/pid\"; sleep 2; fi\n\
+             printf '{{\"now\":\"hc %s\"}}\\n' \"$v\"\n",
             log = dir.display()
         );
         std::fs::write(&hc, script).unwrap();
         std::fs::set_permissions(&hc, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         hc
+    }
+
+    /// App Management: macOS refuses an app's child the replacement of
+    /// another team's core bundle, so `hc update` runs as its own
+    /// responsible process, not Quoterm's (src/disclaim.rs).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn hc_update_runs_as_its_own_responsible_process() {
+        let dir = std::env::temp_dir().join(format!("quoterm-own-responsible-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hc = fake_hc(&dir);
+        std::fs::write(dir.join("pause"), "").unwrap();
+        let releases = file_url(&dir);
+        let run = std::thread::spawn(move || run_update(&hc, &releases, &["update".into(), "--json".into()]));
+        let pid_file = dir.join("pid");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !pid_file.is_file() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let responsible = crate::disclaim::responsible_for(pid);
+        assert!(run.join().unwrap().is_ok());
+        if let Some(responsible) = responsible {
+            assert_eq!(responsible, pid, "hc update is charged to Quoterm (App Management would refuse it)");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Quoterm's releases with a stale latest.json (qt.2), the offered qt.3,

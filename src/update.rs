@@ -119,7 +119,15 @@ pub fn core() -> CoreInfo {
 
 /// What the connected core says about itself (on connect and every reconnect).
 pub fn set_core(version: Option<String>, managed: Option<String>) {
-    let mut c = CORE.lock().unwrap();
+    apply_core(&mut CORE.lock().unwrap(), version, managed);
+}
+
+fn apply_core(c: &mut CoreInfo, version: Option<String>, managed: Option<String>) {
+    // A failed update is old news once another core version runs (updated
+    // from a terminal, by the installer, or by the app's own retry).
+    if version.is_some() && version != c.version {
+        c.error = None;
+    }
     if let (Some(have), Some(ready)) = (&version, &c.ready)
         && !newer(ready, have)
     {
@@ -951,6 +959,19 @@ mod tests {
         assert!(!newer("1.0.0-rc.1", "1.0.0"));
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("0.0.9", "0.1.0"));
+    }
+
+    #[test]
+    fn a_failed_core_update_is_forgotten_once_another_core_runs() {
+        let mut c = CoreInfo { version: Some("0.1.22".into()), error: Some("Operation not permitted".into()), ..Default::default() };
+        apply_core(&mut c, Some("0.1.22".into()), None);
+        assert!(c.error.is_some(), "the same core reconnecting: the error still stands");
+        apply_core(&mut c, Some("0.1.22-qt.3".into()), None);
+        assert_eq!(c.error, None, "updated another way: the error is old news");
+        assert_eq!(c.version.as_deref(), Some("0.1.22-qt.3"));
+        c.error = Some("offline".into());
+        apply_core(&mut c, None, None);
+        assert!(c.error.is_some(), "no core answering is no new version");
     }
 
     #[test]
