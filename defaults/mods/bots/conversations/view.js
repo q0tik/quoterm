@@ -32,7 +32,10 @@ export function init(_bot, ctx) {
     lastPoll: 0, polling: false,
     busy: null, note: null,
     draft,
+    // Cmd/Ctrl+Enter sends what compose() last drew (the direct thread, or the first letter).
+    sendNow: null,
   });
+  draft.on("submit", (e, cx) => { if (e?.secondary) ctx.state.sendNow?.(cx); });
 }
 
 /** About once a second while the tab shows: reread the core every POLL_MS. */
@@ -249,10 +252,7 @@ function compose(t, bot, ctx, c) {
       return r;
     }, null);
   };
-  if (!s.submitWired) {
-    s.submitWired = true;
-    s.draft.on("submit", (e, cx) => { if (e?.secondary) sendNow(cx); });
-  }
+  s.sendNow = sendNow;
   return v_flex().id("bot-conversations-compose").ml(28).mb(8).gap(6)
     .child(control(div().w_full().child(Textarea.new(s.draft).w_full().px(8).py(6).rounded(6).border_1().border_color(t.input ?? t.border).bg(t.background).text_size(12.5))))
     .child(h_flex().gap(8).items_center()
