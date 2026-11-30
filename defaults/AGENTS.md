@@ -1143,22 +1143,26 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   not, and **Open**: the bot's direct conversation. Until herdr-core runs
   bots itself, Open starts it with `hc run --bg --keep --no-parent --name <id>
   --label bot=<id> --label kind=direct --label conv=direct --cwd <cwd> -- sh -c
-  '<command> "$@"' sh "<bot.md's body>"` (the body as the agent's first
-  prompt; an agent that takes none gets it typed in once ready) and shows it
-  as a peek (keep it as a tab from there); while it runs, Open shows that same
-  terminal: its pane, else the peek. **Settings** edits name,
-  purpose, agent, model, effort, account (Settings → Accounts), permissions,
-  working folder, SOUL.md and MEMORY.md, and shows the final command it
-  writes into `command:`; a Codex bot always gets `--disable image_generation`
-  (pictures only from the owner's button). **Soul and memory** edits SOUL.md
+  '<command> "$@"' sh -- "<bot.md's body>"` (the body as the agent's first
+  prompt, after `--`; an agent that takes none gets it typed in once ready)
+  and, once the app lists the terminal, shows it as a peek (keep it as a tab
+  from there); while it runs, Open shows that same terminal: its pane, else
+  the peek. **Settings** edits name, purpose, agent, model, effort, account
+  (Settings → Accounts), permissions and working folder, and shows the final
+  command it writes into `command:`. Permissions are always in it: Claude
+  `--permission-mode manual|auto|bypassPermissions` (ask, auto, full), so the
+  owner's own default never stands in for "ask"; a Codex bot always gets
+  `--disable image_generation` (pictures only from the owner's button). **Soul and memory** edits SOUL.md
   and MEMORY.md. Saving refuses a file changed meanwhile (the bot edits its
   memory too); a new conversation uses the change, a running one keeps its own.
   The ↓ in the panel's header opens **Import from Orca**: Orca's bots in
-  `~/.orca/bots/` (read only), each copied into a new bot folder: SOUL.md,
-  MEMORY.md, `memory/`, `skills/` (into `.agents/skills/`), `avatar.png`, the
-  name and agent from `bot.json`. Never links, secrets or logins (`.env`, keys,
-  `auth*.json`, credentials, tokens), Orca's AGENTS.md/CLAUDE.md, chats or
-  items. The copy keeps its memory apart from Orca's.
+  `~/.orca/bots/` (read only), each copied into a new bot folder. Only what is
+  known: SOUL.md, MEMORY.md, `avatar.png`, the Markdown in `memory/`,
+  `skills/` (into `.agents/skills/`), the name and agent from `bot.json`; never
+  a link, a hidden file or a name that looks like a key, token, credential,
+  session or login. The rest under `memory/` and `skills/` is skipped and the
+  result says how many; Orca's AGENTS.md/CLAUDE.md, chats and items stay in
+  Orca. The copy keeps its memory apart from Orca's.
   The same from a shell or a key: `herdr-app do bots.import` (the window),
   `bots.import-<orca folder>` (that bot at once, then its card),
   `bots.card-<id>` or `bots.card-<id>.<tab>`, `bots.open-<id>` (Open).

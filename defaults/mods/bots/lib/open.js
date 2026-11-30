@@ -24,7 +24,9 @@ const expand = (dir, homeDir) => (dir === "~" ? homeDir : dir?.startsWith("~/") 
 /** How each agent takes a first prompt on its command line; null: type it in once ready. */
 export function promptArgs(agent, text) {
   if (!text) return [];
-  if (agent === "claude" || agent === "codex" || agent === "pi") return [text];
+  // After --, so an opening that starts with "-" isn't taken for a flag.
+  if (agent === "claude" || agent === "codex") return ["--", text];
+  if (agent === "pi") return [text];
   if (agent === "agy") return ["-i", text];
   return null;
 }
@@ -57,7 +59,7 @@ export function addressOf(stdout) {
  * it. Resolves `{ action: "focus" | "peek" | "started", address }`; rejects
  * with the core's words when it can't start.
  */
-export async function openDirect(bot, { terminals = [], agents = [], homeDir = "", sleep = null, wait = waitReady } = {}) {
+export async function openDirect(bot, { terminals = [], agents = [], homeDir = "", sleep = null, wait = waitReady, knows = null } = {}) {
   const running = directOf(terminals, bot.id);
   if (running) {
     const pane = (agents ?? []).find((a) => a.address === running.address)?.pane;
@@ -77,8 +79,20 @@ export async function openDirect(bot, { terminals = [], agents = [], homeDir = "
     await wait(address, sleep);
     await hc(["send", address, typeAfter]);
   }
+  // The app learns of a new terminal a moment after the core starts it; a peek before that shows nothing.
+  await appKnows(address, knows, sleep);
   run("terminal.peek", { terminal: address });
   return { action: "started", address };
+}
+
+/** Waits (up to `ms`, polling every 100 ms) until `knows(address)`: the app's terminals() lists it. */
+export async function appKnows(address, knows, sleep, ms = 5000) {
+  if (!knows || !sleep) return knows ? knows(address) : true;
+  for (let waited = 0; waited < ms; waited += 100) {
+    if (knows(address)) return true;
+    await sleep(100);
+  }
+  return knows(address);
 }
 
 /** Waits (up to `ms`) until the terminal reports a status other than working. `sleep` is `cx.sleep`

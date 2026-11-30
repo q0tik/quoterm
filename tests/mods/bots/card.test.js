@@ -135,7 +135,7 @@ test("Settings: an account from Settings → Accounts is offered and goes into t
   host.shared["quoterm.accounts"] = { version: 1, accounts: [{ id: "claude-work", provider: "claude", name: "Work", configDir: "/x/claude/work", hidden: false }], defaults: {} };
   const { tree } = await card();
   await click(byId(tree(), "bot-settings-account-claude-work"));
-  assert.equal(texts(byId(tree(), "bot-settings-command")).join(""), "env CLAUDE_CONFIG_DIR=/x/claude/work claude");
+  assert.equal(texts(byId(tree(), "bot-settings-command")).join(""), "env CLAUDE_CONFIG_DIR=/x/claude/work claude --permission-mode manual");
 });
 
 test("Soul and memory: editing saves SOUL.md, leaves MEMORY.md alone, and survives a restart", async () => {

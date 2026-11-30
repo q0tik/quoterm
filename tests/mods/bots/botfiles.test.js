@@ -61,9 +61,11 @@ test("updating bot.md changes only what it's told, keeps unknown fields and the 
 });
 
 test("the command: Claude with model, effort and permissions", () => {
-  assert.equal(bf.buildCommand({ agent: "claude" }), "claude");
+  // Ask is said too (manual): without it the owner's own default (auto, say) would run the bot.
+  assert.equal(bf.buildCommand({ agent: "claude" }), "claude --permission-mode manual");
+  assert.equal(bf.buildCommand({ agent: "claude", permissions: "ask" }), "claude --permission-mode manual");
   assert.equal(bf.buildCommand({ agent: "claude", model: "haiku", effort: "high", permissions: "auto" }), "claude --model haiku --effort high --permission-mode auto");
-  assert.equal(bf.buildCommand({ agent: "claude", permissions: "full" }), "claude --dangerously-skip-permissions");
+  assert.equal(bf.buildCommand({ agent: "claude", permissions: "full" }), "claude --permission-mode bypassPermissions");
 });
 
 test("the command: a Codex bot always gets --disable image_generation", () => {
@@ -80,11 +82,11 @@ test("the command: an account from Settings → Accounts goes in through env, as
     { id: "claude-work", provider: "claude", name: "Work", configDir: "/h/.local/share/quoterm/accounts/claude/work", hidden: false },
     { id: "codex-two", provider: "codex", name: "Two", configDir: "/h/.local/share/quoterm/accounts/codex/two", hidden: false }], defaults: {} };
   assert.equal(bf.buildCommand({ agent: "claude", account: "claude-work", model: "sonnet" }, registry, "/h"),
-    "env CLAUDE_CONFIG_DIR=/h/.local/share/quoterm/accounts/claude/work claude --model sonnet");
+    "env CLAUDE_CONFIG_DIR=/h/.local/share/quoterm/accounts/claude/work claude --model sonnet --permission-mode manual");
   assert.equal(bf.buildCommand({ agent: "codex", account: "codex-two" }, registry, "/h"),
     "env CODEX_HOME=/h/.local/share/quoterm/accounts/codex/two codex --no-daemon -a untrusted --disable image_generation");
-  assert.equal(bf.buildCommand({ agent: "claude", account: "claude" }, registry, "/h"), "claude", "the CLI's own login: no env");
-  assert.equal(bf.buildCommand({ agent: "claude", account: "gone" }, registry, "/h"), "claude", "an account that went away: no env");
+  assert.equal(bf.buildCommand({ agent: "claude", account: "claude" }, registry, "/h"), "claude --permission-mode manual", "the CLI's own login: no env");
+  assert.equal(bf.buildCommand({ agent: "claude", account: "gone" }, registry, "/h"), "claude --permission-mode manual", "an account that went away: no env");
 });
 
 test("the command: Antigravity, Pi, and Other as typed; odd words are quoted for sh", () => {
@@ -178,4 +180,25 @@ test("initials skip a [ROLE] prefix", () => {
   assert.equal(bf.initials("[CTO] Колямба"), "КО");
   assert.equal(bf.initials("Red Fox"), "RF");
   assert.equal(bf.initials(""), "?");
+});
+
+test("readBot refuses an id that would leave the bots' folder", async () => {
+  const root = await bf.botsRoot();
+  mkdirSync(join(home, ".config/herdr-core"), { recursive: true });
+  writeFileSync(join(home, ".config/herdr-core/bot.md"), "---\nname: outside\ncommand: x\n---\n");
+  for (const id of ["..", "../bots", "a/b", "../../.ssh", "UP"]) await assert.rejects(bf.readBot(root, id), /not a bot id/, id);
+});
+
+test("a new avatar clears only this bot's earlier pictures, not those of a bot whose id starts the same", async () => {
+  const root = await bf.botsRoot();
+  for (const id of ["cto", "cto-2"]) {
+    await bf.createBot(root, id, { name: id, command: "claude" });
+    writeFileSync(join(root, id, "avatar.png"), id);
+  }
+  await bf.avatarAsset("cto-2", { path: join(root, "cto-2/avatar.png"), stamp: "5-5" });
+  await bf.avatarAsset("cto", { path: join(root, "cto/avatar.png"), stamp: "1-3" });
+  await bf.avatarAsset("cto", { path: join(root, "cto/avatar.png"), stamp: "2-3" });
+  assert.ok(existsSync(join(host.appHome, ".bots/avatars/cto-2-5-5.png")), "cto-2's picture stays");
+  assert.ok(!existsSync(join(host.appHome, ".bots/avatars/cto-1-3.png")), "cto's old one goes");
+  assert.ok(existsSync(join(host.appHome, ".bots/avatars/cto-2-3.png")));
 });

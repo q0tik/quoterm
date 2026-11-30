@@ -65,7 +65,7 @@ test("Orca's bots are listed with what each brings, read only", async () => {
   const before = files(orcaBots);
   const list = await orca.listOrca(root);
   assert.deepEqual(list.map((b) => [b.id, b.name, b.agent]), [["bot-2", "[assistant] Крисс", "claude"], ["qa", "[QA] Август", "codex"]]);
-  assert.deepEqual(list[1].has, { soul: true, memory: true, avatar: true, memoryFiles: 3, skills: 1 });
+  assert.deepEqual(list[1].has, { soul: true, memory: true, avatar: true, memoryFiles: 1, skills: 1 }, "Markdown memory only");
   assert.equal(list[1].taken, false);
   assert.deepEqual(files(orcaBots), before, "Orca's folder isn't touched");
 });
@@ -96,7 +96,7 @@ test("the import window: the warning, the list, a choice, Import; the bots then 
   await finish(cx);
   let t = nodeOf(draw(view, cx));
   assert.ok(texts(byId(t, "bots-import-apart")).join("").includes("keeps its memory apart from Orca"));
-  assert.ok(texts(t).includes("SOUL · MEMORY · memory/ (3) · 1 skill · avatar"), texts(t).join("|"));
+  assert.ok(texts(t).includes("SOUL · MEMORY · memory/ (1) · 1 skill · avatar"), texts(t).join("|"));
   assert.equal(byId(t, "bots-import-go").handlers.on_click, undefined, "nothing chosen: Import is off");
   for (const id of ["qa", "bot-2"]) byId(nodeOf(draw(view, cx)), `bots-import-${id}`).handlers.on_click({}, cx);
   t = nodeOf(draw(view, cx));
@@ -106,7 +106,7 @@ test("the import window: the warning, the list, a choice, Import; the bots then 
   byId(t, "bots-import-go").handlers.on_click({}, go);
   await finish(go);
   t = nodeOf(draw(view, cx));
-  assert.deepEqual(texts(byId(t, "bots-import-result")), ["Imported [assistant] Крисс: 1 file", "Imported [QA] Август: 5 files"]);
+  assert.deepEqual(texts(byId(t, "bots-import-result")), ["Imported [assistant] Крисс: 1 file, skipped: 1 file", "Imported [QA] Август: 5 files, skipped: 6 files"]);
   assert.ok(existsSync(join(root, "bot-2/bot.md")));
   assert.equal(readFileSync(join(root, "bot-2/MEMORY.md"), "utf8"), "# Memory\n", "a MEMORY.md that is a link isn't followed");
   // The panel lists them from their folders, though nothing of them runs.
@@ -162,4 +162,35 @@ test("the panel waits between looks when the bots' folder can't be watched (no b
   assert.ok(reads >= 3, `read ${reads} times`);
   assert.ok(waits.filter((ms) => ms === 0).length === 0, `no 0 ms waits: ${waits}`);
   assert.ok(waits.filter((ms) => ms === 15000).length >= 2 * (reads - 1), `a poll's wait after each failed watch: ${waits}`);
+});
+
+test("import copies only what it knows: the review's secrets (.credentials.json, oauth.json, session.json, api_key.*) stay in Orca and are counted", async () => {
+  const qa = join(orcaBots, "qa");
+  writeFileSync(join(qa, "memory/.credentials.json"), '{"claudeAiOauth":"x"}');
+  writeFileSync(join(qa, "memory/api_key.md"), "sk-secret\n");
+  writeFileSync(join(qa, "memory/session.md"), "cookie\n");
+  for (const f of ["oauth.json", "session.json", "api_key.txt", ".credentials.json"]) writeFileSync(join(qa, "skills/e2e-tests", f), "secret\n");
+  mkdirSync(join(qa, "skills/e2e-tests/.hidden"), { recursive: true });
+  writeFileSync(join(qa, "skills/e2e-tests/.hidden/x.md"), "x\n");
+  writeFileSync(join(qa, "skills/e2e-tests/notes.md"), "kept\n");
+  writeFileSync(join(qa, "memory/raw.json"), "{}");
+  const b = (await orca.listOrca(root)).find((x) => x.id === "qa");
+  const r = await orca.importOne(b, root, SCRIPT);
+  assert.deepEqual(r.copied.sort(), [".agents/skills/e2e-tests/SKILL.md", ".agents/skills/e2e-tests/notes.md", "MEMORY.md", "SOUL.md", "avatar.png", "memory/journal/2026-11-27.md"]);
+  const all = files(join(root, "qa")).join("\n");
+  for (const bad of ["credentials", "api_key", "oauth", "session", ".hidden", "raw.json", "auth.json", "id_ed25519", ".env", "token"]) assert.ok(!all.includes(bad), `${bad} came across:\n${all}`);
+  // Skipped: .env, github-token.txt, notes.md (a link), linked/creds, raw.json, .credentials.json, api_key.md, session.md (memory);
+  // auth.json, id_ed25519, oauth.json, session.json, api_key.txt, .credentials.json, .hidden/x.md (skills).
+  assert.equal(r.skipped, 15);
+});
+
+test("already in Quoterm: the import's own id (My_Bot is my-bot), not the folder's name", async () => {
+  const d = join(orcaBots, "My_Bot");
+  mkdirSync(d, { recursive: true });
+  writeFileSync(join(d, "bot.json"), JSON.stringify({ name: "Mine", agent: "claude" }));
+  mkdirSync(join(root, "my-bot"), { recursive: true });
+  writeFileSync(join(root, "my-bot/bot.md"), "---\nname: Mine\ncommand: claude\n---\n");
+  const b = (await orca.listOrca(root)).find((x) => x.folder === "My_Bot");
+  assert.equal(b.id, "my-bot");
+  assert.equal(b.taken, true);
 });

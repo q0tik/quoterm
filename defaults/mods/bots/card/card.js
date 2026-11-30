@@ -131,7 +131,7 @@ export class Card {
 
   async open(cx) {
     try {
-      const r = await openDirect(this.view(), { terminals: terminals(), agents: agents(), homeDir: home(), sleep: (ms) => cx.sleep(ms) });
+      const r = await openDirect(this.view(), { terminals: terminals(), agents: agents(), homeDir: home(), sleep: (ms) => cx.sleep(ms), knows: (a) => terminals().some((t) => t.address === a) });
       this.setNote(r.action === "started" ? "Started its direct conversation." : null);
     } catch (e) {
       this.setNote(`Couldn't open: ${e?.message ?? e}`, "error");

@@ -108,7 +108,7 @@ export default class Bots extends View {
       else if (c.startsWith("open-")) {
         const root = await botsRoot();
         const bot = await readBot(root, c.slice("open-".length));
-        await openDirect(bot, { terminals: terminals(), agents: agents(), homeDir: home(), sleep: (ms) => cx.sleep(ms) });
+        await openDirect(bot, { terminals: terminals(), agents: agents(), homeDir: home(), sleep: (ms) => cx.sleep(ms), knows: (a) => terminals().some((t) => t.address === a) });
       }
     } catch (e) {
       notify({ title: "Bots", body: String(e?.message ?? e), level: "error" });

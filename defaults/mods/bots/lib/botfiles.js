@@ -121,8 +121,8 @@ export function buildCommand(s, registry = null, homeDir = "") {
     argv = ["claude"];
     if (model) argv.push("--model", model);
     if (effort) argv.push("--effort", effort);
-    if (perm === "auto") argv.push("--permission-mode", "auto");
-    if (perm === "full") argv.push("--dangerously-skip-permissions");
+    // Always said, so the owner's own default (say, auto) doesn't stand in for "ask".
+    argv.push("--permission-mode", { ask: "manual", auto: "auto", full: "bypassPermissions" }[perm]);
   } else if (agent === "codex") {
     argv = ["codex", "--no-daemon"];
     if (model) argv.push("-m", model);
@@ -321,12 +321,15 @@ export async function createBot(root, id, fields, body) {
 export async function avatarAsset(id, avatar) {
   if (!avatar || !ID.test(id)) return null;
   const rel = `.bots/avatars/${id}-${String(avatar.stamp).replace(/[^0-9a-z-]/gi, "")}.png`;
-  const r = await exec("sh", ["-c", AVATAR, "sh", appHome(), rel, avatar.path, `${id}-`]).catch(() => null);
+  const r = await exec("sh", ["-c", AVATAR, "sh", appHome(), rel, avatar.path, id]).catch(() => null);
   return r?.code === 0 ? rel : null;
 }
 const AVATAR = `cd "$1" || exit 1; mkdir -p .bots/avatars
 [ -e "$2" ] && exit 0
-for old in .bots/avatars/"$4"*.png; do [ -e "$old" ] || [ -L "$old" ] && rm -f "$old"; done
+# Only this bot's earlier pictures (<id>-<mtime>-<size>.png), not a bot whose id starts with it (cto, cto-2).
+for old in .bots/avatars/"$4"-*.png; do
+  b=\${old##*/}; printf '%s\\n' "$b" | grep -Eq "^$4-[0-9]+-[0-9]+\\.png$" && rm -f "$old"
+done
 cp "$3" "$2"`;
 
 /** Two letters for a bot without a picture: the name's first letters, skipping a [ROLE] prefix. */

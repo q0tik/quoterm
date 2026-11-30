@@ -38,11 +38,11 @@ export function importedBotMd(orca) {
  * Reads only. A folder without a readable bot.json is left out.
  */
 export async function listOrca(quotermRoot, orcaRoot = join(home(), ...ORCA_BOTS.split("/"))) {
-  const r = await exec("sh", ["-c", LIST, "sh", orcaRoot, quotermRoot]).catch(() => null);
+  const r = await exec("sh", ["-c", LIST, "sh", orcaRoot]).catch(() => null);
   if (!r || r.code !== 0) return [];
   const out = [];
   for (const line of r.stdout.split("\n").filter(Boolean)) {
-    const [folder, soul, memory, avatar, memoryFiles, skills, taken] = line.split("\t");
+    const [folder, soul, memory, avatar, memoryFiles, skills] = line.split("\t");
     const dir = join(orcaRoot, folder);
     let json = null;
     try { json = JSON.parse(await readTextFile(join(dir, "bot.json"))); } catch { continue; }
@@ -54,24 +54,25 @@ export async function listOrca(quotermRoot, orcaRoot = join(home(), ...ORCA_BOTS
       name: typeof json.name === "string" && json.name.trim() ? json.name.trim() : folder,
       agent: agentFor(json.agent),
       has: { soul: soul === "1", memory: memory === "1", avatar: avatar === "1", memoryFiles: Number(memoryFiles) || 0, skills: Number(skills) || 0 },
-      taken: taken === "1",
+      // The same id the import makes (My_Bot is my-bot), not the folder's own name.
+      taken: (await readTextFile(join(quotermRoot, id, "bot.md")).catch(() => null)) != null,
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
-// For each folder with a bot.json: what it has, and whether Quoterm has that id already.
+// For each folder with a bot.json: what it has.
 const LIST = `cd "$1" 2>/dev/null || exit 0
 for d in */; do d=\${d%/}; [ -f "$d/bot.json" ] || continue
   f() { [ -f "$d/$1" ] && [ ! -L "$d/$1" ] && echo 1 || echo 0; }
-  n() { [ -d "$d/$1" ] && [ ! -L "$d/$1" ] && (cd "$d/$1" && find . $2 | wc -l | tr -d ' ') || echo 0; }
-  id=$(printf %s "$d" | tr 'A-Z' 'a-z')
-  t=0; [ -e "$2/$id/bot.md" ] && t=1
-  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$(f SOUL.md)" "$(f MEMORY.md)" "$(f avatar.png)" "$(n memory '-type f')" "$(n skills '-mindepth 1 -maxdepth 1 -type d')" "$t"
+  n() { [ -d "$d/$1" ] && [ ! -L "$d/$1" ] && (set -f; cd "$d/$1" && find . $2 | wc -l | tr -d ' ') || echo 0; }
+  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$(f SOUL.md)" "$(f MEMORY.md)" "$(f avatar.png)" "$(n memory '-type f -name *.md')" "$(n skills '-mindepth 1 -maxdepth 1 -type d')"
 done`;
 
 /**
  * Copies one Orca bot into `<quotermRoot>/<id>/`: its files (copy.sh), then
- * bot.md, AGENTS.md and the links. Resolves `{ id, dir, copied: [paths] }`;
+ * bot.md, AGENTS.md and the links. Resolves `{ id, dir, copied: [paths], skipped: n }`
+ * (`skipped`: files under memory/ and skills/ left in Orca: not Markdown memory,
+ * hidden, links or secret-looking);
  * rejects when the bot exists or the copy fails. `script` is copy.sh's path.
  */
 export async function importOne(orca, quotermRoot, script) {
@@ -84,5 +85,10 @@ export async function importOne(orca, quotermRoot, script) {
     if ((await readTextFile(join(dir, f)).catch(() => null)) == null) await writeTextFile(join(dir, f), f === "SOUL.md" ? `# ${orca.name}\n` : "# Memory\n", null);
   }
   await writeAgentsMd(dir, defaultBody(orca.name));
-  return { id: orca.id, dir, copied: r.stdout.split("\n").filter(Boolean) };
+  const lines = r.stdout.split("\n");
+  return {
+    id: orca.id, dir,
+    copied: lines.filter((l) => l.startsWith("copied ")).map((l) => l.slice("copied ".length)),
+    skipped: Number(lines.find((l) => l.startsWith("skipped "))?.slice("skipped ".length)) || 0,
+  };
 }

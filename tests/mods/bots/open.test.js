@@ -27,7 +27,7 @@ test("the first Open starts the direct conversation: hc run --bg --keep with bot
   assert.deepEqual(host.hcs, [[
     "run", "--bg", "--keep", "--no-parent", "--json", "--name", "cto",
     "--label", "bot=cto", "--label", "kind=direct", "--label", "conv=direct", "--cwd", "/h/.config/herdr-core/bots/cto",
-    "--", "sh", "-c", 'claude --model haiku "$@"', "sh", "Ты — бот [CTO] Колямба. Кто ты — в SOUL.md.",
+    "--", "sh", "-c", 'claude --model haiku "$@"', "sh", "--", "Ты — бот [CTO] Колямба. Кто ты — в SOUL.md.",
   ]]);
   assert.deepEqual(host.runs, [["terminal.peek", { terminal: "t9" }]], "and it shows, with keep-as-tab");
 });
@@ -52,7 +52,8 @@ test("the working folder: bot.md's cwd (with ~), else the bot's folder", () => {
 });
 
 test("each agent takes the opening its own way; one that can't gets it typed in once ready", async () => {
-  assert.deepEqual(promptArgs("codex", "hi"), ["hi"]);
+  assert.deepEqual(promptArgs("codex", "hi"), ["--", "hi"], "after --: an opening starting with - isn't a flag");
+  assert.deepEqual(promptArgs("claude", "-x"), ["--", "-x"]);
   assert.deepEqual(promptArgs("agy", "hi"), ["-i", "hi"]);
   assert.equal(promptArgs("other", "hi"), null);
   const bot = { ...BOT, fields: { name: "X", command: "my-agent", agent: "other" } };
@@ -99,4 +100,20 @@ test("listBots: bots on disk show without a terminal; a running one takes its fo
   // Without folders: as before, only running bots, no folder fields set.
   const plain = listBots(terms, [], null);
   assert.deepEqual(plain.map((b) => [b.id, b.folder]), [["cto", false]]);
+});
+
+test("the first Open shows the terminal only once the app knows it (no empty peek)", async () => {
+  let looks = 0;
+  const knows = (a) => { looks += 1; assert.equal(a, "t9"); return looks >= 3; };
+  const slept = [];
+  const r = await openDirect(BOT, { knows, sleep: async (ms) => { slept.push(ms); assert.deepEqual(host.runs, [], "no peek while the app doesn't know it"); } });
+  assert.equal(r.action, "started");
+  assert.deepEqual(slept, [100, 100]);
+  assert.deepEqual(host.runs, [["terminal.peek", { terminal: "t9" }]]);
+  // The wait is bounded: a terminal the app never learns of still gets its peek after 5 s.
+  host.runs.length = 0;
+  let waited = 0;
+  await openDirect(BOT, { knows: () => false, sleep: async (ms) => { waited += ms; } });
+  assert.equal(waited, 5000);
+  assert.deepEqual(host.runs, [["terminal.peek", { terminal: "t9" }]]);
 });
