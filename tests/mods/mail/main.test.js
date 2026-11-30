@@ -3,7 +3,7 @@ import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { byId, fakeCx, host, nodeOf, resetHost, settle, texts } from "./stubs/host.mjs";
+import { byId, command, draw, fakeCx, host, nodeOf, resetHost, settle, texts } from "./stubs/host.mjs";
 
 const T0 = Date.UTC(2026, 10, 30, 9, 0, 0);
 Date.now = () => T0 + 3600e3;
@@ -66,7 +66,7 @@ async function start(props = null) {
   const view = new Mail();
   view.init(props, cx);
   await settle(cx);
-  return { view, cx, draw: () => nodeOf(view.render(cx)) };
+  return { view, cx, draw: () => nodeOf(draw(view, cx)) };
 }
 
 const poll = async ({ view, cx }) => { view.poll(cx); await settle(cx); };
@@ -106,8 +106,7 @@ test("a notification's click (mail.open-th2) opens the window, the way the key d
   resetHost();
   core([]);
   await start();
-  host.waiting("open-th2");
-  await new Promise((r) => setTimeout(r, 0));
+  await command("open-th2");
   assert.deepEqual(host.runs, [["mod.open", { name: "mail" }]]);
   assert.deepEqual(host.shared["quoterm.mail.show"], { thread: "th2", taken: false });
   const w = await start({ overlay: "mod-mail" });
@@ -116,11 +115,13 @@ test("a notification's click (mail.open-th2) opens the window, the way the key d
   assert.equal(host.shared["quoterm.mail.window"].id, "mod-mail");
 });
 
-test("the bar's button opens the one conversation waiting, else the list", async () => {
+test("the bar's button opens the one conversation waiting, else the list, by the notification's own command", async () => {
   resetHost();
   core([msg("m1", "th1", "t5", "owner", "delivered")]);
   const s = await start();
   byId(s.draw(), "mail-button").handlers.on_click(null, s.cx);
+  assert.deepEqual(host.runs.at(-1), ["mail.open-th1", undefined]);
+  await command("open-th1");
   assert.deepEqual(host.runs.at(-1), ["mod.open", { name: "mail" }]);
   assert.equal(host.shared["quoterm.mail.show"].thread, "th1");
 });
@@ -132,8 +133,7 @@ test("with the window open, a notification switches it to that conversation and 
   w.view.open("th1", w.cx);
   w.view.draft.set_value("half an answer");
   const bar = await start();
-  host.waiting("open-th2");
-  await new Promise((r) => setTimeout(r, 0));
+  await command("open-th2");
   assert.deepEqual(host.runs, [], "no second window, no toggle");
   w.draw();
   assert.deepEqual([w.view.screen, w.view.thread, w.view.draft.value()], ["thread", "th2", ""]);
@@ -406,7 +406,64 @@ test("a window left in shared state by an earlier run isn't open: the bar opens 
   core([]);
   host.shared["quoterm.mail.window"] = { id: "mod-mail", run: "an earlier run" };
   await start();
-  host.waiting("open-th1");
-  await new Promise((r) => setTimeout(r, 0));
+  await command("open-th1");
   assert.deepEqual(host.runs, [["mod.open", { name: "mail" }]]);
+});
+
+test("a notification for another conversation switches an open window without touching it in render", async () => {
+  resetHost();
+  core([msg("m1", "th1", "t5", "owner", "read"), msg("m2", "th2", "t4", "owner", "delivered")]);
+  const w = await start({ overlay: "mod-mail" });
+  w.view.open("th1", w.cx);
+  await start();
+  await command("open-th2");
+  await settle(w.cx);
+  assert.equal(w.view.thread, "th2");
+  assert.ok(texts(w.draw()).includes("text of m2"), "drawn on the next render, which only describes it");
+  assert.deepEqual(host.hcs.find((a) => a[1] === "ack"), ["mail", "ack", "m2", "--json"]);
+});
+
+test("a lasting refusal of ack (not_yours: started from an agent's terminal) is said once and not retried", async () => {
+  resetHost();
+  core(THREAD);
+  const ok = host.hc;
+  host.hc = async (args) => (args[1] === "ack"
+    ? { code: 3, stdout: "", stderr: '{"error":{"kind":"not_yours","message":"m3 is addressed to owner, not t3","hint":""}}' }
+    : ok(args));
+  const s = await start({ overlay: "o1", thread: "th1" });
+  for (let i = 0; i < 3; i += 1) await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 1);
+  assert.equal(host.hcs.length, 5, "the first look, the ack, and one look per poll: no loop");
+  assert.match(s.view.sendError, /HC_TERMINAL_ID/);
+});
+
+test("another lasting refusal is shown as the core said it", async () => {
+  resetHost();
+  core(THREAD);
+  const ok = host.hc;
+  host.hc = async (args) => (args[1] === "ack"
+    ? { code: 3, stdout: "", stderr: '{"error":{"kind":"not_found","message":"no message \\"m3\\"","hint":""}}' }
+    : ok(args));
+  const s = await start({ overlay: "o1", thread: "th1" });
+  await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 1);
+  assert.equal(s.view.sendError, 'The core refused: no message "m3"');
+});
+
+test("no answer from the core is tried again, at most once per look", async () => {
+  resetHost();
+  core(THREAD);
+  const ok = host.hc;
+  let down = true;
+  host.hc = async (args) => (args[1] === "ack" && down ? { code: 1, stdout: "", stderr: "cannot connect" } : ok(args));
+  const s = await start({ overlay: "o1", thread: "th1" });
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 1);
+  assert.equal(host.hcs.length, 2, "no look right after a failed ack");
+  assert.equal(s.view.sendError, null, "nothing to tell the owner yet");
+  await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 2, "the next look tries again");
+  down = false;
+  await poll(s);
+  assert.equal(host.hcs.filter((a) => a[1] === "ack").length, 3);
+  assert.equal(host.hcs.at(-1)[1], "ls", "after it went through, one look");
 });

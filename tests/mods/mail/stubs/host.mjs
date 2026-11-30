@@ -4,7 +4,7 @@ const NODE = Symbol("node");
 const fresh = () => ({
   props: null, shared: {}, agents: [], terminals: [], window: { platform: "linux", visible: true, active: true },
   hc: async () => ({ code: 0, stdout: '{"messages":[],"threads":[]}', stderr: "" }),
-  hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiting: null,
+  hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
 });
 export const host = fresh();
 export const resetHost = () => Object.assign(host, fresh());
@@ -67,19 +67,32 @@ export const agents = () => host.agents;
 export const terminals = () => host.terminals;
 export const window = () => host.window;
 export const shared = (key) => host.shared[key] ?? null;
-export const setShared = (key, value) => { host.sets.push([key, value]); host.shared[key] = value; };
+// As in the runtime, a render may only describe the view: no redraw request, no shared change.
+const notWhileRendering = (what) => { if (host.rendering) throw new Error(`${what} while rendering`); };
+export const setShared = (key, value) => { notWhileRendering("setShared"); host.sets.push([key, value]); host.shared[key] = value; };
 export const setBadge = (text) => { host.badges.push(text); return null; };
 export const notify = (n) => { host.notes.push(n); return `n${host.notes.length}`; };
 export const openOverlay = (spec) => { host.overlays.push(spec); return `o${host.overlays.length}`; };
 export const closeOverlay = (id) => { host.closed.push(id); return null; };
-export const nextCommand = () => new Promise((resolve) => { host.waiting = resolve; });
+export const nextCommand = () => new Promise((resolve) => { host.waiters.push(resolve); });
+/** A mod command (`mail.open-th2`) reaches every copy that waits for one, as `send_command` does. */
+export async function command(c) {
+  const waiting = host.waiters.splice(0);
+  for (const resolve of waiting) resolve(c);
+  await new Promise((r) => setTimeout(r, 0));
+}
+/** Renders as the runtime does: a notify or shared change in it is an error. */
+export function draw(view, cx) {
+  host.rendering = true;
+  try { return view.render(cx); } finally { host.rendering = false; }
+}
 export const run = (name, args) => { host.runs.push([name, args]); return null; };
 export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
 
 export function fakeCx() {
   const cx = { pending: [], notified: 0, timers: [], stopped: 0 };
   cx.spawn = (run) => { cx.pending.push(Promise.resolve().then(() => run(cx))); };
-  cx.notify = () => { cx.notified += 1; };
+  cx.notify = () => { notWhileRendering("cx.notify"); cx.notified += 1; };
   cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); } };
   cx.focus_handle = () => ({ focus() {} });
   cx.stop_propagation = () => { cx.stopped += 1; };

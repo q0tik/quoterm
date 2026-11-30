@@ -26,19 +26,28 @@ export function openWindow() {
   const w = shared(KEY_WINDOW);
   return w && w.run === RUN ? w.id : null;
 }
-/** A conversation to show: `{ thread, taken }`; the window takes it once. */
+/** A conversation for a window about to open: `{ thread, taken }`; it takes it once. */
 export const KEY_SHOW = "quoterm.mail.show";
 
-/** Shows the Mail window on a conversation (null: as it is, or the list). An
- *  open window switches to it and keeps its drafts; else `mod.open` opens one,
- *  the same way the key and the palette do, so the key closes it again. */
+/** The bar's part of `mail.open[-<thread>]`: with no window, open one with
+ *  `mod.open` (as the key and the palette do, so the key closes it again) on
+ *  that conversation. An open window gets the same command and switches itself. */
 export function showMail(thread) {
+  if (openWindow()) return;
   if (thread) setShared(KEY_SHOW, { thread, taken: false });
-  if (!openWindow()) run("mod.open", { name: MOD });
+  run("mod.open", { name: MOD });
 }
 
 /** Why the core refuses the owner's mail from this app, in words. */
 export const AS_TERMINAL = "Quoterm was started inside a terminal of the core (HC_TERMINAL_ID is set), so the core takes its mail for that terminal's. Start Quoterm from the Dock or your launcher to write as yourself.";
+
+/** A refusal from the core (it answered, with a kind) holds until something
+ *  changes outside the window: said once, not retried. No answer at all (the
+ *  core restarting, a slow machine) is tried again on the next look. */
+export function refusal(r) {
+  if (r.kind === "not_an_agent" || r.kind === "not_yours") return AS_TERMINAL;
+  return r.kind ? `The core refused: ${r.error}` : null;
+}
 
 export default class Mail extends View {
   init(_props, cx) {
@@ -56,7 +65,7 @@ export default class Mail extends View {
   initBar(cx) {
     this.seen = null;
     this.badge = undefined;
-    // `mail.open` (your own key or palette entry) and a notification's `mail.open-th7`.
+    // `mail.open` (the envelope, your own key or palette entry) and a notification's `mail.open-th7`.
     cx.spawn(async () => {
       for (;;) {
         const c = await nextCommand();
@@ -77,7 +86,7 @@ export default class Mail extends View {
     this.selected = null;
     // Each conversation (and the new letter) keeps its own draft.
     this.drafts = new Map();
-    this.ackRefused = false;
+    this.ackRefused = null;
     this.sending = false;
     this.sendError = null;
     this.acking = false;
@@ -93,6 +102,10 @@ export default class Mail extends View {
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
     if (!checking()) setShared(KEY_WINDOW, { id: p.overlay, run: RUN });
+    // The same `mail.open-th7` the bar gets: an open window switches here, out of render.
+    cx.spawn(async (next) => {
+      for (;;) this.command(await nextCommand(), next);
+    });
     if (this.thread) this.draft.focus();
     else this.handle.focus();
   }
@@ -157,10 +170,8 @@ export default class Mail extends View {
     cx.spawn(async (next) => {
       const r = await core.ack(ids);
       this.acking = false;
-      if (r.kind === "not_an_agent") {
-        this.ackRefused = true;
-        this.sendError = AS_TERMINAL;
-      } else this.poll(next);
+      if (r.ok) this.poll(next);
+      else if (refusal(r)) this.ackRefused = this.sendError = refusal(r);
       next.notify();
     });
   }
@@ -188,7 +199,7 @@ export default class Mail extends View {
   go(screen, thread) {
     const was = this.draftKey();
     if (was) this.drafts.set(was, this.draft.value());
-    if (this.draftKey(screen, thread) !== was) this.sendError = this.ackRefused ? AS_TERMINAL : null;
+    if (this.draftKey(screen, thread) !== was) this.sendError = this.ackRefused;
     this.screen = screen;
     this.thread = thread;
     this.draft.set_value(this.drafts.get(this.draftKey()) ?? "");
@@ -259,7 +270,7 @@ export default class Mail extends View {
       this.sending = false;
       const here = this.draftKey() === key;
       if (!r.ok) {
-        if (here) this.sendError = r.kind === "not_an_agent" ? AS_TERMINAL : r.error;
+        if (here) this.sendError = refusal(r) === AS_TERMINAL ? AS_TERMINAL : r.error;
         next.notify();
         return;
       }
@@ -284,19 +295,17 @@ export default class Mail extends View {
     const list = conversations(this.data);
     const count = unread(this.data?.messages).length;
     if (!this.inWindow) {
-      return mailBar(t, { unread: count, unsupported: this.unsupported, error: this.error, onOpen: () => showMail(this.firstUnread(list)) });
+      const thread = this.firstUnread(list);
+      return mailBar(t, { unread: count, unsupported: this.unsupported, error: this.error, onOpen: () => run(`${MOD}.open${thread ? `-${thread}` : ""}`) });
     }
-    this.takeShow(cx);
     this.follow(list);
     return mailWindow(t, this, { list, unread: count, agents: recipients(terminals(), agents()), now: Date.now() });
   }
 
-  /** A notification or the bar asked to show a conversation: switch, drafts kept. */
-  takeShow(cx) {
-    const show = shared(KEY_SHOW);
-    if (!show || show.taken) return;
-    setShared(KEY_SHOW, { ...show, taken: true });
-    this.open(show.thread, cx);
+  /** A command for the window: `open-th7` (a notification, the envelope) shows
+   *  that conversation, the drafts kept. */
+  command(c, cx) {
+    if (c.startsWith("open-")) this.open(c.slice("open-".length), cx);
   }
 
   /** The bar opens the one conversation that waits for the owner, else the list. */
