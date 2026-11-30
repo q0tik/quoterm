@@ -138,7 +138,12 @@ export async function writeTextFile(path, text, expected) {
   renameSync(`${path}.tmp`, path);
   return null;
 }
-export const watchFolder = () => { const p = new Promise(() => {}); p.cancel = () => {}; return p; };
+/** host.watch(path) answers a watch when set (a promise); else a watch never fires. */
+export const watchFolder = (path) => {
+  const p = host.watch ? host.watch(path) : new Promise(() => {});
+  p.cancel = () => {};
+  return p;
+};
 export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
 
 export function fakeCx() {

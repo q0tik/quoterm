@@ -145,3 +145,19 @@ test("bots.import-<folder> (for agents: herdr-app do) imports that Orca bot and 
   await panel.command("import", cx);
   assert.equal(host.overlays.length, before, "only the copy where the bots show answers");
 });
+
+test("the panel waits between looks when the bots' folder can't be watched (no busy loop)", async () => {
+  host.props = { place: "left" };
+  host.watch = () => Promise.reject(new Error("no such folder"));
+  const panel = new Bots();
+  const cx = fakeCx();
+  const waits = [];
+  let reads = 0;
+  panel.readFolders = async () => { reads += 1; };
+  cx.sleep = (ms) => { waits.push(ms); return reads > 3 ? new Promise(() => {}) : Promise.resolve(); };
+  panel.watchFolders(cx);
+  await finish({ pending: cx.pending.splice(0).map((p) => Promise.race([p, new Promise((r) => setTimeout(r, 100))])) });
+  assert.ok(reads >= 3, `read ${reads} times`);
+  assert.ok(waits.filter((ms) => ms === 0).length === 0, `no 0 ms waits: ${waits}`);
+  assert.ok(waits.filter((ms) => ms === 15000).length >= 2 * (reads - 1), `a poll's wait after each failed watch: ${waits}`);
+});

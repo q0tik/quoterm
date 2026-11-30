@@ -114,11 +114,12 @@ export default class Bots extends View {
       for (;;) {
         await this.readFolders(root);
         next.notify();
+        // No folder yet (or no watch to be had): look again in a while, never in a busy loop.
         const watch = watchFolder(root);
-        const timeout = next.sleep(FOLDERS_POLL_MS).then(() => null);
-        const changed = await Promise.race([watch.catch(() => null), timeout]);
+        const seen = watch.then(() => "changed", () => "failed");
+        const why = await Promise.race([seen, next.sleep(FOLDERS_POLL_MS).then(() => "timeout")]);
         watch.cancel?.();
-        if (changed == null) await next.sleep(0);
+        if (why === "failed") await next.sleep(FOLDERS_POLL_MS);
       }
     });
   }
