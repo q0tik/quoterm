@@ -9,6 +9,14 @@ on:
     branches: [master]
   # No paths-ignore here: CI is required to merge, so every PR needs it.
   pull_request:
+  # macOS runs only by hand: hosted arm64 runners can queue for hours, which
+  # left the required check red. PRs check macOS with scripts/ci-local.sh.
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run the macOS job
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -40,6 +48,8 @@ jobs:
           - { platform: linux-x86_64, runner: ubuntu-22.04 }
           - { platform: macos-aarch64, runner: macos-15 }
           - { platform: windows-x86_64, runner: windows-2022 }
+        # Push and PR runs (no inputs) skip macOS; see workflow_dispatch.
+        exclude: ${{ fromJSON(inputs.macos && '[]' || '[{"platform":"macos-aarch64"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
@@ -164,7 +174,7 @@ jobs:
           ~/.bun/bin/bun test scripts/docs.test.ts
           ~/.bun/bin/bun scripts/docs.ts check
 
-  # Keep the required check name stable while requiring every platform.
+  # Keep the required check name stable while requiring every platform that ran.
   test:
     needs: platform-tests
     if: always()

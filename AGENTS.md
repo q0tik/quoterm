@@ -81,6 +81,19 @@ On Linux, test UI changes in the sandbox: `scripts/sandbox up`, then `do
 on your screen. Never fake input on a real display. Run `scripts/sandbox
 down` when done.
 
+## CI
+
+GitHub CI runs Linux and Windows on every push and PR. macOS is checked
+locally: hosted macOS arm64 runners can queue for hours, so the macOS job
+runs only by hand (Actions → ci → Run workflow, `macos` input).
+
+- `scripts/ci-local.sh` runs on this machine what `ci.yml` runs for its
+  platform. Full log in `target/ci-local/<sha>.log`; it ends with one line
+  `ci-local: <sha> <os>/<arch> PASS|FAIL ...` and exits non-zero on a failure.
+- Before reporting a PR done, run it on a Mac on the PR's head commit (clean
+  tree) and put that last line in the PR description or a comment.
+- Don't rerun GitHub CI for macOS.
+
 ## Contributing
 
 Work on a branch and open a pull request to `master`. CI must pass and Can
