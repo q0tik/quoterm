@@ -61,18 +61,21 @@ export class Card {
     }
     this.loading = false;
     // The shown tab starts here, out of render: its init may make text states.
-    this.show(this.tab);
+    this.show(this.tab, cx);
     cx.notify();
   }
 
-  /** Switches to a tab and starts it (init) the first time: from a load, a click or a tick, never from render. */
-  show(id) {
+  /** Switches to a tab and starts it the first time: init, then at once its first tick (its
+   *  first read, even in a window that isn't visible). From a load, a click or a tick, never from render. */
+  show(id, cx = null) {
     if (!this.bot) return;
     const list = tabsFor(this.view());
     const tab = list.find((x) => x.id === id) ?? list[0];
     if (!tab) return;
     this.tab = tab.id;
-    this.ctxFor(tab);
+    const fresh = !this.ctxs.has(tab.id);
+    const ctx = this.ctxFor(tab);
+    if (fresh && cx) tab.tick?.(this.view(), ctx, cx);
   }
 
   /** Rereads the bot on the next tick (within a second). */
@@ -86,7 +89,7 @@ export class Card {
     if (this.stale && !this.loading) cx.spawn(async (next) => this.load(next));
     if (!this.bot) return;
     // A tab registered while the card was open, or a when() that changed: start what shows.
-    if (!this.ctxs.has(this.tab)) this.show(this.tab);
+    if (!this.ctxs.has(this.tab)) this.show(this.tab, cx);
     if (appWindow()?.visible === false) return;
     const tab = tabById(this.tab);
     const ctx = tab && this.ctxs.get(tab.id);
@@ -164,7 +167,7 @@ export class Card {
       .children(list.map((tab) => control(div().id(`bot-card-tab-${tab.id}`).px(10).py(7).text_size(12.5).cursor_pointer()
         .border_b(2).border_color(tab.id === this.tab ? t.accent : "#00000000")
         .text_color(tab.id === this.tab ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
-        .on_click((_e, cx) => { this.show(tab.id); this.note = null; cx.notify(); })
+        .on_click((_e, cx) => { this.show(tab.id, cx); this.note = null; cx.notify(); })
         .child(tab.title))));
   }
 

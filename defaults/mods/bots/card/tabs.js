@@ -10,8 +10,9 @@
 //     when: (bot) => true,          // optional: shown for this bot only when true
 //     init(bot, ctx) {},            // optional: once per bot per open card (ctx.state starts empty)
 //     render(bot, ctx) { return div()… },   // each frame; must not notify or setShared
-//     tick(bot, ctx, cx) {},        // optional: about once a second while this tab shows and
-//                                   //   the window is visible; read the core here (cx.spawn, cx.notify)
+//     tick(bot, ctx, cx) {},        // optional: once right after init (even in a hidden window),
+//                                   //   then about once a second while this tab shows and the window
+//                                   //   is visible; read the core here (cx.spawn, cx.notify)
 //     close(bot, ctx) {},           // optional: when the card closes
 //   };
 //

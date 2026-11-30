@@ -263,3 +263,9 @@ test("MCP: an mcp.json changed by hand since it was read isn't overwritten", asy
   assert.deepEqual(JSON.parse(readFileSync(join(dir, ".agents/mcp.json"), "utf8")), { mcpServers: { mine: { command: "x" } } });
   assert.ok(byId(tree(), "bot-mcp-mine"), "and now shows the hand-made one");
 });
+
+test("a tab's first read doesn't wait for a visible window: its first tick comes with init", async () => {
+  host.window.visible = false;
+  const { tree } = await view({ bot: "cto", tab: "skills" });
+  assert.ok(byId(tree(), "bot-skills"), "loaded without a visible window");
+});
