@@ -175,6 +175,14 @@ test("import copies only what it knows: secrets by file name stay in Orca and ar
   writeFileSync(join(qa, "memory/.credentials.json"), '{"claudeAiOauth":"x"}');
   writeFileSync(join(qa, "memory/api_key.md"), "sk-secret\n");
   for (const f of ["oauth.json", "session.json", "api_key.txt", ".credentials.json", "github-token.json", ".env.local"]) writeFileSync(join(qa, "skills/e2e-tests", f), "secret\n");
+  // PR #20 round 1: these came across. Names that speak of a secret, and anything hidden (.aws/, .git-credentials).
+  for (const f of ["credentials.json", ".git-credentials", "token.txt", "password.txt", "secrets.env"]) writeFileSync(join(qa, "skills/e2e-tests", f), "secret\n");
+  mkdirSync(join(qa, "skills/e2e-tests/.aws"), { recursive: true });
+  writeFileSync(join(qa, "skills/e2e-tests/.aws/credentials"), "[default]\naws_secret_access_key=x\n");
+  // Hidden with a harmless name: still left (a dotfile or a dot folder is where logins live).
+  writeFileSync(join(qa, "skills/e2e-tests/.npmrc"), "//registry/:_authToken=x\n");
+  mkdirSync(join(qa, "skills/e2e-tests/.cache"), { recursive: true });
+  writeFileSync(join(qa, "skills/e2e-tests/.cache/notes.md"), "x\n");
   // Pictures in memory come across; other kinds don't.
   mkdirSync(join(qa, "memory/files/posthog"), { recursive: true });
   writeFileSync(join(qa, "memory/files/posthog/replay.jpg"), "JPG");
@@ -197,11 +205,13 @@ test("import copies only what it knows: secrets by file name stay in Orca and ar
   ]);
   assert.deepEqual(r.skipped.sort(), [
     "memory/.credentials.json", "memory/.env", "memory/api_key.md", "memory/github-token.txt", "memory/linked", "memory/notes.md", "memory/raw.json",
-    "skills/e2e-tests/.credentials.json", "skills/e2e-tests/.env.local", "skills/e2e-tests/api_key.txt", "skills/e2e-tests/auth.json",
-    "skills/e2e-tests/github-token.json", "skills/e2e-tests/id_ed25519", "skills/e2e-tests/oauth.json", "skills/e2e-tests/session.json",
+    "skills/e2e-tests/.aws/credentials", "skills/e2e-tests/.cache/notes.md", "skills/e2e-tests/.credentials.json", "skills/e2e-tests/.env.local", "skills/e2e-tests/.git-credentials", "skills/e2e-tests/.npmrc",
+    "skills/e2e-tests/api_key.txt", "skills/e2e-tests/auth.json", "skills/e2e-tests/credentials.json",
+    "skills/e2e-tests/github-token.json", "skills/e2e-tests/id_ed25519", "skills/e2e-tests/oauth.json", "skills/e2e-tests/password.txt",
+    "skills/e2e-tests/secrets.env", "skills/e2e-tests/session.json", "skills/e2e-tests/token.txt",
   ]);
   const all = files(join(root, "qa")).join("\n");
-  for (const bad of [".credentials", "api_key", "oauth.json", "session.json", "auth.json", "id_ed25519", ".env", "token.json", "raw.json", "creds"]) assert.ok(!all.includes(bad), `${bad} came across:\n${all}`);
+  for (const bad of [".credentials", "credentials", "api_key", "oauth.json", "session.json", "auth.json", "id_ed25519", ".env", "token.txt", "token.json", "password", "secrets", ".aws", "raw.json", "creds"]) assert.ok(!all.includes(bad), `${bad} came across:\n${all}`);
 });
 
 test("already in Quoterm: the import's own id (My_Bot is my-bot), not the folder's name", async () => {

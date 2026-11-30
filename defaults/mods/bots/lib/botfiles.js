@@ -15,7 +15,7 @@ import { argvAs, accountsOf, parseRegistry } from "./registry.js";
 export const ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /** bot.md's header fields in the order the app writes them; others are kept after them. */
-export const FIELDS = ["name", "description", "command", "cwd", "agent", "model", "effort", "account", "permissions", "paused", "notify", "ready", "submit", "stop", "paste_gap_ms"];
+export const FIELDS = ["name", "description", "command", "cwd", "agent", "model", "effort", "account", "permissions", "paused", "ready", "submit", "stop", "paste_gap_ms"];
 export const AGENTS = ["claude", "codex", "agy", "pi", "other"];
 export const PERMISSIONS = ["ask", "auto", "full"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];

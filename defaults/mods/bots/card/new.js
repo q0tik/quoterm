@@ -36,7 +36,7 @@ export function formOf(state) {
 export async function create(state, registry, homeDir, root) {
   const f = formOf(state);
   if (!f.name) throw new Error("Give the bot a name");
-  if (!f.id) throw new Error("Give it an id: a-z, 0-9 and -, the folder's name (a name in Cyrillic has none of its own)");
+  if (!f.id) throw new Error("Give it an id: a-z, 0-9 and -, the folder's name");
   await createBot(root, f.id, fieldsFor(f, registry, homeDir), defaultBody(f.name));
   return f.id;
 }
@@ -87,7 +87,7 @@ export class NewBotScreen {
         .child(iconButton(t, "bots-new-close", "mods/workspace-chrome/x.svg", "Close", () => this.overlay && closeOverlay(this.overlay))))
       .child(div().id("bots-new-body").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().px(18).py(6)
         .child(row(t, "Name", "Any characters, as in the list.", field(t, "bots-new-name", st.inputs.name)))
-        .child(row(t, "Id", "The folder's name, a-z 0-9 -; it never changes.", field(t, "bots-new-id", st.inputs.id)))
+        .child(row(t, "Id", "Made from the name; correct it if you like. a-z 0-9 -, the folder's name; it never changes.", field(t, "bots-new-id", st.inputs.id)))
         .child(row(t, "Purpose", "One line: what the bot is for.", field(t, "bots-new-description", st.inputs.description)))
         .child(row(t, "Agent", null, segmented(t, "bots-new-agent", AGENTS.filter((a) => a !== "other").map((a) => [a, NAMES[a]]), f.agent, pick("agent"))))
         .child(row(t, "Model", "Empty: the agent's default.", field(t, "bots-new-model", st.inputs.model)))

@@ -47,19 +47,16 @@ async function tab(id) {
 
 // ---- pure
 
-test("a new bot's id comes from a latin name; a Cyrillic one has none", () => {
-  assert.equal(ex.idFrom("[CTO] Kolyamba"), "kolyamba");
+test("a new bot's id from its name: Cyrillic in Latin, the [ROLE] kept", () => {
+  assert.equal(ex.idFrom("[CTO] Колямба"), "cto-kolyamba");
+  assert.equal(ex.idFrom("[QA] Август"), "qa-avgust");
+  assert.equal(ex.idFrom("Щука Ёж"), "shchuka-ezh");
+  assert.equal(ex.idFrom("[CTO] Kolyamba"), "cto-kolyamba");
   assert.equal(ex.idFrom("Sales Bot 2"), "sales-bot-2");
-  assert.equal(ex.idFrom("[CTO] Колямба"), "");
+  assert.equal(ex.idFrom("???"), "", "nothing to spell: the person types one");
 });
 
-test("notify: absent is all on; a list, or none", () => {
-  assert.equal(ex.notifyOf({}).size, 5);
-  assert.deepEqual([...ex.notifyOf({ notify: "done owed" })], ["done", "owed"]);
-  assert.equal(ex.notifyOf({ notify: "none" }).size, 0);
-  assert.equal(ex.notifyField(new Set(["blocked", "done", "failed", "owed", "digest"])), "");
-  assert.equal(ex.notifyField(new Set()), "none");
-  assert.equal(ex.notifyField(new Set(["digest", "blocked"])), "blocked digest");
+test("pause: paused: yes", () => {
   assert.equal(ex.pausedOf({ paused: "yes" }), true);
   assert.equal(ex.pausedOf({}), false);
 });
@@ -70,10 +67,8 @@ test("MCP: a command line or a URL; the files each agent reads", () => {
   assert.throws(() => ex.serverFrom("bad name", "x"), /letters, digits/);
   assert.throws(() => ex.serverFrom("x", " "), /command or URL/);
   assert.throws(() => ex.words(`a "b`), /quote/);
-  const servers = [{ name: "gh", command: "npx", args: ["-y", "x"], env: { TOKEN_FILE: "/t" } }, { name: "web", type: "http", url: "https://e" }];
-  assert.deepEqual(ex.parseMcp(ex.mcpJson(servers)), servers);
-  assert.equal(ex.codexToml(servers).split("\n").slice(2).join("\n"),
-    '[mcp_servers.gh]\ncommand = "npx"\nargs = ["-y", "x"]\nenv = { TOKEN_FILE = "/t" }\n\n[mcp_servers.web]\nurl = "https://e"\n');
+  const servers = [{ name: "web", type: "http", url: "https://e" }, { name: "gh", command: "npx", args: ["-y", "x"], env: { TOKEN_FILE: "/t" } }];
+  assert.deepEqual(ex.parseMcp(ex.mcpJson(servers)), servers, "in file order");
 });
 
 // ---- New bot
@@ -82,11 +77,16 @@ test("New bot: the form makes the folder of §11.1 and opens the new bot's card"
   host.shared["quoterm.accounts"] = { version: 1, accounts: [{ id: "claude-work", provider: "claude", name: "Work", configDir: "/x/work", hidden: false }], defaults: {} };
   const { v, tree } = await view({ new: true });
   const st = v.screen.state;
-  st.inputs.name.type("[QA] Август", fakeCx());
-  assert.equal(st.inputs.id.value(), "", "a Cyrillic name gives no id");
+  st.inputs.name.type("???", fakeCx());
+  assert.equal(st.inputs.id.value(), "", "nothing to spell");
   await click(byId(tree(), "bots-new-create"));
   assert.match(st.error, /Give it an id/);
+  st.inputs.name.type("[QA] Август", fakeCx());
+  assert.equal(st.inputs.id.value(), "qa-avgust", "an id from the name, Cyrillic in Latin");
   st.inputs.id.type("qa", fakeCx());
+  st.inputs.name.type("[QA] Август!", fakeCx());
+  assert.equal(st.inputs.id.value(), "qa", "an id the person corrected stays theirs");
+  st.inputs.name.type("[QA] Август", fakeCx());
   st.inputs.description.type("Принимает работу", fakeCx());
   await click(byId(tree(), "bots-new-agent-codex"));
   st.inputs.model.type("gpt-5.5", fakeCx());
@@ -200,22 +200,20 @@ test("MCP: a broken mcp.json is said, not overwritten", async () => {
   assert.equal(readFileSync(join(dir, ".agents/mcp.json"), "utf8"), "{ broken");
 });
 
-// ---- notifications and pause
+// ---- pause
 
-test("notifications: each switch rewrites bot.md's notify: at once", async () => {
-  const { v, tree } = await tab("notify");
-  await click(byId(tree(), "bot-notify-done"));
-  assert.equal(bf.parseBotMd(readFileSync(join(root, "cto/bot.md"), "utf8")).fields.notify, "blocked failed owed digest");
-  const cx = fakeCx();
-  for (let i = 0; i < 5; i += 1) v.screen.tick(cx);
-  await finish(cx);
-  await click(byId(tree(), "bot-notify-done"));
-  assert.equal("notify" in bf.parseBotMd(readFileSync(join(root, "cto/bot.md"), "utf8")).fields, false, "all on again: the field goes");
+test("the Pause tab has the pause only: no notification switches, no notify: in bot.md", async () => {
+  const { tree } = await tab("pause");
+  const t = tree();
+  assert.ok(byId(t, "bot-pause-paused"));
+  assert.ok(!texts(t).some((w) => /Tell me when|Needs permission|Daily/.test(w)), texts(t).join("|"));
+  assert.ok(!bf.FIELDS.includes("notify"));
+  assert.ok(!texts(t).includes("Notifications"), "no Notifications tab");
 });
 
 test("pause: paused: yes in bot.md; the card and the panel say so, and Open refuses", async () => {
-  const { v, tree } = await tab("notify");
-  await click(byId(tree(), "bot-notify-paused"));
+  const { v, tree } = await tab("pause");
+  await click(byId(tree(), "bot-pause-paused"));
   const text = readFileSync(join(root, "cto/bot.md"), "utf8");
   assert.equal(bf.parseBotMd(text).fields.paused, "yes");
   const cx = fakeCx();
@@ -231,15 +229,15 @@ test("pause: paused: yes in bot.md; the card and the panel say so, and Open refu
   assert.equal(folders[0].paused, true);
   assert.equal(listBots([], [], null, folders)[0].paused, true);
   // And back.
-  await click(byId(tree(), "bot-notify-paused"));
+  await click(byId(tree(), "bot-pause-paused"));
   assert.equal("paused" in bf.parseBotMd(readFileSync(join(root, "cto/bot.md"), "utf8")).fields, false);
 });
 
 test("a stale bot.md isn't overwritten by a switch", async () => {
-  const { tree } = await tab("notify");
+  const { tree } = await tab("pause");
   writeFileSync(join(root, "cto/bot.md"), readFileSync(join(root, "cto/bot.md"), "utf8").replace("name: [CTO] Колямба", "name: CTO"));
-  await click(byId(tree(), "bot-notify-paused"));
-  assert.match(texts(byId(tree(), "bot-notify-error")).join(""), /stale/);
+  await click(byId(tree(), "bot-pause-paused"));
+  assert.match(texts(byId(tree(), "bot-pause-error")).join(""), /stale/);
   assert.equal("paused" in bf.parseBotMd(readFileSync(join(root, "cto/bot.md"), "utf8")).fields, false);
 });
 
@@ -268,4 +266,17 @@ test("a tab's first read doesn't wait for a visible window: its first tick comes
   host.window.visible = false;
   const { tree } = await view({ bot: "cto", tab: "skills" });
   assert.ok(byId(tree(), "bot-skills"), "loaded without a visible window");
+});
+
+test("setSkill takes a skill's name only, never a path out of the skills folders", async () => {
+  const dir = join(root, "cto");
+  mkdirSync(join(dir, ".agents/skills/spec"), { recursive: true });
+  writeFileSync(join(dir, ".agents/skills/spec/SKILL.md"), "# spec\n");
+  mkdirSync(join(dir, ".agents/elsewhere"), { recursive: true });
+  for (const name of ["../elsewhere", "../../SOUL.md", "a/b", ".hidden", "..", ""]) {
+    await assert.rejects(ex.setSkill(dir, name, false), /not a skill name/, JSON.stringify(name));
+  }
+  assert.ok(existsSync(join(dir, ".agents/elsewhere")) && existsSync(join(dir, "SOUL.md")), "nothing moved");
+  await ex.setSkill(dir, "spec", false);
+  assert.ok(existsSync(join(dir, ".agents/skills-off/spec/SKILL.md")));
 });

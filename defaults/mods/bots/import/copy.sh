@@ -4,10 +4,12 @@
 # Only what is known, as regular files (never a link, which may lead to a
 # login): SOUL.md, MEMORY.md, avatar.png and avatar.txt; memory/**: Markdown
 # and pictures (png, jpg, jpeg, gif, webp); skills/** (into .agents/skills/).
-# A file whose own name is a secret's or a login's (.credentials*, .env*,
-# *token*.json, auth.json, oauth.json, session.json, api_key*, keys) is never
-# copied; folder names don't matter (a skill called session-notes/ comes
-# across). Everything else under memory/ and skills/ is skipped and named.
+# Never: anything hidden (a file or a folder starting with a dot: .aws/,
+# .git-credentials, .env), and a file whose own name speaks of a secret or a
+# login (credential, token, password, secret, auth.json, oauth, session.json,
+# api_key, .env, keys; any case). Other folders' names don't matter (skills
+# called authoring/, session-notes/, tokenizer/ come across). Everything else
+# under memory/ and skills/ is skipped and named.
 # Orca's AGENTS.md/CLAUDE.md, bot.json, chats and other folders stay in Orca.
 # Reads the Orca folder only.
 # Prints `copied <path>` per file copied and `skipped <path>` per file left.
@@ -17,17 +19,19 @@ src=$1
 dst=$2
 [ -d "$src" ] || { echo "no Orca bot at $src" >&2; exit 2; }
 [ -e "$dst/bot.md" ] && { echo "there is already a bot at $dst" >&2; exit 3; }
-# A file whose own name (not its folders') is a secret's or a login's.
+# A secret or a login: <shown as> has a hidden part (a file or a folder
+# starting with a dot), or its file name speaks of one. Folder names otherwise don't count.
 secret() {
+  case "/$1" in */.*) return 0 ;; esac
   case "$(basename "$1" | tr 'A-Z' 'a-z')" in
-    .credentials* | .env* | *token*.json | auth.json | oauth.json | session.json | api_key* | api-key*) return 0 ;;
-    *.pem | *.key | *.p12 | *.pfx | id_rsa* | id_ed25519* | id_ecdsa* | .netrc | .npmrc | .pypirc) return 0 ;;
+    *credential* | *token* | *password* | *secret* | *auth.json | *oauth* | *session.json | *api_key* | *api-key* | *apikey* | *.env*) return 0 ;;
+    *.pem | *.key | *.p12 | *.pfx | id_rsa* | id_ed25519* | id_ecdsa*) return 0 ;;
   esac
   return 1
 }
 
 one() { # one <from> <to> <shown as>
-  if [ -f "$1" ] && [ ! -L "$1" ] && ! secret "$1"; then
+  if [ -f "$1" ] && [ ! -L "$1" ] && ! secret "$3"; then
     mkdir -p "$(dirname "$2")"
     cp -p "$1" "$2"
     echo "copied ${2#"$dst"/}"

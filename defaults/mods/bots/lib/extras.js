@@ -1,43 +1,25 @@
 // The rest of a bot's folder (plan §4.2, §11.1): its skills, its MCP servers,
-// what it notifies the owner about, whether it's paused, and a new bot's id.
+// whether it's paused, and a new bot's id.
 // Pure helpers first; the folder is read and written through `herdr`.
-import { exec, readTextFile, writeTextFile } from "herdr";
+import { exec, home, readTextFile, writeTextFile } from "herdr";
 import { ID, join, parseBotMd } from "./botfiles.js";
 
 // ---------------------------------------------------------------- a new bot's id
 
-/** An id from a name: latin letters and digits kept, the rest a dash; "" when nothing latin is left. */
+// Cyrillic letters in Latin, as people usually write them (Kolyamba, not Koliamba), for ids only.
+const LATIN = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ъ: "",
+  ы: "y", ь: "", э: "e", ю: "yu", я: "ya", і: "i", ї: "i", є: "ye", ґ: "g" };
+
+/** A new bot's id from its name, to correct if need be: Cyrillic spelled in Latin, a [ROLE] kept
+ *  ("[CTO] Колямба" is cto-kolyamba), anything else a dash; "" when nothing is left. */
 export function idFrom(name) {
-  const id = String(name ?? "").toLowerCase().normalize("NFKD").replace(/\[[^\]]*\]/g, " ")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32).replace(/-+$/, "");
+  const latin = [...String(name ?? "").toLowerCase()].map((c) => LATIN[c] ?? c).join("");
+  const id = latin.normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32).replace(/-+$/, "");
   return ID.test(id) ? id : "";
 }
 
-// ---------------------------------------------------------------- notifications and pause
-
-/** What a bot can tell the owner about (§4.2), in bot.md's `notify:` as a list; absent = all. */
-export const NOTIFY = [
-  ["blocked", "Needs permission", "It stopped to ask you something."],
-  ["done", "Task done", "It finished a task."],
-  ["failed", "Couldn't finish", "It gave up or its agent exited with an error."],
-  ["owed", "Ended a turn without answering", "Mail to it went unanswered (herdr-core's bots)."],
-  ["digest", "Daily: waiting for you", "Once a day, what has waited on you for more than a day."],
-];
-const KINDS = NOTIFY.map(([k]) => k);
-
-/** The kinds turned on, from bot.md's fields. */
-export function notifyOf(fields) {
-  const v = fields?.notify;
-  if (v == null || v === "") return new Set(KINDS);
-  if (v === "none") return new Set();
-  return new Set(String(v).split(/[\s,]+/).filter((k) => KINDS.includes(k)));
-}
-
-/** bot.md's `notify:` for a set of kinds: "" (the default, all) when all are on, "none" when none. */
-export function notifyField(on) {
-  const list = KINDS.filter((k) => on.has(k));
-  return list.length === KINDS.length ? "" : list.length ? list.join(" ") : "none";
-}
+// ---------------------------------------------------------------- pause
 
 /** Whether bot.md says the bot is paused (`paused: yes`). */
 export const pausedOf = (fields) => /^(yes|true|1)$/i.test(String(fields?.paused ?? ""));
@@ -70,12 +52,12 @@ export function words(line) {
   return out;
 }
 
-/** The servers in `.agents/mcp.json` text, sorted: `[{ name, command?, args?, url?, env? }]`. Throws on bad JSON. */
+/** The servers in `.agents/mcp.json` text, in file order: `[{ name, command?, args?, url?, env? }]`. Throws on bad JSON. */
 export function parseMcp(text) {
   if (text == null || !text.trim()) return [];
   const v = JSON.parse(text);
   const servers = v?.mcpServers && typeof v.mcpServers === "object" ? v.mcpServers : {};
-  return Object.entries(servers).map(([name, s]) => ({ name, ...s })).sort((a, b) => a.name.localeCompare(b.name));
+  return Object.entries(servers).map(([name, s]) => ({ name, ...s }));
 }
 
 /** A server from a command line or a URL. `name`: letters, digits, - and _. */
@@ -89,29 +71,11 @@ export function serverFrom(name, line) {
   return { name: n, command, args };
 }
 
-/** `.agents/mcp.json` for these servers. */
+/** `.agents/mcp.json` for these servers, in their order. */
 export function mcpJson(servers) {
   const mcpServers = {};
   for (const { name, ...s } of servers) mcpServers[name] = s;
   return `${JSON.stringify({ mcpServers }, null, 2)}\n`;
-}
-
-const tomlString = (s) => JSON.stringify(String(s));
-const tomlKey = (k) => (/^[A-Za-z0-9_-]+$/.test(k) ? k : tomlString(k));
-
-/** `.codex/config.toml` the app writes from mcp.json (Codex reads a project's own config). */
-export function codexToml(servers) {
-  const lines = ["# Written by Quoterm from .agents/mcp.json; edit the bot's MCP servers in its card instead.", ""];
-  for (const s of servers) {
-    lines.push(`[mcp_servers.${tomlKey(s.name)}]`);
-    if (s.url) lines.push(`url = ${tomlString(s.url)}`);
-    if (s.command) lines.push(`command = ${tomlString(s.command)}`);
-    if (s.args?.length) lines.push(`args = [${s.args.map(tomlString).join(", ")}]`);
-    const env = s.env && typeof s.env === "object" ? Object.entries(s.env) : [];
-    if (env.length) lines.push(`env = { ${env.map(([k, v]) => `${tomlKey(k)} = ${tomlString(v)}`).join(", ")} }`);
-    lines.push("");
-  }
-  return lines.join("\n");
 }
 
 /** The bot's MCP servers and the text they were read from. */
@@ -120,24 +84,159 @@ export async function readMcp(dir) {
   return { text, servers: parseMcp(text) };
 }
 
-async function put(path, text) {
-  const old = await readTextFile(path).catch(() => null);
-  if (old !== text) await writeTextFile(path, text, old);
-}
+/** The owner's harness (`uh`, universal-harness): it makes each agent's MCP files from `.agents/mcp.json`. */
+export const uhPath = (homeDir) => join(homeDir, "Developer", "universal-harness", "bin", "uh");
 
 /**
- * Saves the servers: `.agents/mcp.json` (only if it still holds `expected`),
- * then the files each agent reads, as `uh sync` does: `.mcp.json` is a link to
- * it (Claude), `.codex/config.toml` (Codex) and `.agents/mcp_config.json`
- * (Antigravity) are written from it. Returns the new mcp.json text.
+ * Saves the servers to `.agents/mcp.json` (only if it still holds `expected`),
+ * then has each agent's files made from it, as the owner's rule says (his
+ * `~/.agents/AGENTS.md`): by `uh sync <bot folder>` when the harness is there,
+ * else by `syncMcp`, which writes byte for byte what `uh sync` writes.
+ * Resolves `{ text, by: "uh" | "builtin" }`.
  */
-export async function saveMcp(dir, servers, expected) {
+export async function saveMcp(dir, servers, expected, homeDir = home()) {
   const text = mcpJson(servers);
-  await exec("mkdir", ["-p", join(dir, ".agents"), join(dir, ".codex")]);
-  await writeTextFile(join(dir, ".agents", "mcp.json"), text, expected);
-  await put(join(dir, ".codex", "config.toml"), codexToml(servers));
-  await put(join(dir, ".agents", "mcp_config.json"), text);
-  return text;
+  const canon = join(dir, ".agents", "mcp.json");
+  await exec("mkdir", ["-p", join(dir, ".agents")]);
+  await writeTextFile(canon, text, expected);
+  await exec("chmod", ["600", canon]);
+  const uh = uhPath(homeDir);
+  if ((await exec("test", ["-x", uh]).catch(() => ({ code: 1 }))).code === 0) {
+    const r = await exec(uh, ["sync", dir]);
+    if (r.code !== 0) throw new Error(`uh sync: ${(r.stderr || r.stdout).trim()}`);
+    return { text, by: "uh" };
+  }
+  await syncMcp(dir);
+  return { text, by: "builtin" };
+}
+
+// ---------------------------------------------------------------- `uh sync`, built in
+// The same files, bytes and modes as universal-harness's `uh sync <project>`
+// (bin/uh, sync_project): the Claude link, the agy JSON, the managed block in
+// Codex's config.toml (the rest of that file is kept, a .bak-universal beside
+// it), 0600, and the .gitignore lines when a server carries headers or env.
+
+export const UH_BEGIN = "# >>> universal-harness mcp (generated by `uh sync`, не править руками) >>>";
+export const UH_END = "# <<< universal-harness mcp <<<";
+
+const tomlStr = (s) => JSON.stringify(String(s));
+const tomlKey = (k) => (/^[A-Za-z0-9_-]+$/.test(k) ? k : tomlStr(k));
+const tomlInline = (d) => `{ ${Object.entries(d).map(([k, v]) => `${tomlKey(k)} = ${tomlStr(v)}`).join(", ")} }`;
+const has = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.keys(v).length > 0 : Boolean(v));
+
+/** The servers of mcp.json text, as `uh` loads them: in file order, a url without a type is http. */
+export function canonServers(text) {
+  const servers = JSON.parse(text)?.mcpServers ?? {};
+  for (const s of Object.values(servers)) if (s.url && !s.type) s.type = "http";
+  return servers;
+}
+
+/** Codex's block: `uh`'s codex_block. */
+export function codexBlock(servers) {
+  const out = [UH_BEGIN];
+  for (const [name, s] of Object.entries(servers)) {
+    out.push(`[mcp_servers.${tomlKey(name)}]`);
+    if (s.url) {
+      out.push(`url = ${tomlStr(s.url)}`);
+      const hdr = { ...(s.headers ?? {}) };
+      const m = /^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(hdr.Authorization ?? "");
+      if (m) {
+        // "Bearer ${VAR}": the secret stays in the environment, not in the file.
+        out.push(`bearer_token_env_var = ${tomlStr(m[1])}`);
+        delete hdr.Authorization;
+      }
+      if (has(hdr)) out.push(`http_headers = ${tomlInline(hdr)}`);
+    } else {
+      out.push(`command = ${tomlStr(s.command ?? "")}`);
+      if (has(s.args)) out.push(`args = [${s.args.map(tomlStr).join(", ")}]`);
+      if (has(s.env)) out.push(`env = ${tomlInline(s.env)}`);
+      if (s.cwd) out.push(`cwd = ${tomlStr(s.cwd)}`);
+    }
+    out.push("");
+  }
+  out.push(UH_END);
+  return `${out.join("\n")}\n`;
+}
+
+/** `config.toml` with the block put in place of the old one, or added after what is there. */
+export function withBlock(old, block) {
+  const pat = new RegExp(`${UH_BEGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]*?${UH_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n?`, "g");
+  if (old.match(pat)) return old.replace(pat, () => block);
+  return (old.trim() ? `${old.replace(/\n+$/, "")}\n\n` : "") + block;
+}
+
+/** agy's servers: `uh`'s agy_servers (`serverUrl`, SSE through mcp-remote). */
+export function agyServers(servers) {
+  const out = {};
+  for (const [name, s] of Object.entries(servers)) {
+    let e;
+    if (s.url) {
+      if (s.type === "sse") {
+        out[name] = { command: "npx", args: ["-y", "mcp-remote", s.url] };
+        continue;
+      }
+      e = { serverUrl: s.url };
+      if (has(s.headers)) e.headers = s.headers;
+    } else {
+      e = { command: s.command ?? "" };
+      for (const k of ["args", "env", "cwd"]) if (has(s[k])) e[k] = s[k];
+    }
+    out[name] = e;
+  }
+  return out;
+}
+
+const sh = (script, ...args) => exec("sh", ["-c", script, "sh", ...args]);
+
+/** `uh sync <dir>` without `uh`: what it writes, how it writes it. */
+export async function syncMcp(dir) {
+  const canon = join(dir, ".agents", "mcp.json");
+  const servers = canonServers(await readTextFile(canon));
+  // Claude reads the canon itself: .mcp.json -> .agents/mcp.json (a file there is left alone).
+  await sh('cd "$1" && { [ -L .mcp.json ] || [ ! -e .mcp.json ]; } && { [ "$(readlink .mcp.json 2>/dev/null)" = .agents/mcp.json ] || ln -sfn .agents/mcp.json .mcp.json; }', dir);
+  // agy: .agents/mcp_config.json, 0600, written only when it changes.
+  const agyPath = join(dir, ".agents", "mcp_config.json");
+  const agy = `${JSON.stringify({ mcpServers: agyServers(servers) }, null, 2)}\n`;
+  const linked = (await sh('[ -L "$1" ]', agyPath)).code === 0;
+  const was = linked ? null : await readTextFile(agyPath).catch(() => null);
+  if (was !== agy) {
+    if (linked) await exec("rm", [agyPath]);
+    await writeTextFile(agyPath, agy, was);
+    await exec("chmod", ["600", agyPath]);
+  }
+  // Codex: the managed block in .codex/config.toml; the old file goes to .bak-universal.
+  const toml = join(dir, ".codex", "config.toml");
+  const old = await readTextFile(toml).catch(() => null);
+  const next = withBlock(old ?? "", codexBlock(servers));
+  if (next !== (old ?? "")) {
+    await exec("mkdir", ["-p", join(dir, ".codex")]);
+    if (old != null) {
+      const bak = `${toml}.bak-universal`;
+      await writeTextFile(bak, old, await readTextFile(bak).catch(() => null));
+      await exec("chmod", ["600", bak]);
+    }
+    await writeTextFile(toml, next, old);
+    await exec("chmod", ["600", toml]);
+  }
+  // Secrets in headers or env: the generated files (and an untracked canon) stay out of git.
+  if (Object.values(servers).some((s) => has(s.headers) || has(s.env))) await gitignore(dir, canon);
+}
+
+async function gitignore(dir, canon) {
+  const root = await exec("git", ["-C", dir, "rev-parse", "--show-toplevel"]).catch(() => ({ code: 1 }));
+  if (root.code !== 0 || !root.stdout.trim()) return;
+  const tracked = (await exec("git", ["-C", join(dir, ".agents"), "ls-files", "--error-unmatch", "--", "mcp.json"]).catch(() => ({ code: 1 }))).code === 0;
+  const names = [...(tracked ? [] : [".mcp.json", ".agents/mcp.json"]), ".agents/mcp_config.json", ".codex/config.toml"];
+  for (const [file, head] of [[".gitignore", "# universal-harness: MCP-конфиги с секретами\n"], [".dockerignore", ""]]) {
+    const path = join(dir, file);
+    const cur = await readTextFile(path).catch(() => null);
+    if (file === ".dockerignore" && cur == null) continue;
+    const lines = new Set((cur ?? "").split("\n").map((l) => l.trim()));
+    const add = names.filter((n) => !lines.has(n) && (file === ".dockerignore" || !lines.has(`/${n}`)));
+    if (!add.length) continue;
+    const text = `${cur ?? ""}${!cur || cur.endsWith("\n") ? "" : "\n"}${head}${add.join("\n")}\n`;
+    await writeTextFile(path, text, cur);
+  }
 }
 
 // ---------------------------------------------------------------- skills

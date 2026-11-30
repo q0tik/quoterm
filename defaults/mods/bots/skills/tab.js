@@ -2,9 +2,9 @@
 // (on) and `.agents/skills-off/<name>/` (off), each turned on or off here; the
 // owner's shared skills (`~/.agents/skills`) and any folder with a SKILL.md are
 // added by a link, so they stay one copy. MCP: `.agents/mcp.json`, servers
-// added by a command line or a URL and removed; each save also writes the
-// files every agent reads (.mcp.json is a link, .codex/config.toml and
-// .agents/mcp_config.json are written from it). Every change is saved at once.
+// added by a command line or a URL and removed; after each save `uh sync`
+// (or the same built in, extras.js) makes each agent's files from it. Every
+// change is saved at once.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { home, pickFolder } from "herdr";
@@ -111,7 +111,7 @@ export default {
           .children(st.shared.map((s) => button(t, `bot-skills-add-${s.name}`, `+ ${s.name}`, act(bot, st, "skillError", () => addSkill(bot.dir, s.path))))),
         st.skillError ? div().id("bot-skills-error").pt(4).text_size(12).text_color(t.blocked).child(st.skillError) : null))
       .child(section(t, "Tools (MCP)",
-        div().text_size(11.5).line_height("16px").text_color(t.dim).child("Servers in .agents/mcp.json. Claude reads it through .mcp.json; Quoterm writes .codex/config.toml and .agents/mcp_config.json from it. Sign-ins happen at the server, never here."),
+        div().text_size(11.5).line_height("16px").text_color(t.dim).child("Servers in .agents/mcp.json. After each change, uh sync (or the same built in) makes each agent's files from it. Sign-ins happen at the server, never here."),
         ...(st.mcp.servers.length ? st.mcp.servers.map((s) => serverRow(t, bot, st, s)) : [div().py(6).text_size(12).text_color(t.dim).child("No servers yet.")]),
         h_flex().pt(8).gap(6).items_center()
           .child(div().w(160).flex_none().child(field(t, "bot-mcp-name", st.name)))
