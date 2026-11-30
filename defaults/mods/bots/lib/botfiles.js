@@ -313,8 +313,8 @@ export async function createBot(root, id, fields, body) {
 // ---------------------------------------------------------------- the avatar on screen
 
 /**
- * The avatar as an image() path. Images come from the app's folder only, so
- * the bot's avatar.png is linked (copied on Windows) to
+ * The avatar as an image() path. Images come from the app's folder only (a
+ * link out of it isn't drawn), so the bot's avatar.png is copied to
  * `<app>/.bots/avatars/<id>-<stamp>.png`: a new picture gets a new name and
  * shows at once. `avatar` is a listing's `{ path, stamp }`; null without one.
  */
@@ -327,7 +327,7 @@ export async function avatarAsset(id, avatar) {
 const AVATAR = `cd "$1" || exit 1; mkdir -p .bots/avatars
 [ -e "$2" ] && exit 0
 for old in .bots/avatars/"$4"*.png; do [ -e "$old" ] || [ -L "$old" ] && rm -f "$old"; done
-ln -s "$3" "$2" 2>/dev/null || cp "$3" "$2"`;
+cp "$3" "$2"`;
 
 /** Two letters for a bot without a picture: the name's first letters, skipping a [ROLE] prefix. */
 export function initials(name) {

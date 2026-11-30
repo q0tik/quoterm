@@ -160,13 +160,14 @@ test("the bots on disk: a folder with bot.md each, errors shown, avatars with a 
   assert.deepEqual(await bf.listFolders(join(home, "nowhere")), [], "no bots folder yet: no bots");
 });
 
-test("the avatar shows through a link in the app's folder, renamed when the picture changes", async () => {
+test("the avatar shows as a copy in the app's folder (a link out isn't drawn), renamed when the picture changes", async () => {
   const root = await bf.botsRoot();
   await bf.createBot(root, "cto", { name: "CTO", command: "claude" });
   writeFileSync(join(root, "cto/avatar.png"), "png");
   const rel = await bf.avatarAsset("cto", { path: join(root, "cto/avatar.png"), stamp: "100-3" });
   assert.equal(rel, ".bots/avatars/cto-100-3.png");
   assert.equal(readFileSync(join(host.appHome, rel), "utf8"), "png");
+  assert.ok(lstatSync(join(host.appHome, rel)).isFile(), "a copy, not a link");
   const next = await bf.avatarAsset("cto", { path: join(root, "cto/avatar.png"), stamp: "200-3" });
   assert.equal(next, ".bots/avatars/cto-200-3.png");
   assert.equal(existsSync(join(host.appHome, rel)), false, "the old link goes");

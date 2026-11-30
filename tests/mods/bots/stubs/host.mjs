@@ -50,6 +50,7 @@ export const Textarea = { new: (state) => element("Textarea", [state.value()]) }
 export const Input = { new: (state) => element("Input", [state.value()]) };
 export const InputState = {
   new: (o = {}) => {
+    notWhileRendering("InputState.new(...)");
     const s = { text: o.value ?? "", handlers: {}, placeholder: o.placeholder ?? "" };
     return {
       value: () => s.text,
@@ -66,6 +67,7 @@ export const TextView = { markdown: (id, text) => element("TextView", [id, text]
 export const ScrollHandle = { new: () => ({ items: [], scroll_to_item(i) { this.items.push(i); } }) };
 export const TextareaState = {
   new: (o = {}) => {
+    notWhileRendering("TextareaState.new(...)");
     const s = { text: o.value ?? "", handlers: {}, focused: false };
     return {
       value: () => s.text,

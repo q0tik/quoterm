@@ -58,7 +58,19 @@ export class Card {
       this.error = String(e?.message ?? e);
     }
     this.loading = false;
+    // The shown tab starts here, out of render: its init may make text states.
+    this.show(this.tab);
     cx.notify();
+  }
+
+  /** Switches to a tab and starts it (init) the first time: from a load, a click or a tick, never from render. */
+  show(id) {
+    if (!this.bot) return;
+    const list = tabsFor(this.view());
+    const tab = list.find((x) => x.id === id) ?? list[0];
+    if (!tab) return;
+    this.tab = tab.id;
+    this.ctxFor(tab);
   }
 
   /** Rereads the bot on the next tick (within a second). */
@@ -70,7 +82,10 @@ export class Card {
     this.ticks = (this.ticks ?? 0) + 1;
     if (this.ticks % REREAD_TICKS === 0) this.stale = true;
     if (this.stale && !this.loading) cx.spawn(async (next) => this.load(next));
-    if (!this.bot || appWindow()?.visible === false) return;
+    if (!this.bot) return;
+    // A tab registered while the card was open, or a when() that changed: start what shows.
+    if (!this.ctxs.has(this.tab)) this.show(this.tab);
+    if (appWindow()?.visible === false) return;
     const tab = tabById(this.tab);
     const ctx = tab && this.ctxs.get(tab.id);
     if (ctx) tab.tick?.(this.view(), ctx, cx);
@@ -86,7 +101,7 @@ export class Card {
         t: theme(), state: {},
         reload: () => this.reload(),
         setNote: (text, level) => this.setNote(text, level),
-        open: (id) => { this.tab = id; },
+        open: (id) => this.show(id),
         close: () => this.dismiss(),
         run, hc, shared, setShared,
       };
@@ -145,7 +160,7 @@ export class Card {
       .children(list.map((tab) => control(div().id(`bot-card-tab-${tab.id}`).px(10).py(7).text_size(12.5).cursor_pointer()
         .border_b(2).border_color(tab.id === this.tab ? t.accent : "#00000000")
         .text_color(tab.id === this.tab ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
-        .on_click((_e, cx) => { this.tab = tab.id; this.note = null; cx.notify(); })
+        .on_click((_e, cx) => { this.show(tab.id); this.note = null; cx.notify(); })
         .child(tab.title))));
   }
 
@@ -157,7 +172,6 @@ export class Card {
     const bot = this.view();
     const list = tabsFor(bot);
     const tab = list.find((x) => x.id === this.tab) ?? list[0];
-    if (tab) this.tab = tab.id;
     const note = this.note ?? (bot.error ? { text: `bot.md: ${bot.error}. It won't start until that's fixed.`, level: "error" } : null);
     return frame
       .child(this.header(t, bot))
@@ -165,6 +179,15 @@ export class Card {
         .bg((note.level === "error" ? t.blocked : t.accent) + "1a").text_color(note.level === "error" ? t.blocked : t.foreground).child(note.text)))
       .child(this.tabsBar(t, list))
       .child(div().id("bot-card-body").flex_1().min_h(0).overflow_y_scrollbar()
-        .child(v_flex().px(18).py(12).child(tab ? tab.render(bot, this.ctxFor(tab)) : div().child("No tabs."))));
+        .child(v_flex().px(18).py(12).child(this.body(t, bot, tab))));
+  }
+
+  // The tab's own view; one not started yet (it starts on the next tick) waits a moment.
+  body(t, bot, tab) {
+    if (!tab) return div().child("No tabs.");
+    const ctx = this.ctxs.get(tab.id);
+    if (!ctx) return div().text_color(t.dim).child("Loading…");
+    ctx.t = t;
+    return tab.render(bot, ctx);
   }
 }
