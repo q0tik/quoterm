@@ -7,8 +7,13 @@
 // building's in art px (world.js SIZE). Zoom is screen px per art px, one of
 // ZOOMS, so the pixels stay even.
 
-/** The zoom steps, smallest first: the wheel and the pinch go one step at a time. */
-export const ZOOMS = [0.25, 0.33, 0.4, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8];
+/**
+ * The zoom steps, smallest first: the wheel and the pinch go one step at a time.
+ * Halves: an art px is then a whole number of a Retina screen's pixels (the
+ * plugin's are whole device px), all the same size; at 0.6 or 1.25 some art px
+ * came out a pixel wider than others, and the picture shimmered as it moved.
+ */
+export const ZOOMS = [0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
 /** Art px of floor the camera may show past the building's edge. */
 export const MARGIN = 24;
 
@@ -58,11 +63,16 @@ export function screenToWorld(camera, view, sx, sy) {
   return { x: (sx - o.x) / camera.zoom, y: (sy - o.y) / camera.zoom };
 }
 
-/** A new zoom that keeps the building's point under the screen point (sx, sy) where it is. */
-export function zoomAt(camera, zoom, sx, sy, view, size) {
+/**
+ * A new zoom that keeps the building's point under the screen point (sx, sy)
+ * where it is. A series of steps passes the point it started from (`anchor`,
+ * art px), as the plugin's: near the edges the bounds move the camera, and
+ * reading the point again after each step drifted away from what was pointed at.
+ */
+export function zoomAt(camera, zoom, sx, sy, view, size, anchor = null) {
   const next = clampZoom(zoom);
   if (next === camera.zoom) return clampCamera(camera, view, size);
-  const p = screenToWorld(camera, view, sx, sy);
+  const p = anchor ?? screenToWorld(camera, view, sx, sy);
   return clampCamera({ zoom: next, x: p.x - (sx - view.width / 2) / next, y: p.y - (sy - view.height / 2) / next }, view, size);
 }
 
@@ -108,6 +118,17 @@ export class CameraInput {
   constructor() {
     this.steps = new ZoomSteps();
     this.drag = null;
+    this.anchor = null;
+  }
+  /** A zoom step at the pointer: one series keeps the point it started from while the pointer
+   *  and the camera stay where the last step left them. */
+  zoomTo(camera, n, at, view, size) {
+    const a = this.anchor;
+    const same = a && Math.abs(a.sx - at.x) + Math.abs(a.sy - at.y) <= 2 && a.camera.x === camera.x && a.camera.y === camera.y && a.camera.zoom === camera.zoom;
+    const point = same ? a.point : screenToWorld(camera, view, at.x, at.y);
+    const next = zoomAt(camera, stepZoom(camera.zoom, n), at.x, at.y, view, size, point);
+    this.anchor = { sx: at.x, sy: at.y, point, camera: next };
+    return next;
   }
   wheel(camera, e, view, size, k = 1) {
     const at = local(e, k, view);
@@ -118,12 +139,12 @@ export class CameraInput {
       return panBy(camera, e.modifiers?.shift && !dx ? dy : dx, e.modifiers?.shift && !dx ? 0 : dy, view, size);
     }
     const n = this.steps.push(-dy);
-    return n ? zoomAt(camera, stepZoom(camera.zoom, n), at.x, at.y, view, size) : null;
+    return n ? this.zoomTo(camera, n, at, view, size) : null;
   }
   pinch(camera, e, view, size, k = 1) {
     const at = local(e, k, view);
     const n = this.steps.push(-(e.delta ?? 0) * 300);
-    return n ? zoomAt(camera, stepZoom(camera.zoom, n), at.x, at.y, view, size) : null;
+    return n ? this.zoomTo(camera, n, at, view, size) : null;
   }
   down(e, k = 1) {
     this.drag = { x: e.position.x / k, y: e.position.y / k, moved: false };

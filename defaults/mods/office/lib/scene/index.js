@@ -31,7 +31,8 @@ import { ask, compose, nextStep, placeAll, stepAll, uiAll } from "./layers.js";
 import { drawFrame } from "./view.js";
 import { EXTENSIONS } from "./ext/index.js";
 import * as art from "./art.js";
-import { MOVING_PARTS, PartView, STILL_PARTS, isStill, partition, scenes, split, stillSig, withCovers } from "./still.js";
+import { HIGH, MOVING_PARTS, MOVING_VIEWS, PartView, QUICK, STILL_PARTS, isStill, partition, scenes, split, stillSig, withCovers } from "./still.js";
+import { Z } from "./layers.js";
 
 /** While the map is being read, the copy looks again this often. */
 export const OPENING_MS = 500;
@@ -122,7 +123,7 @@ export class Scene {
   nodes(frame, { reading = new Set() } = {}) {
     const walking = new Map([...this.moves].map(([k, m]) => [k, m.dir]));
     const theme = frame.office?.theme === "loft" ? "loft" : "day";
-    return compose(frame, buildingNodes({ leaving: frame.live ? [...(this.leaving?.values() ?? [])] : [], people: frame.people, spots: this.spots, desks: this.desks, walking: frame.live ? walking : new Map(), reading, theme }), this.exts);
+    return compose(frame, buildingNodes({ leaving: frame.live ? [...(this.leaving?.values() ?? [])] : [], people: frame.people, spots: this.spots, desks: this.desks, walking: frame.live ? walking : new Map(), walkingUntil: new Map([...this.moves].map(([k, m]) => [k, m.until])), reading, theme }), this.exts);
   }
 
   /**
@@ -224,7 +225,12 @@ export class Scene {
     frame.desks = this.desks;
     const nodes = this.nodes(frame, { reading: a.reading });
     const still = nodes.filter(isStill);
-    const moving = withCovers(nodes.filter((n) => !isStill(n)), still);
+    // Who walks now (legs taking turns: `frames.stride`) is the quick view's, with what stands
+    // in front of them; the night and what is over it the top view's; the rest in parts.
+    const walking = (n) => a.live && n.frames?.stride && n.z < Z.night;
+    const quick = withCovers(nodes.filter((n) => !isStill(n) && walking(n)), still);
+    const moving = withCovers(nodes.filter((n) => !isStill(n) && !walking(n) && n.z < Z.night), still);
+    const high = nodes.filter((n) => !isStill(n) && n.z >= Z.night);
     let layout = null;
     if (this.place === "bottom" && this.view.height) {
       const busy = (r) => [...this.spots.values()].some((s) => s.x < r.x + r.w && s.x + s.w > r.x && s.y < r.y + r.h && s.y + s.h > r.y);
@@ -235,22 +241,46 @@ export class Scene {
     this.prepared = {
       sig: inputSig(a, this.view), frame, nodes, layout, stillSig: sig,
       parts: changed ? partition(still) : this.prepared.parts,
-      moving: split(moving),
+      moving: [...split(moving, MOVING_PARTS), quick, high],
     };
     this.frameState = { frame, nodes };
     // The part views are made here (a task may make them; a render may not).
     if (!this.stillViews && cx?.new) {
       this.stillViews = Array.from({ length: STILL_PARTS }, (_, part) => cx.new(PartView, { scene: this.id, layer: "still", part }));
-      this.movingViews = Array.from({ length: MOVING_PARTS }, (_, part) => cx.new(PartView, { scene: this.id, layer: "moving", part }));
+      this.movingViews = Array.from({ length: MOVING_VIEWS }, (_, part) => cx.new(PartView, { scene: this.id, layer: "moving", part }));
     } else {
       if (changed) for (const v of this.stillViews ?? []) cx?.notify?.(v);
       for (const v of this.movingViews ?? []) cx?.notify?.(v);
     }
     // The quickest pose that takes turns sets the pace (never under FRAME_MIN_MS).
-    const paces = a.live ? nodes.filter((n) => n.frames && n.frames.list.length > 1).map((n) => n.frames.ms) : [];
+    const paces = a.live ? nodes.filter((n) => n.frames && n.frames.list.length > 1 && !n.frames.stride).map((n) => n.frames.ms) : [];
     this.schedule(cx, nextStep(frame, this.exts, paces.length ? Math.min(...paces) : null), a.live);
+    this.stride(cx, quick);
     this.ours = true;
     cx?.notify?.();
+  }
+
+  /**
+   * The walkers' legs: while someone walks, their view alone is redrawn every
+   * stride (the plugin's four frames a tile), until the last of them arrives.
+   * One chain of timers at a time; nothing when nobody walks.
+   */
+  stride(cx, quick) {
+    const walkers = quick.filter((n) => n.frames?.stride);
+    this.strideUntil = walkers.length ? Math.max(...walkers.map((n) => n.frames.until ?? 0)) : 0;
+    this.strideMs = walkers.length ? Math.min(...walkers.map((n) => n.frames.ms)) : 0;
+    if (!walkers.length || this.striding || !cx?.timer?.after) return;
+    this.striding = true;
+    const tick = (next) => {
+      const view = this.movingViews?.[QUICK];
+      if (!view || !this.args?.live || Date.now() >= this.strideUntil) {
+        this.striding = false;
+        return;
+      }
+      next.notify(view);
+      next.timer.after(this.strideMs, tick);
+    };
+    cx.timer.after(this.strideMs, tick);
   }
 
   /** One part view's picture: its share of the still or the moving part, through the same camera or strip. */
@@ -259,7 +289,8 @@ export class Scene {
     const box = div().id(`office-${layer}-${part}`).absolute().left(0).top(0);
     if (!p || !this.view.width) return box.size_full();
     const nodes = (layer === "still" ? p.parts : p.moving)[part] ?? [];
-    const opts = { now: p.frame.now, live: p.frame.live, on: this.on ?? {} };
+    // The quick view shows each walker's legs as they are now (its own redraws), the rest as the frame was.
+    const opts = { now: layer === "moving" && part === QUICK ? Date.now() : p.frame.now, live: p.frame.live, on: this.on ?? {} };
     if (this.place === "bottom" && p.layout) return box.w(p.layout.width).h(p.layout.height).children(drawFrame(nodes, { kind: "strip", layout: p.layout }, opts));
     const camera = this.camera ?? fitCamera(this.view, SIZE);
     return box.size_full().children(drawFrame(nodes, { kind: "camera", camera, view: this.view }, opts));
@@ -278,6 +309,12 @@ export class Scene {
         next.notify();
         // The part views draw the rooms' pictures too: a picture ready is theirs to draw.
         for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) next.notify(v);
+        // A piece just made is drawn under the picture it replaces until the app has read it: again then.
+        const left = rooms.warmLeft();
+        if (left > 0 && next.sleep) {
+          await next.sleep(left);
+          for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) next.notify(v);
+        }
       }
     });
   }

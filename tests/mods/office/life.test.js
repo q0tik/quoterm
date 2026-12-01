@@ -428,6 +428,61 @@ test("animals: they walk the building's ways, perch, sleep and sit; the parrot f
   assert.ok(flew > 0);
 });
 
+test("animals: the dog walks as the plugin's: once it leaves it goes the whole way at its speed, corner to corner, its legs four frames a tile", () => {
+  const dog = SPECIES.find((x) => x.id === "dog");
+  assert.equal(dog.speed, 2.2, "the plugin's dog: 2.2 tiles a second");
+  // Its legs: the path's corners at 2.2 tiles a second, not pieces cut to fit a 1.5 s wave.
+  const legs = walk.legsTo({ x: 5, y: 9 }, { x: 40, y: 20 }, dog.speed, { whole: true });
+  let at = { x: 5, y: 9 };
+  for (const [i, l] of legs.entries()) {
+    const tiles = Math.abs(l.x - at.x) + Math.abs(l.y - at.y);
+    assert.equal(l.ms, Math.round((tiles / dog.speed) * 1000), `leg ${i}: its tiles at the dog's speed`);
+    const prev = i > 0 ? legs[i - 1] : null;
+    const before = i > 1 ? legs[i - 2] : { x: 5, y: 9 };
+    if (prev) assert.ok(!((l.x === prev.x && prev.x === before.x) || (l.y === prev.y && prev.y === before.y)), `leg ${i} turns a corner (no stop half way)`);
+    at = l;
+  }
+  assert.ok(legs.some((l) => l.ms > walk.WAVE_MS), "a long straight is one leg, longer than a wave");
+  // Once it left, no waiting for the next wave: leg after leg.
+  const plan = walk.timetable(legs, 5000, { whole: true });
+  assert.ok(walk.inWave(plan[0].start), "it leaves in a wave");
+  for (let i = 1; i < plan.length; i += 1) assert.equal(plan[i].start, plan[i - 1].start + plan[i - 1].ms, `leg ${i} right after the one before`);
+  // Its legs take turns four times a tile (the plugin's floor(walked * 4) % frames).
+  assert.equal(walk.strideMs(dog.speed), Math.round(1000 / (dog.speed * 4)));
+  assert.equal(walk.strideMs(dog.speed), 114);
+  // In the zoo: every dog walk goes on to its end, the redraws come at its corners, the legs take turns.
+  const zoo = newZoo(5);
+  const corners = [];
+  let strides = 0;
+  let walks = 0;
+  const seen = new Set();
+  for (let now = 0; now < 900000; now += 100) {
+    const f = { ...frameOf([], now) };
+    zoo.step(f);
+    const nodes = zoo.nodes(f);
+    const s = [...zoo.states.values()].find((x) => x.sp.id === "dog");
+    if (!s?.walk || s.walk.waiting) continue;
+    if (!seen.has(s.walk)) {
+      seen.add(s.walk);
+      walks += 1;
+      assert.equal(s.walk.whole, true, "a dog's walk is whole");
+      for (let i = 1; i < s.walk.legs.length; i += 1) assert.equal(s.walk.legs[i].start, s.walk.legs[i - 1].start + s.walk.legs[i - 1].ms, "no wait on the way");
+    }
+    const n = nodes.find((x) => x.species === "dog");
+    if (n.pose === "walk") {
+      assert.equal(n.frames?.stride, true, "walking, its legs take turns");
+      assert.equal(n.frames.ms, 114);
+      assert.ok(n.frames.list.length > 1);
+      strides += 1;
+    }
+    const next = s.walk.nextAt();
+    if (!s.walk.done(now) && !walk.inWave(now) && next - now < walk.STEP_MIN_MS) corners.push(zoo.stepMs(f) <= Math.max(300, Math.ceil(next - now)));
+  }
+  assert.ok(walks >= 3, `the dog walks: ${walks}`);
+  assert.ok(strides > 20, `strides: ${strides}`);
+  assert.ok(corners.length > 0 && corners.every(Boolean), "between waves, the next step comes at its corner, not 2 s later");
+});
+
 test("animals: every move is a straight glide over floor, never through a wall", () => {
   const zoo = newZoo(21);
   zooPlay(zoo, [], 0, 1000, 500);
@@ -538,7 +593,7 @@ test("animals: hidden, nothing moves and nobody new comes; between waves steps n
   for (const n of zoo.nodes(f)) if (n.pose !== "walk" && n.pose !== "fly") assert.equal(n.frames, undefined);
 });
 
-test("CPU: every glide life and the animals start runs inside a wave; between waves nothing moves", () => {
+test("CPU: people's glides start and end inside a wave; an animal leaves in a wave and walks on to its end (the plugin's way); otherwise nothing moves", () => {
   resetHost();
   const life = new LF.Life({ random: walk.seededRandom(13) });
   const zoo = newZoo(13);
@@ -547,22 +602,32 @@ test("CPU: every glide life and the animals start runs inside a wave; between wa
   scene.view = { width: 900, height: 600 };
   const was = new Map();
   let glides = 0;
-  let moving = 0;
+  let walks = 0;
+  let resting = 0;
   for (let now = 0; now < 600000; now += 100) {
     renderReady(scene, { people, office: {}, theme: {}, live: true, now, cx: fakeCx() });
     for (const n of scene.frameState.nodes) {
       if (n.kind !== "person" && n.kind !== "animal") continue;
       const before = was.get(n.id);
       was.set(n.id, n);
+      if (n.kind === "animal") {
+        // A walk starts in a wave; once under way it may go on past it.
+        if (n.pose === "walk" && before?.pose !== "walk") {
+          walks += 1;
+          assert.ok(walk.inWave(now) || walk.inWave(now - 300), `${n.id} leaves at ${now}, between waves`);
+        }
+        if (n.pose !== "walk" && n.pose !== "fly" && n.frames?.stride) resting += 1;
+        continue;
+      }
       if (!before || (before.x === n.x && before.y === n.y)) continue;
       glides += 1;
       assert.ok(walk.inWave(now), `${n.id} moves at ${now}, between waves`);
       assert.ok((now % walk.WAVE_EVERY_MS) + (n.glide ?? 0) <= walk.WAVE_MS + 300, `${n.id}'s glide runs past its wave`);
     }
-    if (!walk.inWave(now) && !walk.inWave(now - 300)) moving += scene.frameState.nodes.filter((n) => n.frames && n.kind === "animal").length;
   }
-  assert.ok(glides > 50, `they do move: ${glides}`);
-  assert.equal(moving, 0, "between waves no animal's legs take turns");
+  assert.ok(glides > 50, `people do move: ${glides}`);
+  assert.ok(walks > 3, `the animals walk: ${walks}`);
+  assert.equal(resting, 0, "an animal at rest takes no strides");
 });
 
 test("animals: read from the office folder while the app runs, the person's over the built-in ones; a change comes in at the reload, no restart", async () => {

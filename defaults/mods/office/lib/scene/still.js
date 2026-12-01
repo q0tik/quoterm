@@ -10,8 +10,13 @@ import { Z } from "./layers.js";
 
 /** How many views share the still part: the walls and floors, then the furniture in three. */
 export const STILL_PARTS = 4;
-/** How many views share what moves. */
-export const MOVING_PARTS = 4;
+/** How many views share what moves below the night (people, signs at their level, animals at rest). */
+export const MOVING_PARTS = 3;
+/** Then one view for whoever walks now, redrawn on its own at the stride's pace (their legs
+ *  take turns there, not in a redraw of the office), and one for the night and what is over it. */
+export const QUICK = MOVING_PARTS;
+export const HIGH = MOVING_PARTS + 1;
+export const MOVING_VIEWS = MOVING_PARTS + 2;
 
 /** The scenes by id, for their still views (a view holds the id, not the scene). */
 export const scenes = new Map();

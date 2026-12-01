@@ -52,16 +52,24 @@ export function distance(from, to) {
 /** A leg's glide: its tiles at `speed`, never under FRAME_MIN_MS nor over a wave. */
 export const legMs = (tiles, speed) => Math.min(WAVE_MS, Math.max(FRAME_MIN_MS, Math.round((tiles / speed) * 1000)));
 
+/** A leg's glide at `speed` exactly, as the plugin walks (no wave to fit in): its tiles in that time. */
+export const paceMs = (tiles, speed) => Math.max(1, Math.round((tiles / speed) * 1000));
+
+/** How often a walker's legs take turns: the plugin shows four frames a tile. Never quicker than this. */
+export const STRIDE_MIN_MS = 80;
+export const strideMs = (speed) => Math.max(STRIDE_MIN_MS, Math.round(1000 / (speed * 4)));
+
 /**
  * The legs from `from` to `to` (tiles) at `speed` tiles a second: [{ x, y,
  * ms }] corner to corner, or null when there is no way. A leg longer than a
  * wave is cut into pieces that fit one.
  */
-export function legsTo(from, to, speed) {
+export function legsTo(from, to, speed, { whole = false } = {}) {
   const path = findPath(from, to);
   if (!path) return null;
   const out = [];
-  const most = Math.max(1, Math.floor((speed * WAVE_MS) / 1000));
+  // `whole`: a walk goes on to its end once it left (the animals, as the plugin's): legs are its corners, at its speed.
+  const most = whole ? Infinity : Math.max(1, Math.floor((speed * WAVE_MS) / 1000));
   let at = from;
   for (const c of corners(path, from)) {
     const dx = Math.sign(c.x - at.x);
@@ -70,7 +78,7 @@ export function legsTo(from, to, speed) {
     while (left > 0) {
       const n = Math.min(most, left);
       at = { x: at.x + dx * n, y: at.y + dy * n };
-      out.push({ x: at.x, y: at.y, ms: legMs(n, speed) });
+      out.push({ x: at.x, y: at.y, ms: whole ? paceMs(n, speed) : legMs(n, speed) });
       left -= n;
     }
   }
@@ -81,10 +89,11 @@ export function legsTo(from, to, speed) {
  * When each leg starts: one after another from `start`, inside waves; a leg
  * that would run past its wave starts at the next wave. The legs, with `start`.
  */
-export function timetable(legs, start) {
+export function timetable(legs, start, { whole = false } = {}) {
   let t = departure(start);
-  return legs.map((l) => {
-    if (!inWave(t) || into(t) + l.ms > WAVE_MS) t = waveOf(t - into(t) + WAVE_EVERY_MS);
+  return legs.map((l, i) => {
+    // A whole walk leaves in a wave and goes on, leg after leg, to its end.
+    if (!(whole && i > 0) && (!inWave(t) || into(t) + l.ms > WAVE_MS)) t = waveOf(t - into(t) + WAVE_EVERY_MS);
     const out = { ...l, start: t };
     t += l.ms;
     return out;
@@ -98,8 +107,9 @@ export function timetable(legs, start) {
  * leg at a time, so a late redraw never skips a corner. `from`: where it left.
  */
 export class Walk {
-  constructor(legs, now, from = null) {
-    this.legs = timetable(legs, now);
+  constructor(legs, now, from = null, { whole = false } = {}) {
+    this.whole = whole;
+    this.legs = timetable(legs, now, { whole });
     this.from = from;
     this.i = -1;
     this.at = now;
@@ -167,9 +177,10 @@ export const WAVE_TAIL_MS = 1000;
 
 /** How long until `at` from `now`: between waves at least STEP_MIN_MS; for a wave (its start, a
  *  corner, an arrival, up to WAVE_TAIL_MS after it), at least FRAME_MIN_MS. Null when never. */
-export function waitFor(at, now) {
+export function waitFor(at, now, underway = false) {
   if (!Number.isFinite(at)) return null;
-  const wave = inWave(at) || inWave(at - WAVE_TAIL_MS);
+  // A walk under way turns its corners on time, wave or not.
+  const wave = underway || inWave(at) || inWave(at - WAVE_TAIL_MS);
   return Math.max(wave ? FRAME_MIN_MS : STEP_MIN_MS, Math.ceil(at - now));
 }
 
