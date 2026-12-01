@@ -82,7 +82,7 @@ function sidebar(t, m, c, now, seen) {
   else if (!items.length) {
     body = [div().px(12).py(18).text_size(12.5).line_height("18px").text_color(t.dim)
       .child(m.loading ? "Loading…" : m.unsupported ? "This core has no items." : m.error ? m.error
-        : `No items yet. Agents add them with ${m.cli} item add; a bot's card adds one for the bot.`)];
+        : "No items yet. Your bots add them, or add one from a bot's card.")];
   } else body = groups(items, m.agent).map((g) => group(t, m, g, now, seen)).filter(Boolean);
   return v_flex().flex_none().w(LIST_W).h_full().border_r(1).border_color(t.border)
     .child(heading(t, m, c))
