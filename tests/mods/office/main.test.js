@@ -229,3 +229,16 @@ test("the layout follows the choice once per start and per change", async () => 
   s.draw();
   assert.deepEqual(host.runs.slice(1), [["layout.show", { id: "office" }], ["layout.resize", { id: "office", px: 180 }]]);
 });
+
+test("the building view: the window draws the building through main.js; a click on someone shows their terminal", async () => {
+  world({ office: { view: "building" } });
+  const s = await start({ overlay: "o1" });
+  s.draw();
+  s.view.house.view = { width: 900, height: 600 };
+  const tree = s.draw();
+  assert.ok(byId(tree, "office-building"), "the building, not the band");
+  const someone = byId(tree, "o-p-t3");
+  assert.ok(someone, "an agent at work is drawn");
+  someone.handlers.on_click({}, s.cx);
+  assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p-t3" }]);
+});

@@ -11,7 +11,9 @@
 //               clock redraws, nothing loops on its own),
 //     fill?     a colour (a room's dark at night), opacity? 0..1,
 //     fade?     ms: an opacity change eases in, once,
-//     glide?    ms: a move to a new x, y eases there, once,
+//     glide?    ms: a move to a new x, y eases there, once; with
+//     from?     { x, y } (art px) it comes in from there as it first appears,
+//     theme?    floors and walls: the baked folder (rooms/<theme>/…), "day" none,
 //     text?, key? (the person it belongs to),
 //     click?(cx)   an extension's own click (an animal: its coat in decor);
 //                  people, plates and the owner's desk are main.js's,

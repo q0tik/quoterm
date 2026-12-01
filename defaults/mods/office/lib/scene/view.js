@@ -61,7 +61,10 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
   if (n.text != null) el = el.text_size(Math.max(9, Math.round(3.6 * s))).line_height(`${Math.round(n.h * s)}px`).truncate().text_color(n.color ?? (n.dim ? "#8a7f70" : "#f3ead8")).font_semibold().child(String(n.text));
   if (n.opacity != null) el = el.opacity(n.opacity);
   if (live && n.fade) el = el.transition("opacity", { duration: n.fade });
-  if (live && n.glide) el = el.transition("left", { duration: n.glide, easing: "linear" }).transition("top", { duration: n.glide, easing: "linear" });
+  if (live && n.glide && n.from) {
+    // Comes in once from `from` (art px) as it first appears: a car past the window.
+    el = el.transition("left", { duration: n.glide, easing: "linear", from: Math.round(ox + n.from.x * s) }).transition("top", { duration: n.glide, easing: "linear", from: Math.round(oy + n.from.y * s) });
+  } else if (live && n.glide) el = el.transition("left", { duration: n.glide, easing: "linear" }).transition("top", { duration: n.glide, easing: "linear" });
   if (typeof n.click === "function") {
     const tip = on.tooltip?.(n);
     el = (tip ? el.tooltip(tip) : el).cursor_pointer().on_click((_e, cx) => n.click(cx));
@@ -78,6 +81,9 @@ function layers(list, s) {
   });
 }
 
+/** The folder of a theme's baked building (rooms/loft/…); the day's is rooms/ itself. */
+const themed = (n) => (n.theme && n.theme !== "day" ? `${n.theme}/` : "");
+
 /** A room's floor: its kind's patch, repeated on the building's grid, cut to the room. */
 function floor(n, id, at, s) {
   const P = n.patch;
@@ -85,7 +91,7 @@ function floor(n, id, at, s) {
   const tiles = [];
   for (let y = Math.floor(c.y / P) * P; y < c.y + c.h; y += P) {
     for (let x = Math.floor(c.x / P) * P; x < c.x + c.w; x += P) {
-      tiles.push(image(art.path(`rooms/floor-${n.floor}`)).absolute().left(Math.round((x - c.x) * s)).top(Math.round((y - c.y) * s)).w(Math.round(P * s)).h(Math.round(P * s)));
+      tiles.push(image(art.path(`rooms/${themed(n)}floor-${n.floor}`)).absolute().left(Math.round((x - c.x) * s)).top(Math.round((y - c.y) * s)).w(Math.round(P * s)).h(Math.round(P * s)));
     }
   }
   return at(div().id(id), c).overflow_hidden().children(tiles);
@@ -96,7 +102,7 @@ function wallFaces(n, id, at, s) {
   const c = n.clip;
   const row = 16 * T;
   const parts = [];
-  for (let x = 0; x < c.w; x += row) parts.push(image(art.path(`rooms/wall-${n.wall}`)).absolute().left(Math.round(x * s)).top(0).w(Math.round(row * s)).h(Math.round(T * s)));
+  for (let x = 0; x < c.w; x += row) parts.push(image(art.path(`rooms/${themed(n)}wall-${n.wall}`)).absolute().left(Math.round(x * s)).top(0).w(Math.round(row * s)).h(Math.round(T * s)));
   return at(div().id(id), c).overflow_hidden().children(parts);
 }
 
