@@ -1261,7 +1261,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
 
   Every bot folder shows in the panel, running or not (a gear opens its card;
   a click on one that isn't running does too; a paused one says so). With
-  none, the panel offers Import from Orca and New bot. **New bot** (+ in the
+  none, the panel offers New bot. **New bot** (+ in the
   panel's header, the palette, `bots.new`) asks name, id (made from the name,
   Cyrillic spelled in Latin: "[CTO] Колямба" is `cto-kolyamba`; correct it if
   you like), purpose, agent, model and account, makes the folder and opens
@@ -1294,7 +1294,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   writes the same bytes and modes (0600, `.gitignore` lines when a server has
   headers or env). **Pause**: `paused: yes` (Open refuses a paused bot until
   the core runs bots). A bot's own notifications come when the core has them.
-  The ↓ in the panel's header opens **Import from Orca**: Orca's bots in
+  Settings → Bots, **Bring bots over from Orca**, opens **Import from Orca**
+  (the panel has no import button; the owner moves bots over once): Orca's bots in
   `~/.orca/bots/` (read only), each copied into a new bot folder. Only what is
   known: SOUL.md, MEMORY.md, `avatar.png`, Markdown and pictures (png, jpg,
   gif, webp) in `memory/`, `skills/` (into `.agents/skills/`), the name and
