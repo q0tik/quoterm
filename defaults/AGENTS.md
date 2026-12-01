@@ -1199,7 +1199,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `{ "dog-bobik": { "off": true }, "cat-murka": { "coat": "black" } }`
   (`<species>-<animal>` ids, coats from the species file); decor mode's
   panel does it with a click. Both on by default. Walks leave together in a
-  short wave every 40 s and glide corner to corner, a short chat follows;
+  short wave every 45 s and glide corner to corner, a short chat follows;
   between waves nothing moves and the office looks again at most every 2 s.
   Agents of other spaces show only with `"spaces":
   "all"`; a bot outside every space always shows. It asks the core
