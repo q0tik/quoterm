@@ -748,7 +748,10 @@ impl From<SubpixelSprite> for Primitive {
 #[expect(missing_docs)]
 pub struct PolychromeSprite {
     pub order: DrawOrder,
-    pub pad: u32,
+    // HERDR: pixel art: drawn bigger than its raster, sampled nearest-neighbour (it
+    // stays sharp); smaller, smoothed; never past its tile. This was the padding
+    // word: the layout is unchanged.
+    pub nearest: PaddedBool32,
     pub grayscale: PaddedBool32,
     pub opacity: f32,
     pub bounds: Bounds<ScaledPixels>,

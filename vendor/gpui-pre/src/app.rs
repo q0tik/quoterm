@@ -2227,6 +2227,13 @@ impl App {
         &self.asset_source
     }
 
+    /// HERDR: serve assets from another source (a test's own folder of files).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_asset_source(&mut self, asset_source: Arc<dyn AssetSource>) {
+        self.svg_renderer = SvgRenderer::new(asset_source.clone());
+        self.asset_source = asset_source;
+    }
+
     /// Accessor for the text system.
     pub fn text_system(&self) -> &Arc<TextSystem> {
         &self.text_system

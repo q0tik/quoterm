@@ -1261,7 +1261,7 @@ fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
 
 struct PolychromeSprite {
     order: u32,
-    pad: u32,
+    nearest: u32,
     grayscale: u32,
     opacity: f32,
     bounds: Bounds,
@@ -1293,13 +1293,25 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position);
+    let sprite = load_poly_sprite(input.sprite_id);
+    // HERDR: pixel art. Drawn bigger than its raster, nearest-neighbour (the
+    // middle of its texel); smaller, smoothed. Either way never past its tile's
+    // edge, where the atlas holds other images: that showed as seams. Selects,
+    // not branches: derivatives and the sample stay in uniform control flow.
+    let atlas_size = vec2<f32>(textureDimensions(t_sprite));
+    let texel = input.tile_position * atlas_size;
+    let texels_per_pixel = fwidth(texel);
+    let lo = vec2<f32>(sprite.tile.bounds.origin) + vec2<f32>(0.5);
+    let hi = lo + vec2<f32>(sprite.tile.bounds.size) - vec2<f32>(1.0);
+    let magnified = max(texels_per_pixel.x, texels_per_pixel.y) <= 1.0;
+    let pixel_texel = clamp(select(texel, floor(texel) + vec2<f32>(0.5), magnified), lo, hi);
+    let tile_position = select(input.tile_position, pixel_texel / atlas_size, sprite.nearest != 0u);
+    let sample = textureSample(t_sprite, s_sprite, tile_position);
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);
     }
 
-    let sprite = load_poly_sprite(input.sprite_id);
     let distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 
     var color = sample;

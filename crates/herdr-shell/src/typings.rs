@@ -1544,6 +1544,17 @@ const ELEMENT_METHODS: &str = r#"    /**
      */
     keep_mounted<Self extends Element>(this: Self, value?: boolean): Self;
     /**
+     * An `image` drawn as pixel art: its pixels stay hard-edged squares at any
+     * size. Without it an image drawn bigger than its file is smoothed (an SVG
+     * is rasterized at twice its own size, then stretched). With it the raster
+     * is sampled nearest-neighbour, so draw it at whole multiples of its size
+     * for even pixels; drawn smaller than its raster it is smoothed. Either
+     * way its edges don't bleed, so pictures side by side meet without seams. While a new path loads, the element keeps showing the
+     * picture it showed, so swapping pictures never blinks. Other elements
+     * ignore it.
+     */
+    pixelated<Self extends Element>(this: Self, value?: boolean): Self;
+    /**
      * `handler(key, cx)` when a row of a virtual list is clicked, where `key`
      * is what the list's `get_key(index)` returned for that row.
      *
@@ -4178,6 +4189,7 @@ mod tests {
         "panel",
         "aria_level",
         "keep_mounted",
+        "pixelated",
         "on_item_click",
         "on_item_secondary_click",
         "on_change",

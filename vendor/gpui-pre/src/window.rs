@@ -4978,7 +4978,7 @@ impl Window {
 
             self.next_frame.scene.insert_primitive(PolychromeSprite {
                 order: 0,
-                pad: 0,
+                nearest: false.into(),
                 grayscale: false.into(),
                 bounds,
                 corner_radii: Default::default(),
@@ -4988,6 +4988,18 @@ impl Window {
             });
         }
         Ok(())
+    }
+
+    /// HERDR: the images and colour glyphs the last drawn frame painted, for tests: whether
+    /// each samples nearest-neighbour, where it is drawn, and the size of its atlas tile.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_image_sprites(&self) -> Vec<(bool, Bounds<ScaledPixels>, Size<DevicePixels>)> {
+        self.rendered_frame
+            .scene
+            .polychrome_sprites
+            .iter()
+            .map(|sprite| (sprite.nearest == true.into(), sprite.bounds, sprite.tile.bounds.size))
+            .collect()
     }
 
     /// Invalidate SVG assets at or beneath this path and redraw their consumers.
@@ -5078,6 +5090,28 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
     ) -> Result<()> {
+        self.paint_image_with(bounds, image_bounds, corner_radii, data, frame_index, grayscale, false)
+    }
+
+    /// HERDR: [`Self::paint_image`], with `pixelated` for pixel art. Drawn bigger than its
+    /// raster, the image is sampled nearest-neighbour, so it keeps hard pixel edges instead
+    /// of being smoothed; smaller, it is smoothed (nearest would drop pixels). Either way
+    /// the sampling never reaches past its own tile in the atlas, which showed as seams
+    /// (the sprite shaders decide, per pixel). Its whole tile is drawn at its bounds and
+    /// clipped to what shows: a sub-tile rounded to whole texels would shift the pixels of
+    /// an image cut by its container against its neighbours'. Its edges go out to whole
+    /// device pixels, so pictures that meet never leave a gap between them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_image_with(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        image_bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        grayscale: bool,
+        pixelated: bool,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let visible_bounds = bounds.intersect(&image_bounds);
@@ -5111,6 +5145,30 @@ impl Window {
             })?
             .expect("Callback above only returns Some");
         self.image_tiles.insert(params, (tile, Some(data)));
+
+        if pixelated {
+            // Out to whole device pixels, not to the nearest: on a half-pixel offset the
+            // nearest edge of two images that meet could round apart and leave a 1 px gap.
+            // Covering, they overlap by at most a pixel of the same colour.
+            let image_bounds_snapped = self.cover_bounds(image_bounds);
+            let mut content_mask = self.snapped_content_mask();
+            content_mask.bounds = content_mask.bounds.intersect(&self.cover_bounds(visible_bounds));
+            let corner_radii = corner_radii
+                .clamp_radii_for_quad_size(image_bounds.size)
+                .scale(self.scale_factor());
+            let opacity = self.element_opacity();
+            self.next_frame.scene.insert_primitive(PolychromeSprite {
+                order: 0,
+                nearest: true.into(),
+                grayscale: grayscale.into(),
+                bounds: image_bounds_snapped,
+                content_mask,
+                corner_radii,
+                tile,
+                opacity,
+            });
+            return Ok(());
+        }
 
         let sub_tile = if visible_bounds == image_bounds {
             tile
@@ -5160,7 +5218,7 @@ impl Window {
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,
-            pad: 0,
+            nearest: false.into(),
             grayscale: grayscale.into(),
             bounds: visible_bounds_snapped,
             content_mask,

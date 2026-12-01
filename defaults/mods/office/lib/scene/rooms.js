@@ -12,12 +12,6 @@
 //   it is being made (onReady tells when to draw again).
 //   part: "shell" (name "shell-<cx>-<cy>"), "floor" (a floor kind), "wall" (a style).
 //   theme: "day" | "loft" | a pack's theme object ({ id, palette, floors }).
-//
-//   piece(path, scale, x, y, w, h) → a part of such a picture (art px) made for
-//   a zoom: image() rasterizes a picture at twice its own size and stretches it
-//   smoothly, so a picture drawn bigger than that blurs (and its edges show
-//   seams). Closer up, the view draws the pieces it shows, each made at the
-//   zoom (no bigger than MAX_SIDE px a side: the app keeps every picture it drew).
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 import * as art from "./art.js";
 import * as S from "../../art/sprites.js";
@@ -25,21 +19,12 @@ import { WORLD, T, blockingAt, tileAt } from "./world.js";
 
 export const CHUNK = 16;
 export const PATCH = 8;
-/** A picture made for a zoom is no bigger than this a side (px; the app rasterizes it at twice that). */
-export const MAX_SIDE = 512;
-/** The app reads a new picture's file while it draws: until then nothing shows where it is. A
- *  piece just made is drawn under the picture it replaces this long first (warm()). */
-export const WARM_MS = 300;
 
 const cacheDir = () => `${appHome()}/.office/cache/rooms`;
 const made = new Map();
 let listed = null;
 const listeners = new Set();
 const masks = new Map();
-/** What each picture shows (its key's parts), and its painted grid (once a session, for its pieces). */
-const asked = new Map();
-const grids = new Map();
-const readyAt = new Map();
 
 /** `fn()` when a picture asked for is ready. */
 export function onReady(fn) {
@@ -75,7 +60,6 @@ export function keyOf(part, name, theme = "day", variant) {
 export function picture(part, name, theme = "day", variant = undefined) {
   if (!WORLD) return null;
   const key = keyOf(part, name, theme, variant);
-  if (!asked.has(key)) asked.set(key, { part, name, theme, variant });
   const have = made.get(key);
   if (typeof have === "string") return have;
   if (!have) made.set(key, make(key, part, name, theme, variant).then((path) => {
@@ -90,85 +74,6 @@ export function picture(part, name, theme = "day", variant = undefined) {
   return null;
 }
 
-/** The picture's key from its path (picture()'s). */
-const keyOfPath = (path) => /([^/]+)\.svg$/.exec(String(path ?? ""))?.[1] ?? null;
-
-/** The painted grid of a picture asked for this session (painted again when it came from the cache). */
-function gridOf(key) {
-  const a = asked.get(key);
-  if (!a) return null;
-  if (!grids.has(key)) grids.set(key, paint(a.part, a.name, a.theme, a.variant));
-  return grids.get(key);
-}
-
-/**
- * The part (x, y, w, h art px) of the picture at `path` made for `scale` screen
- * px an art px: its path, or null while it is made (onReady tells when). Null
- * too for a picture this session didn't ask for (then the picture itself is drawn).
- */
-export function piece(path, scale, x, y, w, h) {
-  const base = keyOfPath(path);
-  if (!base || !asked.has(base)) return null;
-  const key = `${base}@${scale}x-${x}-${y}-${w}-${h}`;
-  const have = made.get(key);
-  if (typeof have === "string") return have;
-  if (!have) made.set(key, makePiece(key, base, scale, x, y, w, h).then((p) => {
-    made.set(key, p);
-    readyAt.set(key, Date.now());
-    for (const fn of [...listeners]) fn();
-    return p;
-  }, (e) => {
-    console.error(`office: could not make ${key}: ${e?.message ?? e}`);
-    made.delete(key);
-    return null;
-  }));
-  return null;
-}
-
-/** Whether a piece has been drawn long enough for the app to have read it (see WARM_MS). */
-export function warm(path) {
-  const t = readyAt.get(keyOfPath(path));
-  return t == null || Date.now() - t >= WARM_MS;
-}
-
-/** How long until the last piece made is warm (0: none waits); the scene draws again then. */
-export function warmLeft() {
-  const now = Date.now();
-  let most = 0;
-  for (const [key, t] of readyAt) {
-    if (now - t >= WARM_MS) readyAt.delete(key);
-    else most = Math.max(most, t + WARM_MS - now);
-  }
-  return most;
-}
-
-async function makePiece(key, base, scale, x, y, w, h) {
-  const dir = cacheDir();
-  if (!listed) listed = exec("sh", ["-c", 'mkdir -p "$1" && ls "$1"', "sh", dir]).then((r) => new Set(String(r?.stdout ?? "").split("\n").filter(Boolean))).catch(() => new Set());
-  if ((await listed).has(`${key}.svg`)) return relative(key);
-  const g = await gridOf(base);
-  try {
-    await writeTextFile(`${dir}/${key}.svg`, svg(cut(g, x, y, w, h), scale), null);
-  } catch {
-    // Made by another copy meanwhile: the same picture.
-  }
-  return relative(key);
-}
-
-/** A part of a grid (art px), clear past its edge. */
-export function cut(g, x, y, w, h) {
-  const out = grid(w, h);
-  for (let yy = 0; yy < h; yy += 1) {
-    const sy = y + yy;
-    if (sy < 0 || sy >= g.h) continue;
-    for (let xx = 0; xx < w; xx += 1) {
-      const sx = x + xx;
-      if (sx >= 0 && sx < g.w) out.px[yy * w + xx] = g.px[sy * g.w + sx];
-    }
-  }
-  return out;
-}
-
 /** The picture as image() finds it: relative to the app's folder (as bots' avatars, .office/avatars). */
 const relative = (key) => `.office/cache/rooms/${key}.svg`;
 
@@ -179,9 +84,7 @@ async function make(key, part, name, theme, variant) {
     listed = exec("sh", ["-c", 'mkdir -p "$1" && ls "$1"', "sh", dir]).then((r) => new Set(String(r?.stdout ?? "").split("\n").filter(Boolean))).catch(() => new Set());
   }
   if ((await listed).has(`${key}.svg`)) return relative(key);
-  const painted = paint(part, name, theme, variant);
-  grids.set(key, painted);
-  const grid = await painted;
+  const grid = await paint(part, name, theme, variant);
   try {
     await writeTextFile(path, svg(grid), null);
   } catch {
@@ -295,9 +198,8 @@ async function paint(part, name, theme, variant) {
   return g;
 }
 
-/** A grid as an SVG of horizontal runs, one path per colour (as tools/office-art writes them);
- *  `scale`: its size, screen px an art px (image() rasterizes it at twice that). */
-export function svg(g, scale = 1) {
+/** A grid as an SVG of horizontal runs, one path per colour (as tools/office-art writes them). */
+export function svg(g) {
   const runs = new Map();
   for (let y = 0; y < g.h; y += 1) {
     let x = 0;
@@ -318,7 +220,7 @@ export function svg(g, scale = 1) {
     }
   }
   const paths = [...runs].map(([c, r]) => `<path stroke="${c}" d="${r.d.join("")}"/>`);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${g.w * scale}" height="${g.h * scale}" viewBox="0 0 ${g.w} ${g.h}" shape-rendering="crispEdges" fill="none" stroke-width="1">${paths.join("")}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${g.w}" height="${g.h}" viewBox="0 0 ${g.w} ${g.h}" shape-rendering="crispEdges" fill="none" stroke-width="1">${paths.join("")}</svg>\n`;
 }
 
 /** The shell's pieces for the current map: [name, x, y, w, h] in art px. */
@@ -334,9 +236,6 @@ export function shellPieces() {
 /** For tests: forget what was made. */
 export function resetRooms() {
   made.clear();
-  asked.clear();
-  grids.clear();
-  readyAt.clear();
   masks.clear();
   ready.clear();
   allMasks = null;

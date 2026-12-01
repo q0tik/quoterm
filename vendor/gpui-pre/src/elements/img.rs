@@ -129,6 +129,8 @@ where
 /// The style of an image element.
 pub struct ImageStyle {
     grayscale: bool,
+    // HERDR: pixel art (`StyledImage::pixelated`).
+    pixelated: bool,
     object_fit: ObjectFit,
     loading: Option<Box<dyn Fn() -> AnyElement>>,
     fallback: Option<Box<dyn Fn() -> AnyElement>>,
@@ -138,6 +140,7 @@ impl Default for ImageStyle {
     fn default() -> Self {
         Self {
             grayscale: false,
+            pixelated: false,
             object_fit: ObjectFit::Contain,
             loading: None,
             fallback: None,
@@ -153,6 +156,15 @@ pub trait StyledImage: Sized {
     /// Set the image to be displayed in grayscale.
     fn grayscale(mut self, grayscale: bool) -> Self {
         self.image_style().grayscale = grayscale;
+        self
+    }
+
+    /// HERDR: draw the image as pixel art. Drawn bigger than its raster, it is sampled
+    /// nearest-neighbour, so its pixels stay hard-edged squares instead of being
+    /// smoothed; smaller, it is smoothed without bleeding past its edges. With an id, while a new source loads the element keeps drawing the
+    /// last image it showed, so changing the picture never blinks it out.
+    fn pixelated(mut self, pixelated: bool) -> Self {
+        self.image_style().pixelated = pixelated;
         self
     }
 
@@ -255,6 +267,8 @@ struct ImgState {
     frame_index: usize,
     last_frame_time: Option<Instant>,
     started_loading: Option<(Instant, Task<()>)>,
+    // HERDR: the last image a pixelated element drew, drawn while its next one loads.
+    last_shown: Option<Arc<RenderImage>>,
 }
 
 /// The image layout state between frames
@@ -295,6 +309,7 @@ impl Element for Img {
                     frame_index: 0,
                     last_frame_time: None,
                     started_loading: None,
+                    last_shown: None,
                 })
             });
 
@@ -322,6 +337,11 @@ impl Element for Img {
                                 data = animation;
                             }
                             layout_state.data = Some(data.clone());
+                            if self.style.pixelated
+                                && let Some(state) = &mut state
+                            {
+                                state.last_shown = Some(data.clone());
+                            }
                             let frame_count = data.frame_count();
                             let max_frame_index = frame_count.saturating_sub(1);
 
@@ -407,6 +427,13 @@ impl Element for Img {
                             }
                         }
                         None => {
+                            // HERDR: a pixelated image keeps showing its last picture while
+                            // the next loads (the asset system redraws the view when it is in).
+                            if self.style.pixelated
+                                && let Some(last) = state.as_ref().and_then(|s| s.last_shown.clone())
+                            {
+                                layout_state.data = Some(last);
+                            }
                             if let Some(state) = &mut state {
                                 if let Some((started_loading, _)) = state.started_loading {
                                     if started_loading.elapsed() > LOADING_DELAY
@@ -495,13 +522,14 @@ impl Element for Img {
                         .get_bounds(bounds, data.size(layout_state.frame_index));
                     let corner_radii = style.corner_radii.to_pixels(window.rem_size());
                     window
-                        .paint_image(
+                        .paint_image_with(
                             bounds,
                             new_bounds,
                             corner_radii,
                             data,
                             layout_state.frame_index,
                             self.style.grayscale,
+                            self.style.pixelated,
                         )
                         .log_err();
                 } else if let Some(replacement) = &mut layout_state.replacement {

@@ -715,8 +715,22 @@ fragment float4 polychrome_sprite_fragment(
   PolychromeSprite sprite = sprites[input.sprite_id];
   constexpr sampler atlas_texture_sampler(mag_filter::linear,
                                           min_filter::linear);
-  float4 sample =
-      atlas_texture.sample(atlas_texture_sampler, input.tile_position);
+  // HERDR: pixel art. Drawn bigger than its raster, nearest-neighbour (the
+  // middle of its texel); smaller, smoothed. Either way never past its tile's
+  // edge, where the atlas holds other images: that showed as seams.
+  float2 tile_position = input.tile_position;
+  float2 atlas_size =
+      float2(atlas_texture.get_width(), atlas_texture.get_height());
+  float2 texel = tile_position * atlas_size;
+  float2 texels_per_pixel = fwidth(texel);
+  if (sprite.nearest) {
+    float2 lo = float2(sprite.tile.bounds.origin.x, sprite.tile.bounds.origin.y) + 0.5;
+    float2 hi = lo + float2(sprite.tile.bounds.size.width, sprite.tile.bounds.size.height) - 1.0;
+    bool magnified = max(texels_per_pixel.x, texels_per_pixel.y) <= 1.0;
+    texel = clamp(magnified ? floor(texel) + 0.5 : texel, lo, hi);
+    tile_position = texel / atlas_size;
+  }
+  float4 sample = atlas_texture.sample(atlas_texture_sampler, tile_position);
   float distance =
       quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 
