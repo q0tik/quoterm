@@ -197,7 +197,13 @@ export default class Office extends View {
       } finally {
         this.polling = false;
       }
-      next.notify();
+      // A redraw only when the core said something new: what the app knows
+      // itself (terminals, agents, shared state) redraws the office on its own.
+      const said = JSON.stringify([this.bots, this.items, this.avatars]);
+      if (said !== this.said) {
+        this.said = said;
+        next.notify();
+      }
     });
   }
 

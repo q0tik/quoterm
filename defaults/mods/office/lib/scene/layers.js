@@ -32,7 +32,8 @@
 //     enabled?(frame)        false: it is skipped this frame (a switch off),
 //     restyle?(node, frame)  a node of the building, changed (decor, themes:
 //                            node.floor, node.wall, node.variant, node.sprite)
-//                            or null to hide it,
+//                            as a copy ({ ...node, … }: the building keeps
+//                            its nodes between frames), or null to hide it,
 //     place?(person, spot, frame)  where someone is: `spot` the building's
 //                            answer for their status; return another (life:
 //                            the free ones walk about). Real statuses win:

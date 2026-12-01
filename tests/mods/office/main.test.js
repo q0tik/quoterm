@@ -294,3 +294,20 @@ test("⤢ in the tab opens the office on the whole screen; ⤡ there closes it",
   const mod = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/mod.json", import.meta.url), "utf8"));
   assert.ok(mod.overlay.width <= 1 && mod.overlay.width >= 0.95 && mod.overlay.height >= 0.95, "the window takes the whole screen");
 });
+
+test("a look at the core redraws the office only when the core said something new", async () => {
+  world();
+  const s = await start();
+  await tick(s);
+  const before = s.cx.notified;
+  clock += POLL_MS;
+  await tick(s);
+  clock += POLL_MS;
+  await tick(s);
+  assert.equal(s.cx.notified, before, "the same bots and items: no redraw");
+  const old = host.hc;
+  host.hc = async (args) => (args[0] === "item" ? { code: 0, stdout: JSON.stringify({ items: [] }), stderr: "" } : old(args));
+  clock += POLL_MS;
+  await tick(s);
+  assert.equal(s.cx.notified, before + 1, "an item answered: one redraw");
+});

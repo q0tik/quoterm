@@ -29,9 +29,14 @@ function stillNodes() {
   return out;
 }
 
-/** Furniture as nodes, in the state the frame says (screens on at busy desks). */
+/** Furniture as nodes, in the state the frame says (screens on at busy desks):
+ *  made again only when the map, the theme or the busy desks change. */
+let thingsCache = { key: null, nodes: [] };
 function things(busyDesks, theme) {
+  const key = `${WORLD?.hash}|${typeof theme === "string" ? theme : JSON.stringify(theme)}|${[...busyDesks].sort().join(",")}`;
+  if (thingsCache.key === key) return thingsCache.nodes;
   const out = [];
+  thingsCache = { key, nodes: out };
   WORLD.furniture.forEach((item, i) => {
     const id = item.id ? `thing-${item.id}` : `thing-${i}`;
     const state = { screenOn: item.type === "desk" && busyDesks.has(item.id) };
