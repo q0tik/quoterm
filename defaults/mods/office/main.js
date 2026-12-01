@@ -20,6 +20,8 @@ import { HANDS, HAND_STEPS } from "./art/sprites.js";
 import { BOTTOM, FOLDED, PREF, folded, onScreen, openHeight, placeCommands, pref } from "./lib/place.js";
 import { MAIL_LETTERS, counts, describe, flights, people, seat } from "./lib/model.js";
 import { anchor, figures, layout as lay } from "./lib/scene.js";
+import { Scene } from "./lib/scene/index.js";
+import { anchorOf } from "./lib/scene/building.js";
 
 /** How often the office asks the core for bots and items: the mail bar's pace, a bit slower. */
 export const POLL_MS = 5000;
@@ -68,6 +70,7 @@ export default class Office extends View {
     });
     try { this.seats = new Map(JSON.parse(localStorage.getItem("seats") ?? "[]")); } catch { this.seats = new Map(); }
     if (checking()) return;
+    this.focus = cx.focus_handle?.() ?? null;
     cx.timer.every(POLL_MS, (next) => this.tick(next));
     this.tick(cx);
     cx.spawn(async (next) => {
@@ -80,6 +83,8 @@ export default class Office extends View {
    *  `card-<bot id>`, `fold`, `unfold`. */
   command(c, cx) {
     if (c === "fold" || c === "unfold") return this.place === "bottom" && this.fold(c === "unfold");
+    // The building's camera (the tab and the window): `fit` shows it whole (F), `zoom-in`, `zoom-out`.
+    if (c === "fit" || c === "zoom-in" || c === "zoom-out") return this.scene?.key({ fit: "f", "zoom-in": "+", "zoom-out": "-" }[c], cx);
     if (c.startsWith("card-")) return this.openCard(c.slice("card-".length), cx);
     if (c.startsWith("open-")) {
       const key = c.slice("open-".length);
@@ -210,12 +215,13 @@ export default class Office extends View {
     return s;
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const p = pref(shared(PREF));
     if (!checking()) this.follow(p);
     const root = layout();
     if (this.place === "bottom" && folded(root)) return this.bar(t, p);
+    if (shared(PREF)?.view === "building") return this.building(t, p, cx);
     const live = this.live();
     const zoom = settings()?.zoom ?? 1;
     const s = p.scale;
@@ -260,6 +266,63 @@ export default class Office extends View {
       .when(everyone.length === 0, (el) => el.child(
         div().id("office-empty").absolute().left(LOUNGE_HINT * s).top(20 * s).text_size(12).text_color(t.dim)
           .child("Nobody is in yet: agents you start and your bots come to work here.")));
+  }
+
+  /** The building (lib/scene): one scene, the strip's rooms in a row or the
+   *  tab's and window's camera. Shared "quoterm.office".view = "building". */
+  building(t, p, cx) {
+    const live = this.live();
+    const now = Date.now();
+    const space = spaces().find((x) => x.active)?.id ?? null;
+    const everyone = people({ terminals: terminals(), agents: agents(), activeSpace: space, bots: this.bots, items: this.items, prefs: p, avatars: this.avatars });
+    const byKey = new Map(everyone.map((x) => [x.key, x]));
+    const spaceNames = new Map(spaces().map((x) => [x.id, x.name]));
+    this.scene ??= new Scene(this.place);
+    const office = shared(PREF) ?? {};
+    // Letters: the same flights as the band, landing where people are in the building.
+    const letters = shared(MAIL_LETTERS)?.letters ?? null;
+    if (letters !== this.letters) {
+      this.letters = letters;
+      const r = flights(this.seen, letters ?? [], everyone, now);
+      this.seen = r.seen;
+      for (const f of r.flights) this.flying.push({ ...f, a: anchorOf(this.scene.spots, f.from), b: anchorOf(this.scene.spots, f.to) });
+    }
+    this.flying = this.flying.filter((f) => now - f.at < FLIGHT_MS + READ_MS);
+    const reading = new Set(this.flying.filter((f) => f.to.kind === "person").map((f) => f.to.key));
+    const on = {
+      clickable: (n) => ["person", "kid", "label", "face"].includes(n.kind) || n.item?.type === "ceo-desk",
+      click: (n, c) => {
+        if (this.scene.dragged) { this.scene.dragged = false; return; }
+        if (n.kind === "person") return this.openPerson(byKey.get(n.key), c);
+        if (n.kind === "kid") return this.openPerson({ pane: n.kid.pane, address: n.kid.address }, c);
+        if (n.kind === "label" || n.kind === "face") return byKey.get(n.key)?.bot && this.openCard(byKey.get(n.key).bot, c);
+        if (n.item?.type === "ceo-desk") return run("mod.open", { name: "items" });
+      },
+      tooltip: (n) => {
+        const who = n.key ? byKey.get(n.key) : null;
+        if (n.kind === "person" && who) return describe(who, spaceNames.get(who.space) ?? null, now);
+        if (n.kind === "kid") return `${n.kid.name}: ${n.kid.status ?? "running"} (a helper)`;
+        if (n.item?.type === "ceo-desk") return "Your desk: what waits for you is in Items";
+        return null;
+      },
+    };
+    const zoom = settings()?.zoom ?? 1;
+    const envelopes = live && this.place !== "bottom" && this.scene.camera ? this.flying.map((f) => this.envelope(this.screen(f), this.scene.camera.zoom)) : [];
+    const el = this.scene.render({ people: everyone, office, theme: t, live, now, scale: p.scale, on, cx, reading: live ? reading : new Set(), zoom, extra: envelopes });
+    if (this.place === "bottom" || !this.focus) return el;
+    return el.track_focus(this.focus).on_mouse_down("left", () => this.focus.focus()).on_key_down((e, c) => {
+      const key = e.key === "=" ? "+" : e.key;
+      if (!e.modifiers?.platform && !e.modifiers?.control && this.scene.key(key, c)) c.stop_propagation();
+    });
+  }
+
+  /** A flight's ends on the camera's screen: envelope() draws in art px × s from 0, so shift them. */
+  screen(f) {
+    const cam = this.scene.camera;
+    const v = this.scene.view;
+    const ox = Math.round(v.width / 2 - cam.x * cam.zoom) / cam.zoom;
+    const oy = Math.round(v.height / 2 - cam.y * cam.zoom) / cam.zoom;
+    return { ...f, a: { x: f.a.x + ox, y: f.a.y + oy }, b: { x: f.b.x + ox, y: f.b.y + oy } };
   }
 
   /** One thing, person, sign or plate, placed in px. */

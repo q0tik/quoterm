@@ -72,11 +72,11 @@ export const qc = hc;
 export const exec = (cmd, args, opts) => { host.execs.push([cmd, args, opts]); return host.exec(cmd, args, opts); };
 
 export function fakeCx() {
-  const cx = { pending: [], notified: 0, timers: [], stopped: 0 };
+  const cx = { pending: [], notified: 0, timers: [], afters: [], stopped: 0 };
   cx.spawn = (run) => { cx.pending.push(Promise.resolve().then(() => run(cx))); };
   cx.notify = () => { notWhileRendering("cx.notify"); cx.notified += 1; };
   cx.sleep = () => Promise.resolve();
-  cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); } };
+  cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); }, after: (ms, run) => { cx.afters.push([ms, run]); } };
   cx.focus_handle = () => ({ focus() {} });
   cx.stop_propagation = () => { cx.stopped += 1; };
   return cx;

@@ -1,0 +1,212 @@
+// The building (lib/scene): the map as data, walks, the camera, the strip's
+// row of rooms, who sits where, how extensions plug in, and what a frame
+// draws and costs (nothing scheduled while hidden; one redraw per step).
+import "./stubs/hooks.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { calls, fakeCx, host, nodeOf, resetHost } from "./stubs/host.mjs";
+
+const W = await import("../../../defaults/mods/office/lib/scene/world.js");
+const { findPath, nearestFree } = await import("../../../defaults/mods/office/lib/scene/path.js");
+const C = await import("../../../defaults/mods/office/lib/scene/camera.js");
+const { stripLayout, cellAt } = await import("../../../defaults/mods/office/lib/scene/strip.js");
+const { assignDesks, placePeople } = await import("../../../defaults/mods/office/lib/scene/people.js");
+const L = await import("../../../defaults/mods/office/lib/scene/layers.js");
+const { buildingNodes } = await import("../../../defaults/mods/office/lib/scene/building.js");
+const { Scene } = await import("../../../defaults/mods/office/lib/scene/index.js");
+
+const person = (key, extra = {}) => ({ key, kind: "agent", name: key, bot: null, zone: "desk", look: 0, kids: [], needs: null, ...extra });
+const bot = (id, extra = {}) => person(`bot:${id}`, { kind: "bot", bot: id, name: id, ...extra });
+
+test("the map: Pixel Office's building, its rooms, desks and spots", () => {
+  assert.equal(W.WORLD.width, 56);
+  assert.equal(W.WORLD.height, 38);
+  assert.deepEqual(W.SIZE, { width: 56 * 16, height: 38 * 16 });
+  const kinds = new Set(W.WORLD.rooms.map((r) => r.kind));
+  for (const k of ["owner", "reception", "clevel", "team", "lounge", "corridor"]) assert.ok(kinds.has(k), k);
+  assert.equal(W.WORLD.desks.length, 33);
+  assert.equal(W.tileAt(0, 0), "wall");
+  assert.equal(W.tileAt(6, 8), "door");
+  assert.equal(W.tileAt(-1, 0), "void");
+  assert.equal(W.roomAt(5, 4).id, "ceo");
+  assert.equal(W.roomAt(40, 25).id, "lounge");
+  assert.equal(W.roomAtPx(5 * 16 + 3, 4 * 16 + 3).id, "ceo");
+  assert.ok(W.seats("lounge").length > 0, "the lounge has sofas");
+});
+
+test("walks: a desk's chair is reachable from the owner's door; walls and furniture are not", () => {
+  const door = W.WORLD.doors.find((d) => d.owner);
+  for (const d of W.WORLD.desks) assert.ok(findPath({ x: door.x, y: door.y + 1 }, d.seat), d.id);
+  assert.equal(findPath({ x: 5, y: 9 }, { x: 0, y: 0 }), null, "not into a wall");
+  const p = findPath({ x: 5, y: 9 }, { x: 5, y: 15 });
+  for (let i = 1; i < p.length; i += 1) assert.equal(Math.abs(p[i].x - p[i - 1].x) + Math.abs(p[i].y - p[i - 1].y), 1, "one tile a step");
+  const free = nearestFree({ x: 5, y: 9 }, new Set(["5,9"]));
+  assert.ok(free && `${free.x},${free.y}` !== "5,9" && W.walkable(free.x, free.y));
+});
+
+test("camera: fits the building, zooms at the pointer, pans within the margin", () => {
+  const view = { width: 900, height: 600 };
+  const fit = C.fitCamera(view, W.SIZE);
+  assert.equal(fit.zoom, 0.75);
+  assert.deepEqual([fit.x, fit.y], [W.SIZE.width / 2, W.SIZE.height / 2]);
+  const z = C.zoomAt(fit, 2, 300, 200, view, W.SIZE);
+  const before = C.screenToWorld(fit, view, 300, 200);
+  const after = C.screenToWorld(z, view, 300, 200);
+  assert.equal(z.zoom, 2);
+  assert.ok(Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1, "the point under the pointer stays");
+  const far = C.panBy(z, -100000, -100000, view, W.SIZE);
+  const r = C.visibleRect(far, view);
+  assert.ok(r.x + r.w <= W.SIZE.width + C.MARGIN + 1, "no further than the margin");
+  assert.equal(C.clampZoom(100), 8);
+  assert.equal(C.stepZoom(1, -1), 0.75);
+});
+
+test("camera input: wheel notches zoom, Shift pans, a drag pans and isn't a click, F fits", () => {
+  const view = { width: 900, height: 600 };
+  const input = new C.CameraInput();
+  const cam = { x: 400, y: 300, zoom: 2 };
+  // GPUI's delta: positive is the wheel turned up (away), which brings the building closer.
+  assert.equal(input.wheel(cam, { delta: { x: 0, y: 20 }, local_position: { x: 450, y: 300 } }, view, W.SIZE), null, "a small touchpad move is not a step yet");
+  assert.equal(input.wheel(cam, { delta: { x: 0, y: 50 }, local_position: { x: 450, y: 300 } }, view, W.SIZE).zoom, 3);
+  assert.equal(input.wheel(cam, { delta: { x: 0, y: -70 }, local_position: { x: 450, y: 300 } }, view, W.SIZE).zoom, 1.5);
+  const panned = input.wheel(cam, { delta: { x: 0, y: 40 }, modifiers: { shift: true }, local_position: { x: 0, y: 0 } }, view, W.SIZE);
+  assert.equal(panned.zoom, 2);
+  assert.ok(panned.x < cam.x);
+  input.down({ position: { x: 100, y: 100 } });
+  assert.equal(input.move(cam, { position: { x: 101, y: 101 }, pressed_button: "left" }, view, W.SIZE), null, "a wobble is still a click");
+  const dragged = input.move(cam, { position: { x: 160, y: 100 }, pressed_button: "left" }, view, W.SIZE);
+  assert.equal(dragged.x, cam.x - 30);
+  assert.equal(input.up(), true);
+  assert.deepEqual(input.key(cam, "f", view, W.SIZE), C.fitCamera(view, W.SIZE));
+  assert.equal(input.key(cam, "q", view, W.SIZE), null);
+});
+
+test("the strip: rooms side by side in map.json's order, tall ones cut into bands, empty bands left out", () => {
+  const s = stripLayout({ height: 120, zoom: 1 });
+  assert.equal(s.cells[0].room, "ceo");
+  const order = [...new Set(s.cells.map((c) => c.room))];
+  assert.deepEqual(order, W.WORLD.strip.filter((id) => order.includes(id)));
+  for (const c of s.cells) {
+    assert.ok(c.h <= 120, `${c.id} fits the strip`);
+    assert.equal(c.w, c.src.w);
+  }
+  for (let i = 1; i < s.cells.length; i += 1) assert.ok(s.cells[i].x >= s.cells[i - 1].x + s.cells[i - 1].w, "no overlap");
+  assert.ok(s.cells.filter((c) => c.room === "teams").length > 1, "the open space is in bands");
+  // A band with nothing in it goes; someone standing there brings it back.
+  const tall = W.room("teams");
+  const all = stripLayout({ height: 120, zoom: 1, busy: () => true }).cells.filter((c) => c.room === "teams").length;
+  const bands = Math.ceil((tall.h * 16 - 16) / (120 - 16));
+  assert.ok(all <= bands + 1);
+  const hit = cellAt(s, 6 * 16, 4 * 16);
+  assert.equal(hit.room, "ceo");
+  const zoomed = stripLayout({ height: 120, zoom: 1.5 });
+  assert.ok(zoomed.cells.length >= s.cells.length, "closer: more bands");
+});
+
+test("desks: bots in offices, agents in the open space, everyone keeps theirs, a pin wins", () => {
+  const everyone = [bot("cto"), bot("qa"), person("t1"), person("t2")];
+  const d = assignDesks(everyone);
+  const room = (key) => W.WORLD.desks.find((x) => x.id === d.get(key)).room;
+  assert.ok(["clevel", "specialists"].includes(W.room(room("bot:cto")).kind));
+  assert.equal(W.room(room("t1")).kind, "team");
+  assert.equal(new Set(d.values()).size, 4, "one desk each");
+  const again = assignDesks([person("t0"), ...everyone], d);
+  for (const [k, v] of d) assert.equal(again.get(k), v, `${k} keeps its desk`);
+  const pinned = assignDesks(everyone, d, { "bot:qa": "qa.desk" });
+  assert.equal(pinned.get("bot:qa"), "qa.desk");
+});
+
+test("spots: at the desk typing, in the queue at the owner's door, resting on the lounge's sofas, away nowhere", () => {
+  const everyone = [bot("cto", { zone: "desk" }), person("t1", { zone: "queue", needs: "blocked" }), person("t2", { zone: "queue", needs: "ask" }), person("t3", { zone: "lounge" }), person("t4", { zone: "away" })];
+  const desks = assignDesks(everyone);
+  const s = placePeople(everyone, desks);
+  assert.equal(s.get("bot:cto").pose, "type");
+  assert.equal(s.get("bot:cto").free, false);
+  const waits = W.spotsOf("owner-wait");
+  assert.deepEqual([s.get("t1").tx, s.get("t1").ty], [waits[0].x, waits[0].y]);
+  assert.deepEqual([s.get("t2").tx, s.get("t2").ty], [waits[1].x, waits[1].y]);
+  assert.equal(s.get("t3").room, "lounge");
+  assert.equal(s.get("t3").pose, "sofa");
+  assert.equal(s.has("t4"), false);
+});
+
+test("extensions: restyle, add, move only the free, step at most every 300 ms, and a broken one is skipped", () => {
+  const frame = { now: 1000, live: true, people: [person("a", { zone: "desk" }), person("b", { zone: "lounge" })] };
+  const spots = new Map([["a", { x: 0, y: 0, free: false }], ["b", { x: 10, y: 10, free: true }]]);
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    const exts = [
+      { id: "decor", restyle: (n) => (n.kind === "floor" ? { ...n, floor: "marble" } : n) },
+      { id: "life", place: (_p, s) => ({ ...s, x: s.x + 5 }), stepMs: () => 100, step: () => {} },
+      { id: "night", enabled: () => false, nodes: () => [{ id: "dark", z: L.Z.night, x: 0, y: 0, w: 1, h: 1 }] },
+      { id: "animals", nodes: () => [{ id: "cat", z: L.depth(50), x: 0, y: 30, w: 1, h: 20 }], stepMs: () => 2000 },
+      { id: "broken", nodes: () => { throw new Error("boom"); }, restyle: () => { throw new Error("boom"); } },
+    ];
+    const nodes = L.compose(frame, [{ id: "f", kind: "floor", floor: "wood", z: 0, x: 0, y: 0, w: 1, h: 1 }], exts);
+    assert.equal(nodes.find((n) => n.id === "f").floor, "marble");
+    assert.ok(nodes.some((n) => n.id === "cat"));
+    assert.ok(!nodes.some((n) => n.id === "dark"), "a switched-off extension draws nothing");
+    const placed = L.placeAll(frame, spots, exts);
+    assert.equal(placed.get("a").x, 0, "a real status wins");
+    assert.equal(placed.get("b").x, 15);
+    assert.equal(L.nextStep(frame, exts), L.FRAME_MIN_MS, "never quicker than 300 ms");
+    assert.equal(L.nextStep({ ...frame, live: false }, exts), null, "hidden: nothing steps");
+    assert.equal(L.nextStep(frame, []), null, "nothing wants a step: no timer");
+  } finally {
+    console.error = errors;
+  }
+});
+
+test("the building's nodes: floors, shell, furniture; a busy desk's screen is on; helpers by the desk", () => {
+  const everyone = [bot("cto", { zone: "desk", kids: [{ address: "k1", name: "k1", look: 1 }], avatar: "/a.png" }), person("t1", { zone: "queue", needs: "blocked" })];
+  const desks = assignDesks(everyone);
+  const spots = placePeople(everyone, desks);
+  const nodes = buildingNodes({ people: everyone, spots, desks });
+  assert.equal(nodes.filter((n) => n.kind === "floor").length, W.WORLD.rooms.length);
+  assert.equal(nodes.filter((n) => n.kind === "shell").length, W.WORLD.shell.length);
+  const mine = nodes.find((n) => n.kind === "thing" && n.item.id === desks.get("bot:cto"));
+  assert.equal(mine.sprite, "desk-on");
+  const other = nodes.find((n) => n.kind === "thing" && n.item.type === "desk" && n.item.id !== desks.get("bot:cto"));
+  assert.equal(other.sprite, "desk-off");
+  assert.ok(nodes.some((n) => n.id === "sign-t1" && n.sprite === "bubble-blocked"));
+  assert.ok(nodes.some((n) => n.kind === "kid" && n.kid.address === "k1"));
+  assert.ok(nodes.some((n) => n.kind === "face" && n.key === "bot:cto"));
+  assert.ok(nodes.some((n) => n.kind === "label" && n.text === "cto"));
+});
+
+const frameArgs = (o = {}) => ({ people: [bot("cto", { zone: "desk" }), person("t1", { zone: "queue", needs: "ask" })], office: {}, theme: { background: "#000" }, live: true, now: 5000, scale: 2, ...o });
+const sized = (scene, w, h) => { scene.view = { width: w, height: h }; return scene; };
+
+test("the window's camera: draws only what it shows; the wheel zooms, a drag pans; nothing scheduled while still or hidden", () => {
+  resetHost();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx }));
+  const fitAll = calls(tree, "id").length;
+  assert.equal(scene.camera.zoom, 0.75);
+  assert.equal(cx.afters.length, 0, "nothing animated, no extension: no timer");
+  scene.move(C.zoomAt(scene.camera, 4, 100, 100, scene.view, W.SIZE), cx);
+  const close = nodeOf(scene.render({ ...frameArgs(), cx }));
+  assert.ok(calls(close, "id").length < fitAll, "closer: fewer things drawn");
+  assert.ok(tree.handlers.on_scroll_wheel && tree.handlers.on_pinch && tree.handlers.on_mouse_move, "the camera listens");
+  const stepping = sized(new Scene("window", { exts: [{ id: "life", stepMs: () => 400, step: () => {} }] }), 900, 600);
+  stepping.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [400], "one redraw at the next step");
+  const hidden = fakeCx();
+  stepping.render({ ...frameArgs({ live: false }), cx: hidden });
+  assert.equal(hidden.afters.length, 0, "hidden: no timer");
+});
+
+test("the strip: one cell per room in a row, people inside their room's cell", () => {
+  resetHost();
+  const scene = sized(new Scene("bottom", { exts: [] }), 1200, 120);
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx() }));
+  const cells = calls(tree, "id").filter((c) => String(c.args[0]).startsWith("o-cell-"));
+  assert.equal(cells.length, scene.layout.cells.length);
+  const reception = cells.find((c) => c.args[0] === "o-cell-reception").node;
+  assert.ok(calls(reception, "id").some((c) => c.args[0] === "o-reception-p-t1"), "the one waiting is in the reception's cell, in front of the owner's door");
+  const desk = W.WORLD.desks.find((d) => d.id === scene.desks.get("bot:cto"));
+  const own = cells.filter((c) => String(c.args[0]).startsWith(`o-cell-${desk.room}`));
+  assert.ok(own.some((c) => calls(c.node, "id").some((x) => String(x.args[0]).endsWith("-p-bot:cto"))), "the bot at work is in its office's cell");
+});
