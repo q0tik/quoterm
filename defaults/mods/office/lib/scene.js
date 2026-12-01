@@ -136,7 +136,7 @@ export function layout(everyone, seats, { width = 600, wrap = false } = {}) {
     if (p.kids.length > 2) add({ id: `kids-more-${p.key}`, text: `+${p.kids.length - 2}`, x: dx + 2, y: dy + 50, w: 10, h: 6, z: 7, kind: "label", key: p.key });
   }
 
-  return { w: W, h: H, bands: bands.length, desks, spots, owner, door, nodes: nodes.sort((a, b) => a.z - b.z) };
+  return { w: W, h: H, bands: bands.length, bossX, desks, spots, owner, door, nodes: nodes.sort((a, b) => a.z - b.z) };
 }
 
 /** Where a letter's end is: over a person's head, the person's desk, or the door. */
@@ -156,8 +156,8 @@ const POSE = { type: "type0", rest: "type0", sofa: "sofa", stand: "stand", wait:
 /**
  * The people over the furniture: a figure per spot (`pose` → its picture), the
  * sign over the head of whoever waits for the person ("!" blocked, "?" an item),
- * and what moves on its own (`anim`: "type" the hands at a desk, "sign" the
- * sign bobbing). `walking`: key → "left" | "right" for those on their way;
+ * and what moves on its own (`anim`: "type" the hands at a desk; a sign
+ * appears once and then stays still). `walking`: key → "left" | "right" for those on their way;
  * `reading`: keys reading a letter now.
  */
 export function figures(scene, everyone, { walking = new Map(), reading = new Set() } = {}) {
@@ -166,13 +166,14 @@ export function figures(scene, everyone, { walking = new Map(), reading = new Se
     const s = scene.spots.get(p.key);
     if (!s) continue;
     const dir = walking.get(p.key);
-    const pose = dir ? null : reading.has(p.key) && s.zone !== "desk" ? "read" : s.pose;
-    const sprite = dir ? `p${p.look}-walk-${dir}0` : `p${p.look}-${POSE[pose] ?? "stand"}`;
+    const pose = reading.has(p.key) && s.zone !== "desk" ? "read" : s.pose;
+    const sprite = `p${p.look}-${POSE[pose] ?? "stand"}`;
     // A sitting figure is behind its desk; others stand in front of what's there.
     const z = s.pose === "type" || s.pose === "rest" ? 4 : 8 + s.y / 100;
+    // `walk`: the picture on the way there, when they are walking.
     out.push({ id: `p-${p.key}`, sprite, x: s.x, y: s.y, w: 16, h: 26, z, kind: "person", key: p.key,
-      anim: dir ? "walk" : pose === "type" ? "type" : null, walk: dir ?? null });
-    if (p.needs) out.push({ id: `sign-${p.key}`, sprite: p.needs === "blocked" ? "bubble-blocked" : "bubble-ask", x: s.x + 2, y: s.y - 14, w: 13, h: 13, z: 20, kind: "sign", key: p.key, anim: "sign" });
+      anim: pose === "type" ? "type" : null, walk: dir ? `p${p.look}-walk-${dir}0` : null });
+    if (p.needs) out.push({ id: `sign-${p.key}`, sprite: p.needs === "blocked" ? "bubble-blocked" : "bubble-ask", x: s.x + 2, y: s.y - 14, w: 13, h: 13, z: 20, kind: "sign", key: p.key });
     else if (reading.has(p.key) && s.zone === "desk") out.push({ id: `letter-${p.key}`, sprite: "envelope", x: s.x + 3, y: s.y - 9, w: 11, h: 8, z: 20, kind: "sign", key: p.key });
   }
   return out;

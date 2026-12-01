@@ -102,13 +102,16 @@ test("letters: the first look flies nothing; a new letter flies from sender to r
     { id: "m5", from: "t2", to: "t1", at: now - FRESH_MS - 1 },
     { id: "m6", from: "t8", to: "t2", at: now },
     { id: "m7", from: "t8", to: "t9", at: now },
+    { id: "m8", from: "t1", to: "t3", at: now },
   ];
   const r = flights(first.seen, letters, everyone, now);
   assert.deepEqual(r.flights.map((f) => [f.id, f.from, f.to]), [
     ["m2", { kind: "person", key: "bot:cto" }, { kind: "owner" }],
     ["m3", { kind: "owner" }, { kind: "person", key: "bot:cto" }],
     ["m6", { kind: "door" }, { kind: "person", key: "t2" }],
-  ], "a helper's letter is its bot's; the core's notice, an old letter and one between strangers don't fly");
+  ], "a helper's letter is its bot's; the core's notice, an old letter, one between strangers (door to door) and one within a bot and its helper don't fly");
+  // Between strangers alone: nothing, whatever else is new.
+  assert.deepEqual(flights(new Set(), [{ id: "x1", from: "t8", to: "t9", at: now }, { id: "x2", from: "gone", to: "owner-not", at: now }], everyone, now).flights, []);
   assert.equal(flights(r.seen, letters, everyone, now).flights.length, 0, "a letter flies once");
   assert.deepEqual(endpoint(everyone, "CTO"), { kind: "person", key: "bot:cto" });
 });
@@ -182,13 +185,15 @@ test("the picture: lounge, a desk each, the person's office; queue by the person
   assert.equal(spot("t4").pose, "sofa");
   // Every picture the layout names exists.
   const figs = figures(s, everyone, { walking: new Map([["t4", "left"]]), reading: new Set(["t5"]) });
-  for (const n of [...s.nodes, ...figs]) if (n.sprite) assert.ok(SPRITES[n.sprite], `no sprite ${n.sprite}`);
+  for (const n of [...s.nodes, ...figs]) for (const name of [n.sprite, n.walk, n.anim === "type" ? n.sprite.replace(/type0$/, "typebase") : null]) if (name) assert.ok(SPRITES[name], `no sprite ${name}`);
   const sign = (key) => figs.find((n) => n.id === `sign-${key}`);
   assert.equal(sign("t2").sprite, "bubble-blocked");
   assert.equal(sign("t3").sprite, "bubble-ask");
-  assert.equal(sign("t2").anim, "sign");
-  assert.equal(figs.find((n) => n.id === "p-t4").anim, "walk");
+  assert.equal(sign("t2").anim, undefined, "a sign doesn't move on its own");
+  assert.match(figs.find((n) => n.id === "p-t4").walk, /^p\d+-walk-left0$/, "on its way: the walking picture");
+  assert.equal(figs.find((n) => n.id === "p-t4").sprite.endsWith("-sofa"), true, "and the pose it walks to");
   assert.equal(figs.find((n) => n.id === "p-t5").anim, "type");
+  assert.equal(figs.find((n) => n.id === "p-t5").walk, null);
   assert.ok(figs.find((n) => n.id === "letter-t5"), "reading at the desk: a letter over the head");
   const desk = s.nodes.find((n) => n.id === `desk-${seats.get("t5")}`);
   assert.ok(figs.find((n) => n.id === "p-t5").z < desk.z, "the desk is drawn over who sits behind it");

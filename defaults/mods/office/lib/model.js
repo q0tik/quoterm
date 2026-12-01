@@ -245,7 +245,8 @@ export function flights(seen, letters, everyone, now) {
     if (typeof l.at === "number" && now - l.at > FRESH_MS) continue;
     const from = endpoint(everyone, l.from);
     const to = endpoint(everyone, l.to);
-    if (from.kind === "door" && to.kind === "door") continue;
+    // The same end on both sides flies nowhere: a bot writing to its helper,
+    // or two strangers, both at the door.
     if (from.kind === to.kind && from.key === to.key) continue;
     out.push({ id: l.id, from, to, at: now });
   }

@@ -12,9 +12,11 @@
 // shows. Nothing moves and nothing is asked of the core while the window or
 // the block isn't on screen.
 import { View, div, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { ScrollHandle, h_flex } from "gpui-base";
 import { agents, checking, closeOverlay, home, layout, nextCommand, openOverlay, props, run, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import * as core from "./lib/core.js";
+import * as feed from "./lib/feed.js";
+import { HANDS, HAND_STEPS } from "./art/sprites.js";
 import { BOTTOM, FOLDED, PREF, folded, onScreen, openHeight, placeCommands, pref } from "./lib/place.js";
 import { MAIL_LETTERS, counts, describe, flights, people, seat } from "./lib/model.js";
 import { anchor, figures, layout as lay } from "./lib/scene.js";
@@ -26,7 +28,10 @@ const AVATAR_EVERY = 12;
 /** An envelope's flight, the reading after it, a walk from one place to another. */
 export const FLIGHT_MS = 1600;
 const READ_MS = 2600;
-const WALK_MS = 900;
+export const WALK_MS = 900;
+/** Typing: the hands move this often (`.frames`: a redraw per step, not per screen frame). */
+export const TYPE_MS = 400;
+const BLOCK = "\u2588";
 
 const SPRITE = (name) => `mods/office/sprites/${name}.svg`;
 
@@ -57,7 +62,7 @@ export default class Office extends View {
     this.place = p.overlay ? "window" : p.place === "right" ? "right" : "bottom";
     this.overlay = p.overlay ?? null;
     Object.assign(this, {
-      bots: null, items: [], avatars: {}, root: null, polls: 0, polling: false,
+      bots: null, items: [], avatars: {}, root: null, polling: false, queued: 0, scroll: ScrollHandle.new(),
       seats: new Map(), seen: null, letters: null, flying: [], spots: new Map(), moves: new Map(), moveSeq: 0,
       width: 0, visible: appWindow()?.visible !== false, applied: null, card: null,
     });
@@ -108,11 +113,9 @@ export default class Office extends View {
     this.polling = true;
     cx.spawn(async (next) => {
       try {
-        const [bots, items] = await Promise.all([core.bots(), core.items()]);
-        this.bots = bots;
-        this.items = items;
-        if (this.polls % AVATAR_EVERY === 0) await this.readAvatars();
-        this.polls += 1;
+        // One look for every copy on screen (the strip and the window): lib/feed.js.
+        const f = await feed.refresh(Date.now(), POLL_MS - 500, (polls) => this.ask(polls));
+        Object.assign(this, { bots: f.bots, items: f.items, avatars: f.avatars });
       } finally {
         this.polling = false;
       }
@@ -120,15 +123,21 @@ export default class Office extends View {
     });
   }
 
-  async readAvatars() {
+  /** The core's bots and items; their pictures on the first look and every AVATAR_EVERY. */
+  async ask(polls) {
+    const [bots, items] = await Promise.all([core.bots(), core.items()]);
+    return { bots, items, ...(polls % AVATAR_EVERY === 0 ? { avatars: await this.readAvatars(bots) } : {}) };
+  }
+
+  async readAvatars(bots) {
     let list = [];
-    if (Array.isArray(this.bots)) list = this.bots.map((b) => ({ id: b.id, avatar: b.avatar ?? (b.dir ? `${b.dir}/avatar.png` : null) }));
+    if (Array.isArray(bots)) list = bots.map((b) => ({ id: b.id, avatar: b.avatar ?? (b.dir ? `${b.dir}/avatar.png` : null) }));
     else {
       this.root ??= await core.botsRoot(undefined, home());
       const ids = new Set(terminals().map((t) => t.labels?.bot || t.name).filter(Boolean));
       list = [...ids].map((id) => ({ id, avatar: `${this.root}/${id}/avatar.png` }));
     }
-    this.avatars = await core.avatars(list);
+    return core.avatars(list);
   }
 
   // Once per start and per change of the choice, the layout follows it (as the bots panel does).
@@ -225,12 +234,24 @@ export default class Office extends View {
     const els = nodes.map((n) => this.node(n, s, t, live, byKey, spaceNames, now));
     if (live) for (const f of this.flying) els.push(this.envelope(f, s));
 
-    const picture = div().id("office-scene").relative().w(scene.w * s).h(scene.h * s).flex_none().children(els);
     const body = div().id("office-root").size_full().relative().bg(t.background)
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } });
-    const scroller = wrap
-      ? div().id("office-scroll").size_full().overflow_y_scroll().child(picture)
-      : div().id("office-scroll").size_full().overflow_x_scroll().child(picture);
+    let scroller;
+    if (wrap) {
+      const picture = div().id("office-scene").relative().w(scene.w * s).h(scene.h * s).flex_none().children(els);
+      scroller = div().id("office-scroll").size_full().overflow_y_scroll().child(picture);
+    } else {
+      // The strip scrolls sideways when it doesn't fit. Everything is placed in the
+      // first part; the second is the person's office's room, so the strip can
+      // bring it into view when someone new waits for the person.
+      // The scroll area's own children, so `scroll_to_item(1)` finds the second.
+      scroller = h_flex().id("office-scroll").size_full().items_start().overflow_x_scrollbar().track_scroll(this.scroll)
+        .child(div().id("office-scene").relative().w(scene.bossX * s).h(scene.h * s).flex_none().children(els))
+        .child(div().id("office-scene-boss").w((scene.w - scene.bossX) * s).h(scene.h * s).flex_none());
+      const queued = everyone.filter((x) => x.zone === "queue").length;
+      if (queued > this.queued && scene.w > widthArt) this.scroll.scroll_to_item(1);
+      this.queued = queued;
+    }
     return body.child(scroller)
       .when(this.place === "bottom", (el) => el.child(
         div().id("office-fold").absolute().top(4).right(6).size(18).rounded(4).flex().items_center().justify_center()
@@ -262,24 +283,26 @@ export default class Office extends View {
         .on_click((_e, cx) => this.openPerson(p, cx)).tooltip(describe(p, spaceNames.get(p.space) ?? null, now));
       if (!live) return el.child(image(SPRITE(n.sprite)).size_full());
       const glide = el.transition("left", { duration: WALK_MS, easing: "linear" }).transition("top", { duration: WALK_MS, easing: "linear" });
-      if (n.anim === "walk") {
-        // Walking until it gets there: the two steps in turn, then nothing more to draw.
+      const pose = this.pose(n, p, s);
+      if (n.walk) {
+        // On the way: the walking picture, swapped for the pose when it gets
+        // there, once, natively; nothing keeps running after.
         const m = this.moves.get(n.key);
-        return glide.child(image(SPRITE(n.sprite)).id(`o-walk0-${m?.seq}`).absolute().size_full())
-          .child(image(SPRITE(n.sprite.replace(/0$/, "1"))).id(`o-walk1-${m?.seq}`).absolute().size_full()
-            .loop("opacity", { from: 0, to: 1, period: 360, easing: "linear" }));
+        return glide
+          .child(image(SPRITE(n.walk)).id(`o-walk-${m?.seq}`).absolute().size_full()
+            .opacity(0).transition("opacity", { duration: 80, delay: WALK_MS, from: 1 }))
+          .child(pose.id(`o-arrive-${m?.seq}`).opacity(1).transition("opacity", { duration: 80, delay: WALK_MS, from: 0 }));
       }
-      if (n.anim === "type") {
-        // Typing: the other hands' picture fades in and out over the first.
-        return glide.child(image(SPRITE(n.sprite)).absolute().size_full())
-          .child(image(SPRITE(n.sprite.replace(/0$/, "1"))).id(`o-type-${n.key}`).absolute().size_full()
-            .loop("opacity", { from: 0, to: 1, period: 520, easing: "linear" }));
-      }
-      return glide.child(image(SPRITE(n.sprite)).size_full());
+      return glide.child(pose);
     }
     if (n.kind === "sign") {
       const el = box(div().id(`o-${n.id}`)).child(image(SPRITE(n.sprite)).size_full());
-      return live && n.anim === "sign" ? el.loop("top", { from: n.y * s, to: (n.y - 2) * s, period: 900 }) : el;
+      if (!live) return el;
+      // Once, as it appears: it drops in and fades in, then stays still (no
+      // loop: a waiting agent may wait for hours). It follows a walk.
+      return el.transition("left", { duration: WALK_MS, easing: "linear" })
+        .transition("top", { duration: WALK_MS, easing: "ease-out", from: (n.y - 8) * s })
+        .opacity(1).transition("opacity", { duration: 400, from: 0 });
     }
     if (n.kind === "kid") {
       const k = n.kid;
@@ -292,6 +315,20 @@ export default class Office extends View {
         .on_click(() => run("mod.open", { name: "items" })).child(image(SPRITE(n.sprite)).size_full());
     }
     return box(image(SPRITE(n.sprite)));
+  }
+
+  /** Someone's picture in their box. Typing: the picture without hands, and
+   *  each hand drawn twice, in turn, with `.frames` (a block glyph shown on
+   *  one step and nothing on the other): a redraw every TYPE_MS, not 30 a second. */
+  pose(n, p, s) {
+    const box = div().absolute().size_full();
+    if (n.anim !== "type") return box.child(image(SPRITE(n.sprite)).size_full());
+    const color = HANDS[p.look] ?? "#f2c196";
+    const hands = HAND_STEPS.flatMap((step, i) => step.map(([x, y]) =>
+      div().id(`o-hand-${n.key}-${x}-${y}`).absolute().left(x * s).top(y * s).w(2 * s).h(s).overflow_hidden()
+        .font_family("JetBrains Mono").text_size(4 * s).line_height(`${s}px`).text_color(color)
+        .frames(i === 0 ? [BLOCK, ""] : ["", BLOCK], TYPE_MS)));
+    return box.child(image(SPRITE(n.sprite.replace(/type0$/, "typebase"))).absolute().size_full()).children(hands);
   }
 
   /** A letter on its way: it glides from the sender to the reader, then is gone. */

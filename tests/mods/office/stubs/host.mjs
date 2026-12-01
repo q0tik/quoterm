@@ -42,6 +42,7 @@ export const h_flex = () => element("h_flex");
 export const v_flex = () => element("v_flex");
 export const svg = (path) => element("svg", [path]);
 export const image = (path) => element("image", [path]);
+export const ScrollHandle = { new: () => ({ items: [], scroll_to_item(i) { this.items.push(i); } }) };
 
 const THEME = new Proxy({}, { get: (_t, key) => (typeof key === "string" ? `theme.${key}` : undefined) });
 export const theme = () => THEME;

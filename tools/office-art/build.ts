@@ -56,6 +56,7 @@ const lookOf = (l: Pick, i: number) =>
   A.lookOf({ outfit: l.outfit, skin: l.skin, hair: l.hair, hairStyle: l.hairStyle, accessory: l.accessory ?? 'none', plate: '', character: l.character ?? '', coat: l.coat ?? '' }, `look-${i}`, chars)
 
 const sprites = new Map<string, Sprite>()
+const hands: string[] = []
 const figure = (draw: (p: A.Paint) => void) => paintBox(draw, A.CHAR_W, A.CHAR_H)
 
 LOOKS.forEach((pick, i) => {
@@ -64,13 +65,18 @@ LOOKS.forEach((pick, i) => {
   const add = (pose: string, s: Sprite) => sprites.set(`p${i}-${pose}`, s)
   add('stand', figure((p) => A.drawCharacter(p, look, 'stand', 'down', 0)))
   add('wait', figure((p) => A.drawCharacter(p, look, 'wait', 'down', 0)))
-  add('type0', figure((p) => A.drawCharacter(p, look, 'type', 'down', 0)))
-  add('type1', figure((p) => A.drawCharacter(p, look, 'type', 'down', 1)))
+  // Typing: `type0` still; while typing the mod draws `typebase` (no hands) and
+  // the hands itself, two pixels each, in turn (`.frames`: a redraw per step,
+  // not per screen frame). HANDS says their colour.
+  const t0 = figure((p) => A.drawCharacter(p, look, 'type', 'down', 0))
+  const t1 = figure((p) => A.drawCharacter(p, look, 'type', 'down', 1))
+  add('type0', t0)
+  add('typebase', { ...t0, px: t0.px.map((c, k) => (c !== t1.px[k] && c === look.skin ? t1.px[k] : c)) })
+  hands.push(look.skin)
   add('sofa', figure((p) => A.drawCharacter(p, look, 'sofa', 'down', 0)))
   add('read', figure((p) => A.drawCharacter(p, look, 'read', 'down', 0)))
   for (const facing of ['left', 'right'] as const) {
     add(`walk-${facing}0`, figure((p) => A.drawCharacter(p, look, 'walk', facing, 1)))
-    add(`walk-${facing}1`, figure((p) => A.drawCharacter(p, look, 'walk', facing, 3)))
   }
   add('mini', paintBox((p) => A.drawIntern(p, look, P.metalLo), A.INTERN_W, A.INTERN_H))
 })
@@ -107,6 +113,9 @@ function manifest(): string {
     '// Each picture in sprites/<name>.svg: [width, height, x, y] in art pixels, where',
     '// x and y say where the picture\'s corner is from the thing\'s own (0, 0).',
     `export const LOOKS = ${LOOKS.length};`,
+    '// Each look\'s hands at the desk: [x, y] of the two 2×1 hands in `type0`, then where they go in turn.',
+    'export const HAND_STEPS = [[[4, 18], [10, 17]], [[4, 17], [10, 18]]];',
+    `export const HANDS = ${JSON.stringify(hands)};`,
     'export const SPRITES = {',
     ...rows,
     '};',

@@ -7,7 +7,8 @@ import { byId, calls, draw, fakeCx, host, nodeOf, resetHost, settle, texts } fro
 
 let clock = Date.UTC(2026, 11, 1, 12, 0, 0);
 Date.now = () => clock;
-const { default: Office, POLL_MS, FLIGHT_MS } = await import("../../../defaults/mods/office/main.js");
+const { default: Office, POLL_MS, FLIGHT_MS, TYPE_MS, WALK_MS } = await import("../../../defaults/mods/office/main.js");
+const { resetFeed } = await import("../../../defaults/mods/office/lib/feed.js");
 
 const T = (address, extra = {}) => ({ address, state: "live", status: "idle", program: { agent: true, name: "Claude Code" }, labels: {}, ...extra });
 const A = (address, extra = {}) => ({ address, pane: `p-${address}`, space: "s1", space_name: "demo", tab_name: address, status: "idle", since: null, ...extra });
@@ -22,6 +23,7 @@ const LAYOUT = (o = {}) => ({ id: "root", children: [
 /** A core with one bot and items; every call is recorded in host.hcs. */
 function world({ visible = true, layout = LAYOUT(), office = undefined } = {}) {
   resetHost();
+  resetFeed();
   host.window.visible = visible;
   host.layout = layout;
   if (office) host.shared["quoterm.office"] = office;
@@ -44,7 +46,7 @@ async function start(props = { place: "bottom" }) {
   return { view, cx, draw: () => nodeOf(draw(view, cx)) };
 }
 const tick = async (s) => { s.view.tick(s.cx); await settle(s.cx); };
-const moving = (tree) => calls(tree, "loop").length + calls(tree, "transition").length;
+const moving = (tree) => calls(tree, "loop").length + calls(tree, "transition").length + calls(tree, "frames").length;
 
 test("hidden window: no core calls and nothing moves; shown again: it looks and moves", async () => {
   world({ visible: false });
@@ -64,7 +66,7 @@ test("hidden window: no core calls and nothing moves; shown again: it looks and 
   assert.ok(s.cx.notified > before, "coming back redraws");
   assert.deepEqual(host.hcs.map((a) => a.join(" ")).sort(), ["bots --json", "item ls --json"]);
   const live = s.draw();
-  assert.ok(calls(live, "loop").length > 0, "typing hands and the sign move");
+  assert.ok(calls(live, "frames").length > 0, "typing hands move");
   assert.ok(byId(live, "o-p-bot:cto"), "the bot from hc bots");
 });
 
@@ -142,15 +144,78 @@ test("a new letter flies as an envelope from the sender to the reader, natively,
   assert.equal(byId(s.draw(), "o-mail-m3"), null);
 });
 
-test("Needs you: a ! over whoever is blocked, a ? over one with an item, and they bob", async () => {
+test("Needs you: a ! over whoever is blocked, a ? over one with an item; each appears once, then stays still", async () => {
   world();
   const s = await start();
   const tree = s.draw();
   const sign = (key) => byId(tree, `o-sign-${key}`);
   assert.equal(sign("t2").calls.find(([k]) => k === "child")[1][0].args[0], "mods/office/sprites/bubble-blocked.svg");
   assert.equal(sign("t4").calls.find(([k]) => k === "child")[1][0].args[0], "mods/office/sprites/bubble-ask.svg");
-  assert.ok(sign("t2").calls.some(([k]) => k === "loop"));
+  const tr = sign("t2").calls.filter(([k]) => k === "transition").map(([, [prop, policy]]) => [prop, policy]);
+  assert.ok(tr.some(([prop, policy]) => prop === "top" && policy.from != null), "it drops in as it appears");
+  assert.ok(tr.some(([prop, policy]) => prop === "opacity" && policy.from === 0 && policy.duration <= 2000), "and fades in, once");
   assert.equal(sign("t3"), null);
+});
+
+test("waiting for hours costs no redraws: nothing loops, typing steps every TYPE_MS, a walk ends by itself", async () => {
+  world();
+  const s = await start();
+  const tree = s.draw();
+  assert.equal(calls(tree, "loop").length, 0, "no loop anywhere: two waiting, one typing, the rest resting");
+  const steps = calls(tree, "frames");
+  assert.equal(steps.length, 4 * 2, "two typists (the bot and t3), two hands each, two places each");
+  for (const { args } of steps) {
+    assert.ok(args[1] >= 300 && args[1] <= 500, "a step every 300–500 ms, not every screen frame");
+    assert.deepEqual(args[0].filter(Boolean), ["\u2588"], "a hand, then nothing, or the other way round");
+  }
+  assert.ok(TYPE_MS >= 300 && TYPE_MS <= 500);
+  // Every transition there runs once: none of them waits for a timer of ours.
+  for (const { args } of calls(tree, "transition")) assert.ok(args[1].duration <= WALK_MS, "short and once");
+  // t4 stops waiting and goes to rest: it walks there, the swap at the end is native, once.
+  host.hc = async (args) => (args[0] === "bots" ? { code: 0, stdout: JSON.stringify({ bots: [{ id: "cto", name: "CTO" }] }), stderr: "" } : { code: 0, stdout: JSON.stringify({ items: [] }), stderr: "" });
+  resetFeed();
+  await tick(s);
+  const walking = s.draw();
+  const walker = byId(walking, "o-p-t4");
+  const swaps = calls(walker, "transition").filter(({ args }) => args[0] === "opacity");
+  assert.deepEqual(swaps.map(({ args }) => args[1].delay), [WALK_MS, WALK_MS], "the walking picture goes and the pose comes when it arrives");
+  assert.equal(calls(walking, "loop").length, 0, "walking legs don't loop either");
+  clock += WALK_MS + 10;
+  assert.equal(calls(byId(s.draw(), "o-p-t4"), "transition").filter(({ args }) => args[0] === "opacity").length, 0, "after the walk: just the pose");
+});
+
+test("the strip and the window open together ask the core once per poll", async () => {
+  world();
+  const strip = await start();
+  const win = await start({ overlay: "o1" });
+  assert.equal(host.hcs.length, 2, "one bots and one items call for both copies");
+  await tick(win);
+  await tick(strip);
+  assert.equal(host.hcs.length, 2, "the next tick within POLL_MS reuses the answers");
+  assert.ok(byId(win.draw(), "o-p-bot:cto"), "the window shows what the strip's look found");
+  clock += POLL_MS;
+  await tick(strip);
+  await tick(win);
+  assert.equal(host.hcs.length, 4, "a poll later: one look again, for both");
+});
+
+test("a strip too narrow scrolls to the person's office when someone starts waiting", async () => {
+  world({ office: { scale: 3 } });
+  const s = await start();
+  s.view.width = 600;
+  s.draw();
+  assert.deepEqual(s.view.scroll.items, [1], "the office's room comes into view: two wait");
+  s.draw();
+  assert.deepEqual(s.view.scroll.items, [1], "not again while the queue stays");
+  host.terminals.push(T("t9", { status: "blocked" }));
+  host.agents.push(A("t9", { status: "blocked" }));
+  s.draw();
+  assert.deepEqual(s.view.scroll.items, [1, 1], "a third one waits: shown again");
+  world({ office: { scale: 1 } });
+  const wide = await start();
+  wide.view.width = 2000;
+  wide.draw();
+  assert.deepEqual(wide.view.scroll.items, [], "it fits: no scrolling");
 });
 
 test("the layout follows the choice once per start and per change", async () => {

@@ -1153,9 +1153,13 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (the defaults: on, the strip, 2×, the shown space, everyone); a change
   applies at once and stays. Agents of other spaces show only with `"spaces":
   "all"`; a bot outside every space always shows. It asks the core
-  (`qc bots --json`, `qc item ls --json`) every 5 s and moves only while the
-  window is visible and it is on screen (not folded, hidden or behind
-  another tab); then nothing is asked and nothing is drawn but still pictures.
+  (`qc bots --json`, `qc item ls --json`) every 5 s, once for every copy on
+  screen, and moves only while the window is visible and it is on screen (not
+  folded, hidden or behind another tab); then nothing is asked and nothing is
+  drawn but still pictures. Nothing loops: a sign drops in once and stays
+  still, typing hands step every 0.4 s (`.frames`), a walk and a letter run
+  once. A strip too narrow scrolls sideways and brings the person's desk
+  into view when someone new waits there.
   Bots' pictures are copied to `.office/avatars/`. Your own layout: add `{
   "id": "office", "type": "block", "size": { "px": 120 }, "content": { "mod":
   "office", "props": { "place": "bottom" } } }` above your status bar and `{
