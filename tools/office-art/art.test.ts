@@ -207,7 +207,7 @@ describe('furniture', () => {
           }, Math.max(w, h) * 16 + 64)
           setPalette()
           const wantPx = want.px.some(Boolean) ? want : null
-          const gotPx = draw(got.layers as Layer[], want.w, want.h, want.ox, want.oy)
+          const gotPx = draw(got.layers as Layer[], want.w, want.h, want.ox - got.ox, want.oy - got.oy)
           if (wantPx && !same(gotPx, want.px)) throw new Error(`${theme} ${t.type} ${w}x${h} ${facing} ${variant} ${JSON.stringify(state)} differs`)
           if (!wantPx && got.layers.length) throw new Error(`${theme} ${t.type} ${JSON.stringify(state)}: the plugin draws nothing`)
           n += 1
@@ -229,7 +229,7 @@ describe('furniture', () => {
         if (t.mount === 'wall') return A.drawWallItem(p, item, { lit: true })
         A.drawFurniture(p, item, { lit: true })
       }), Math.max(t.w, t.h) * 16 + 64)
-      if (!same(draw(got.layers as Layer[], want.w, want.h, want.ox, want.oy), want.px)) throw new Error(`${v.id} differs`)
+      if (!same(draw(got.layers as Layer[], want.w, want.h, want.ox - got.ox, want.oy - got.oy), want.px)) throw new Error(`${v.id} differs`)
     }
   })
 
@@ -267,14 +267,15 @@ describe('furniture', () => {
   test('signs, clouds, the font, the clock', () => {
     const bubble = Things.mark('bubble/!', '#ff0000')!
     const want = paintBox((p) => A.drawBubble(p, '!', '#ff0000'), A.BUBBLE_W, A.BUBBLE_H)
-    expect(same(draw(bubble.layers as Layer[], A.BUBBLE_W, A.BUBBLE_H), want.px)).toBe(true)
+    expect(same(draw(bubble.layers as Layer[], A.BUBBLE_W, A.BUBBLE_H, -bubble.ox, -bubble.oy), want.px)).toBe(true)
     for (const [w, k] of [[3, 12], [0, 0], [120, 7]]) {
       const want2 = paint((p) => A.drawNoticeNumbers(p, w, k), 64)
       expect(same(draw(Things.noticeNumbers(w, k) as Layer[], want2.w, want2.h, want2.ox, want2.oy), want2.px)).toBe(true)
     }
     for (const icon of ['coffee', 'talk', 'dots', 'laugh', 'chart', 'fish']) {
       const want3 = paintBox((p) => A.drawCloud(p, icon), A.CLOUD_W, A.CLOUD_H)
-      expect(same(draw(Things.mark(`cloud/${icon}`)!.layers as Layer[], A.CLOUD_W, A.CLOUD_H), want3.px)).toBe(true)
+      const cloud = Things.mark(`cloud/${icon}`)!
+      expect(same(draw(cloud.layers as Layer[], A.CLOUD_W, A.CLOUD_H, -cloud.ox, -cloud.oy), want3.px)).toBe(true)
     }
     const want4 = paint((p) => A.drawClockHands(p, 3, 40), 32)
     expect(same(draw(Things.clockHands(15, 42) as Layer[], want4.w, want4.h, want4.ox, want4.oy), want4.px)).toBe(true)
