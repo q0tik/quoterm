@@ -40,8 +40,17 @@ export function drawFrame(nodes, mode, { now = Date.now(), live = true, on = {} 
 export function element(n, { ox, oy, s, prefix, now, live, on }) {
   const at = (el, b = n) => el.absolute().left(Math.round(ox + b.x * s)).top(Math.round(oy + b.y * s)).w(Math.round(b.w * s)).h(Math.round(b.h * s));
   const id = `${prefix}-${n.id}`;
-  if (n.kind === "floor") return floor(n, id, at, s);
-  if (n.kind === "wall") return n.wall === n.base ? null : wallFaces(n, id, at, s);
+  const click = (el) => {
+    const tip = on.tooltip?.(n);
+    if (tip) el = el.tooltip(tip);
+    return on.click && on.clickable?.(n) ? el.cursor_pointer().on_click((_e, cx) => on.click(n, cx)) : el;
+  };
+  if (n.kind === "floor") return click(floor(n, id, at, s));
+  if (n.kind === "wall") {
+    if (n.wall !== n.base) return click(wallFaces(n, id, at, s));
+    // The map's own walls are in the shell: only something to click, when there is.
+    return on.clickable?.(n) ? click(at(div().id(id), n.clip)) : null;
+  }
   let el = at(div().id(id));
   const pic = n.frames ? n.frames.list[frameIndex(n.frames, now)] : n;
   if (n.avatar) el = el.rounded(Math.max(1, 2 * s)).overflow_hidden().border(1).border_color("#6e5d4e").child(image(n.avatar).size_full());
@@ -53,10 +62,10 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
   if (n.opacity != null) el = el.opacity(n.opacity);
   if (live && n.fade) el = el.transition("opacity", { duration: n.fade });
   if (live && n.glide) el = el.transition("left", { duration: n.glide, easing: "linear" }).transition("top", { duration: n.glide, easing: "linear" });
-  const tip = on.tooltip?.(n);
-  if (tip) el = el.tooltip(tip);
-  if (typeof n.click === "function") el = el.cursor_pointer().on_click((_e, cx) => n.click(cx));
-  else if (on.click && on.clickable?.(n)) el = el.cursor_pointer().on_click((_e, cx) => on.click(n, cx));
+  if (typeof n.click === "function") {
+    const tip = on.tooltip?.(n);
+    el = (tip ? el.tooltip(tip) : el).cursor_pointer().on_click((_e, cx) => n.click(cx));
+  } else el = click(el);
   return el;
 }
 

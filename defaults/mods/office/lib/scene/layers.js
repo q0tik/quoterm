@@ -37,7 +37,17 @@
 //                            only `spot.free` spots may be moved.
 //     nodes?(frame)          more nodes (animals, night, clouds),
 //     stepMs?(frame)         how often it wants `step` while on screen, or null,
-//     step?(frame)           move its own state on (one clock for all) }
+//     step?(frame)           move its own state on (one clock for all),
+//     clickable?(node, frame)  true/false, or undefined to leave it to main.js,
+//     click?(node, frame, cx)  true when it took the click (main.js then doesn't),
+//     tooltip?(node, frame)    a hover's words, or undefined,
+//     ui?(frame, { view, theme, cx, place, zoom })  elements over the scene
+//                            (screen px, absolute): a button, a side panel,
+//     command?(name, frame, cx)  true when it took `office.<name>` }
+//
+// Extensions are one object for every copy (the strip, the tab, the window),
+// and every copy on screen calls `step`: make it depend on frame.now (the
+// same time steps once). Their own shared state they read with shared().
 //
 // `frame` is what everyone sees this frame: { now, hour (local, 0..24 with
 // minutes), people (model.js), spots (key → spot), place ("bottom" | "right"
@@ -110,6 +120,26 @@ export function stepAll(frame, exts) {
     any = true;
   }
   return any;
+}
+
+/** The first answer an enabled extension gives to `method(...args)`, or undefined. */
+export function ask(frame, exts, method, ...args) {
+  for (const e of exts) {
+    if (typeof e[method] !== "function" || (e.enabled && !safe(() => e.enabled(frame), false, e))) continue;
+    const r = safe(() => e[method](...args), undefined, e);
+    if (r !== undefined) return r;
+  }
+  return undefined;
+}
+
+/** Every enabled extension's elements over the scene. */
+export function uiAll(frame, exts, ctx) {
+  const out = [];
+  for (const e of exts) {
+    if (typeof e.ui !== "function" || (e.enabled && !safe(() => e.enabled(frame), false, e))) continue;
+    out.push(...(safe(() => e.ui(frame, ctx), [], e) ?? []));
+  }
+  return out;
 }
 
 /** The frame index of an animated node now. */

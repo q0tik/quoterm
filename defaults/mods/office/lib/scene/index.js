@@ -17,7 +17,7 @@ import { SIZE } from "./world.js";
 import { stripLayout } from "./strip.js";
 import { assignDesks, placePeople } from "./people.js";
 import { buildingNodes } from "./building.js";
-import { compose, nextStep, placeAll, stepAll } from "./layers.js";
+import { ask, compose, nextStep, placeAll, stepAll, uiAll } from "./layers.js";
 import { drawFrame } from "./view.js";
 import { EXTENSIONS } from "./ext/index.js";
 
@@ -95,6 +95,14 @@ export class Scene {
     const paces = live ? nodes.filter((n) => n.frames && n.frames.list.length > 1).map((n) => n.frames.ms) : [];
     this.schedule(cx, nextStep(frame, this.exts, paces.length ? Math.min(...paces) : null), live);
     this.frameState = { frame, nodes };
+    // Extensions answer clicks, hovers and what can be clicked first; main.js after.
+    const mine = on;
+    on = {
+      clickable: (n) => ask(frame, this.exts, "clickable", n, frame) ?? mine.clickable?.(n) ?? false,
+      click: (n, c) => (ask(frame, this.exts, "click", n, frame, c) === true ? undefined : mine.click?.(n, c)),
+      tooltip: (n) => ask(frame, this.exts, "tooltip", n, frame) ?? mine.tooltip?.(n) ?? null,
+    };
+    extra = [...extra, ...uiAll(frame, this.exts, { view: this.view, theme, cx, place: this.place, zoom })];
     const body = div().id("office-building").size_full().relative().overflow_hidden().bg(theme?.background ?? "#16131f")
       .on_size_change((size, c) => {
         const v = { width: size.width / zoom, height: size.height / zoom };
@@ -120,6 +128,12 @@ export class Scene {
       .on_mouse_move((e, c) => this.move(this.input.move(this.camera, e, this.view, SIZE, zoom), c))
       .on_mouse_up("left", () => { this.dragged = this.input.up(); })
       .children(els).children(extra);
+  }
+
+  /** `office.<name>` for the extensions: true when one took it. */
+  command(name, cx) {
+    const frame = this.frameState?.frame ?? this.frame({ people: [], live: false });
+    return ask(frame, this.exts, "command", name, frame, cx) === true;
   }
 
   /** A key for the camera ("f", "+", "-", arrows): true when it moved. */

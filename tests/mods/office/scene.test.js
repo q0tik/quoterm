@@ -218,6 +218,32 @@ test("an extension's node takes its own click", () => {
   assert.deepEqual(clicked, ["cat"]);
 });
 
+test("decor-style extensions: take clicks on floors first, add a hover, draw over the scene, take a command", () => {
+  resetHost();
+  const got = [];
+  const decor = {
+    id: "decor",
+    clickable: (n) => (n.kind === "floor" ? true : undefined),
+    click: (n) => (n.kind === "floor" ? (got.push(n.room), true) : undefined),
+    tooltip: (n) => (n.kind === "floor" ? `floor of ${n.room}` : undefined),
+    ui: () => [{ ui: "button" }],
+    command: (name) => (name === "decor" ? (got.push("cmd"), true) : undefined),
+  };
+  const mine = [];
+  const scene = sized(new Scene("window", { exts: [decor] }), 900, 600);
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx(), on: { clickable: (n) => n.kind === "person", click: (n) => mine.push(n.key), tooltip: () => null }, extra: [] }));
+  const floor = calls(tree, "id").find((c) => c.args[0] === "o-floor-lounge").node;
+  floor.handlers.on_click({}, fakeCx());
+  assert.deepEqual(got, ["lounge"]);
+  assert.ok(calls(floor, "tooltip").some((c) => c.args[0] === "floor of lounge"));
+  const someone = calls(tree, "id").find((c) => c.args[0] === "o-p-t1").node;
+  someone.handlers.on_click({}, fakeCx());
+  assert.deepEqual(mine, ["t1"], "what decor leaves is main.js's");
+  assert.ok(calls(tree, "children").some((c) => c.args[0].some?.((x) => x?.ui === "button")), "its button is over the scene");
+  assert.equal(scene.command("decor", fakeCx()), true);
+  assert.equal(scene.command("other", fakeCx()), false);
+});
+
 test("the strip: one cell per room in a row, people inside their room's cell", () => {
   resetHost();
   const scene = sized(new Scene("bottom", { exts: [] }), 1200, 120);

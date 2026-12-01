@@ -83,6 +83,8 @@ export default class Office extends View {
    *  `card-<bot id>`, `fold`, `unfold`. */
   command(c, cx) {
     if (c === "fold" || c === "unfold") return this.place === "bottom" && this.fold(c === "unfold");
+    // The building's extensions (decor, life…) take their own commands first.
+    if (this.scene?.command(c, cx)) return;
     // The building's camera (the tab and the window): `fit` shows it whole (F), `zoom-in`, `zoom-out`.
     if (c === "fit" || c === "zoom-in" || c === "zoom-out") return this.scene?.key({ fit: "f", "zoom-in": "+", "zoom-out": "-" }[c], cx);
     if (c.startsWith("card-")) return this.openCard(c.slice("card-".length), cx);
