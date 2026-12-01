@@ -43,7 +43,14 @@ function things(busyDesks, theme) {
     else if (pic.sprite) {
       const b = art.box(pic.sprite);
       out.push({ ...node, sprite: pic.sprite, ...(b ? { x: node.x + b.ox, y: node.y + b.oy, w: b.w, h: b.h } : {}) });
-    } else out.push({ ...node, layers: pic.layers, ...(pic.w ? { x: node.x + (pic.ox ?? 0), y: node.y + (pic.oy ?? 0), w: pic.w, h: pic.h } : {}) });
+    } else {
+      // The art's layers are placed from the thing's own (0, 0) (ox, oy
+      // included); the node's box starts at (ox, oy), so they move back by it.
+      const ox = pic.ox ?? 0;
+      const oy = pic.oy ?? 0;
+      const layers = ox || oy ? pic.layers.map((l) => ({ ...l, x: l.x - ox, y: l.y - oy })) : pic.layers;
+      out.push({ ...node, layers, ...(pic.w ? { x: node.x + ox, y: node.y + oy, w: pic.w, h: pic.h } : {}) });
+    }
   });
   return out;
 }
