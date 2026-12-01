@@ -7,6 +7,13 @@
 // anyone needs (a pose's frame, an extension's step), and only while the
 // copy is on screen; hidden, it draws still and asks for nothing.
 //
+// A render has 50 ms in the app's interpreter, so it only draws. The frame is
+// worked out in a task (`prepare`: where everyone is, the extensions' steps
+// and nodes, the art), which has ten times that; the building's still part is
+// drawn by retained views of its own (still.js) that rebuild only when it
+// changes. A render that finds its frame out of date asks for a `prepare`
+// and draws the last one meanwhile.
+//
 // Modules: world.js (the map), path.js (walks), camera.js, strip.js,
 // people.js (who stands where), building.js (the building's nodes),
 // layers.js (how extensions plug in), view.js (nodes to elements), art.js
@@ -24,6 +31,7 @@ import { ask, compose, nextStep, placeAll, stepAll, uiAll } from "./layers.js";
 import { drawFrame } from "./view.js";
 import { EXTENSIONS } from "./ext/index.js";
 import * as art from "./art.js";
+import { MOVING_PARTS, PartView, STILL_PARTS, isStill, partition, scenes, split, stillSig, withCovers } from "./still.js";
 
 /** While the map is being read, the copy looks again this often. */
 export const OPENING_MS = 500;
@@ -49,9 +57,19 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* a check has no storage */ } },
 };
 
+let sceneIds = 0;
+
+/** What a frame is worked out from, in a word: a render that sees another asks for a new one. */
+function inputSig(a, view) {
+  const people = (a.people ?? []).map((p) => [p.key, p.zone, p.status, p.needs, p.look, p.lookChoice ?? null, p.name, p.label ?? null, p.avatar ?? null, p.kind, p.boss ?? null, (p.kids ?? []).map((k) => k.address)]);
+  return JSON.stringify([people, a.office ?? {}, a.pins ?? {}, [...(a.reading ?? [])], Boolean(a.live), a.theme?.background ?? null, a.scale ?? 2, view.width, view.height]);
+}
+
 export class Scene {
   /** `place`: "bottom" | "right" | "window"; `exts`: the extensions (tests pass their own). */
   constructor(place, { exts = EXTENSIONS } = {}) {
+    this.id = `scene-${(sceneIds += 1)}`;
+    scenes.set(this.id, this);
     this.place = place;
     this.exts = exts;
     this.input = new CameraInput();
@@ -126,48 +144,42 @@ export class Scene {
       return div().id("office-building").size_full().p(12).bg(theme?.background ?? "#16131f").text_color(theme?.muted ?? "#999").text_size(12)
         .child(ERRORS.length ? `The office's map.json has mistakes: ${ERRORS.slice(0, 5).join("; ")}` : "Opening the office…");
     }
-    const frame = this.frame({ people, office, theme, live, now });
-    frame.pins = pins;
-    // The first frame on screen steps once; later steps run in the timer below,
-    // off the render (a wave's paths take longer than a render's budget).
-    if (live && !this.stepped) {
-      this.stepped = true;
-      stepAll(frame, this.exts.filter((e) => this.due(e, now)));
-    }
-    this.placeEveryone(frame);
-    frame.desks = this.desks;
-    const nodes = this.nodes(frame, { reading });
-    // The quickest pose that takes turns sets the pace (never under FRAME_MIN_MS).
-    const paces = live ? nodes.filter((n) => n.frames && n.frames.list.length > 1).map((n) => n.frames.ms) : [];
-    this.schedule(cx, nextStep(frame, this.exts, paces.length ? Math.min(...paces) : null), live);
-    this.frameState = { frame, nodes };
-    // Extensions answer clicks, hovers and what can be clicked first; main.js after.
-    const mine = on;
-    on = {
-      ...mine,
-      clickable: (n) => ask(frame, this.exts, "clickable", n, frame) ?? mine.clickable?.(n) ?? false,
-      click: (n, c) => (ask(frame, this.exts, "click", n, frame, c) === true ? undefined : mine.click?.(n, c)),
-      tooltip: (n) => ask(frame, this.exts, "tooltip", n, frame) ?? mine.tooltip?.(n) ?? null,
-    };
-    extra = [...extra, ...uiAll(frame, this.exts, { view: this.view, theme, cx, place: this.place, zoom })];
+    this.args = { people, office, theme, live, now, scale, reading: reading ?? new Set(), zoom, pins };
+    // Worked out in a task (prepare): a render only asks for it, and only on
+    // screen (hidden, the copy keeps its last picture and asks for nothing).
+    if (live && this.prepared?.sig !== inputSig(this.args, this.view)) this.want(cx);
+    const p = this.prepared;
     const body = div().id("office-building").size_full().relative().overflow_hidden().bg(theme?.background ?? "#16131f")
       .on_size_change((size, c) => {
         const v = { width: size.width / zoom, height: size.height / zoom };
         if (Math.abs(v.width - this.view.width) > 1 || Math.abs(v.height - this.view.height) > 1) {
           this.view = v;
           c.notify();
+          for (const sv of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) c.notify(sv);
         }
       });
-    if (!this.view.width) return body;
+    if (!this.view.width || !p) return body;
+    const frame = p.frame;
+    // Extensions answer clicks, hovers and what can be clicked first; main.js after.
+    const mine = on;
+    this.on = {
+      ...mine,
+      clickable: (n) => ask(frame, this.exts, "clickable", n, frame) ?? mine.clickable?.(n) ?? false,
+      click: (n, c) => (ask(frame, this.exts, "click", n, frame, c) === true ? undefined : mine.click?.(n, c)),
+      tooltip: (n) => ask(frame, this.exts, "tooltip", n, frame) ?? mine.tooltip?.(n) ?? null,
+    };
+    extra = [...extra, ...uiAll(frame, this.exts, { view: this.view, theme, cx, place: this.place, zoom })];
+    // The picture is the part views' (still.js); without them yet (a check), drawn here.
+    const views = this.stillViews ? [...this.stillViews, ...this.movingViews] : null;
     if (this.place === "bottom") {
-      const busy = (r) => [...this.spots.values()].some((s) => s.x < r.x + r.w && s.x + s.w > r.x && s.y < r.y + r.h && s.y + s.h > r.y);
-      const layout = stripLayout({ height: this.view.height, zoom: scale / 2, busy });
+      const layout = p.layout;
       this.layout = layout;
-      const row = div().id("office-row").relative().w(layout.width).h(layout.height).flex_none().children(drawFrame(nodes, { kind: "strip", layout }, { now, live, on }));
+      const row = div().id("office-row").relative().w(layout.width).h(layout.height).flex_none()
+        .children(views ?? drawFrame(p.nodes, { kind: "strip", layout }, { now, live, on: this.on }));
       return body.child(div().id("office-strip-scroll").size_full().overflow_x_scrollbar().child(row)).children(extra);
     }
     this.camera = this.camera ? clampCamera(this.camera, this.view, SIZE) : fitCamera(this.view, SIZE);
-    const els = drawFrame(nodes, { kind: "camera", camera: this.camera, view: this.view }, { now, live, on });
+    const els = views ?? drawFrame(p.nodes, { kind: "camera", camera: this.camera, view: this.view }, { now, live, on: this.on });
     return body
       .on_scroll_wheel((e, c) => this.move(this.input.wheel(this.camera, e, this.view, SIZE, zoom), c))
       .on_pinch((e, c) => this.move(this.input.pinch(this.camera, e, this.view, SIZE, zoom), c))
@@ -175,6 +187,76 @@ export class Scene {
       .on_mouse_move((e, c) => this.move(this.input.move(this.camera, e, this.view, SIZE, zoom), c))
       .on_mouse_up("left", () => { this.dragged = this.input.up(); })
       .children(els).children(extra);
+  }
+
+  /** A `prepare` soon, once, from a task. */
+  want(cx) {
+    if (this.pending || !cx?.timer?.after) return;
+    this.pending = true;
+    cx.timer.after(0, (next) => {
+      this.pending = false;
+      this.prepare(next);
+    });
+  }
+
+  /**
+   * Works the frame out, in a task: the extensions' steps (`step`: the step
+   * timer's turn, or the first frame on screen), where everyone is, every
+   * node; the still part goes to its views (told to rebuild only when it
+   * changed), what moves stays for the copy's render, which is told to draw.
+   */
+  prepare(cx, { step = false } = {}) {
+    const a = this.args;
+    if (!WORLD || !a) return;
+    const now = step ? Date.now() : a.now;
+    const frame = this.frame({ people: a.people, office: a.office, theme: a.theme, live: a.live, now });
+    frame.pins = a.pins;
+    if (a.live && (step || !this.stepped)) {
+      this.stepped = true;
+      stepAll(frame, this.exts.filter((e) => this.due(e, now)));
+    }
+    this.placeEveryone(frame);
+    frame.desks = this.desks;
+    const nodes = this.nodes(frame, { reading: a.reading });
+    const still = nodes.filter(isStill);
+    const moving = withCovers(nodes.filter((n) => !isStill(n)), still);
+    let layout = null;
+    if (this.place === "bottom" && this.view.height) {
+      const busy = (r) => [...this.spots.values()].some((s) => s.x < r.x + r.w && s.x + s.w > r.x && s.y < r.y + r.h && s.y + s.h > r.y);
+      layout = stripLayout({ height: this.view.height, zoom: (a.scale ?? 2) / 2, busy });
+    }
+    const sig = stillSig(still) + (layout ? JSON.stringify(layout.cells.map((c) => [c.id, c.x, c.w])) : "");
+    const changed = sig !== this.prepared?.stillSig;
+    this.prepared = {
+      sig: inputSig(a, this.view), frame, nodes, layout, stillSig: sig,
+      parts: changed ? partition(still) : this.prepared.parts,
+      moving: split(moving),
+    };
+    this.frameState = { frame, nodes };
+    // The part views are made here (a task may make them; a render may not).
+    if (!this.stillViews && cx?.new) {
+      this.stillViews = Array.from({ length: STILL_PARTS }, (_, part) => cx.new(PartView, { scene: this.id, layer: "still", part }));
+      this.movingViews = Array.from({ length: MOVING_PARTS }, (_, part) => cx.new(PartView, { scene: this.id, layer: "moving", part }));
+    } else {
+      if (changed) for (const v of this.stillViews ?? []) cx?.notify?.(v);
+      for (const v of this.movingViews ?? []) cx?.notify?.(v);
+    }
+    // The quickest pose that takes turns sets the pace (never under FRAME_MIN_MS).
+    const paces = a.live ? nodes.filter((n) => n.frames && n.frames.list.length > 1).map((n) => n.frames.ms) : [];
+    this.schedule(cx, nextStep(frame, this.exts, paces.length ? Math.min(...paces) : null), a.live);
+    cx?.notify?.();
+  }
+
+  /** One part view's picture: its share of the still or the moving part, through the same camera or strip. */
+  drawPart(layer, part) {
+    const p = this.prepared;
+    const box = div().id(`office-${layer}-${part}`).absolute().left(0).top(0);
+    if (!p || !this.view.width) return box.size_full();
+    const nodes = (layer === "still" ? p.parts : p.moving)[part] ?? [];
+    const opts = { now: p.frame.now, live: p.frame.live, on: this.on ?? {} };
+    if (this.place === "bottom" && p.layout) return box.w(p.layout.width).h(p.layout.height).children(drawFrame(nodes, { kind: "strip", layout: p.layout }, opts));
+    const camera = this.camera ?? fitCamera(this.view, SIZE);
+    return box.size_full().children(drawFrame(nodes, { kind: "camera", camera, view: this.view }, opts));
   }
 
   /** This copy redraws when the map is read again or a picture of the building is ready. */
@@ -217,6 +299,8 @@ export class Scene {
     this.camera = camera;
     store.set(`camera-${this.place}`, camera);
     cx?.notify?.();
+    // The part views draw through the same camera.
+    for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) cx?.notify?.(v);
   }
 
   /** Whether an extension's step is due now (each keeps its own pace on the one clock). */
@@ -239,14 +323,9 @@ export class Scene {
     this.timer = at;
     cx.timer.after(ms, (next) => {
       this.timer = null;
-      // The extensions step here, then the office draws what they moved.
-      const last = this.frameState?.frame;
-      if (last?.live) {
-        const now = Date.now();
-        const d = new Date(now);
-        stepAll({ ...last, now, hour: d.getHours() + d.getMinutes() / 60 }, this.exts.filter((e) => this.due(e, now)));
-      }
-      next.notify();
+      // The extensions step here, in a task, and the office draws what they moved.
+      if (this.args?.live) this.prepare(next, { step: true });
+      else next.notify();
     });
   }
 }

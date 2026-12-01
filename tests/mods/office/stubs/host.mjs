@@ -103,10 +103,24 @@ export const exec = (cmd, args, opts) => { host.execs.push([cmd, args, opts]); r
 export function fakeCx() {
   const cx = { pending: [], notified: 0, timers: [], afters: [], stopped: 0 };
   cx.spawn = (run) => { cx.pending.push(Promise.resolve().then(() => run(cx))); };
-  cx.notify = () => { notWhileRendering("cx.notify"); cx.notified += 1; };
+  cx.notify = (target) => { notWhileRendering("cx.notify"); if (target) cx.notifiedViews = (cx.notifiedViews ?? 0) + 1; else cx.notified += 1; };
   cx.sleep = () => Promise.resolve();
   cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); }, after: (ms, run) => { cx.afters.push([ms, run]); } };
   cx.focus_handle = () => ({ focus() {} });
+  // A retained nested view: drawn where it is mounted, as it is then (the app draws it on its own).
+  cx.new = (Class, props) => {
+    const view = new Class(props);
+    view.init?.(props, cx);
+    return new Proxy(function entity() {}, {
+      get(_t, key) {
+        if (key === NODE) return view.render(cx)[NODE];
+        if (key === "set_props") return (p) => view.update?.(p);
+        if (key === "release") return () => true;
+        if (key === "view") return view;
+        return undefined;
+      },
+    });
+  };
   cx.stop_propagation = () => { cx.stopped += 1; };
   return cx;
 }
@@ -150,4 +164,15 @@ export function texts(node, out = []) {
     }
   }
   return out;
+}
+
+/** A scene drawn as the app would: render, the frame worked out in its task, render again. */
+export function renderReady(scene, args) {
+  const cx = args.cx ?? fakeCx();
+  scene.render({ ...args, cx });
+  // The task the render asked for (a timer of 0 ms) is this one: done here.
+  cx.afters = cx.afters.filter(([ms]) => ms !== 0);
+  scene.pending = false;
+  scene.prepare(cx);
+  return scene.render({ ...args, cx });
 }

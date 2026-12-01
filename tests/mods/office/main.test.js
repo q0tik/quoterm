@@ -238,6 +238,8 @@ test("the building view: the window draws the building through main.js; a click 
   // The plugin's own map.json from the mod's packs: the person has none.
   await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
   s.view.house.view = { width: 900, height: 600 };
+  s.draw();
+  s.view.house.prepare(s.cx);
   const tree = s.draw();
   assert.ok(byId(tree, "office-building"), "the building, not the band");
   const someone = byId(tree, "o-p-t3");
@@ -255,6 +257,8 @@ test("the building keeps what the band tells about work: ✉ and ?, the card on 
   s.draw();
   await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
   s.view.house.view = { width: 900, height: 600 };
+  s.draw();
+  s.view.house.prepare(s.cx);
   const tree = s.draw();
   assert.ok(byId(tree, "office-log") && byId(tree, "office-legend"), "the letter log and the legend");
   assert.ok(byId(tree, "o-p-t6"), "a worker is someone of its own");
@@ -282,11 +286,15 @@ test("⤢ in the tab opens the office on the whole screen; ⤡ there closes it",
   tab.draw();
   await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
   tab.view.house.view = { width: 600, height: 500 };
+  tab.draw();
+  tab.view.house.prepare(tab.cx);
   byId(tab.draw(), "office-expand").handlers.on_click({}, fakeCx());
   assert.deepEqual(host.runs.at(-1), ["mod.open", { name: "office" }]);
   const win = await start({ overlay: "w7" });
   win.draw();
   win.view.house.view = { width: 900, height: 600 };
+  win.draw();
+  win.view.house.prepare(win.cx);
   assert.equal(byId(win.draw(), "office-expand"), null);
   byId(win.draw(), "office-shrink").handlers.on_click({}, fakeCx());
   assert.deepEqual(host.closed, ["w7"]);
