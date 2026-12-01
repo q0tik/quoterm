@@ -4,7 +4,7 @@ import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fakeCx, host, resetHost } from "./stubs/host.mjs";
+import { fakeCx, host, resetHost, renderReady } from "./stubs/host.mjs";
 
 const W = await import("../../../defaults/mods/office/lib/scene/world.js");
 const L = await import("../../../defaults/mods/office/lib/scene/layers.js");
@@ -305,10 +305,10 @@ test("life: hidden, nothing moves; shown again, it goes on", () => {
   const scene = new Scene("window", { exts: [life] });
   scene.view = { width: 900, height: 600 };
   const cx = fakeCx();
-  scene.render({ people: [r], office: {}, theme: {}, live: false, now: 600000, cx });
+  renderReady(scene, { people: [r], office: {}, theme: {}, live: false, now: 600000, cx });
   assert.equal(cx.afters.length, 0);
   assert.equal(JSON.stringify([...life.routines]), before);
-  scene.render({ people: [r], office: {}, theme: {}, live: true, now: 600000, cx });
+  renderReady(scene, { people: [r], office: {}, theme: {}, live: true, now: 600000, cx });
   assert.ok(cx.afters.length === 1 && cx.afters[0][0] >= walk.STEP_MIN_MS, "shown: one redraw at the next step");
   assert.notEqual(JSON.stringify([...life.routines]), before, "and it goes on");
 });
@@ -326,7 +326,7 @@ test("the switches: life and animals on by default, off through Settings → Off
   const scene = new Scene("window", { exts: [life, zoo] });
   scene.view = { width: 900, height: 600 };
   const draw = (office, now) => {
-    scene.render({ people: [r], office, theme: {}, live: true, now, cx: fakeCx() });
+    renderReady(scene, { people: [r], office, theme: {}, live: true, now, cx: fakeCx() });
     return scene.frameState.nodes;
   };
   let nodes;
@@ -549,7 +549,7 @@ test("CPU: every glide life and the animals start runs inside a wave; between wa
   let glides = 0;
   let moving = 0;
   for (let now = 0; now < 600000; now += 100) {
-    scene.render({ people, office: {}, theme: {}, live: true, now, cx: fakeCx() });
+    renderReady(scene, { people, office: {}, theme: {}, live: true, now, cx: fakeCx() });
     for (const n of scene.frameState.nodes) {
       if (n.kind !== "person" && n.kind !== "animal") continue;
       const before = was.get(n.id);

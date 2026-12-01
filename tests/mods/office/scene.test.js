@@ -4,7 +4,7 @@
 import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calls, fakeCx, host, nodeOf, resetHost, settle } from "./stubs/host.mjs";
+import { calls, fakeCx, host, nodeOf, resetHost, settle, renderReady } from "./stubs/host.mjs";
 
 const W = await import("../../../defaults/mods/office/lib/scene/world.js");
 const { readFileSync } = await import("node:fs");
@@ -197,19 +197,19 @@ test("the window's camera: draws only what it shows; the wheel zooms, a drag pan
   resetHost();
   const scene = sized(new Scene("window", { exts: [] }), 900, 600);
   const cx = fakeCx();
-  const tree = nodeOf(scene.render({ ...frameArgs(), cx }));
+  const tree = nodeOf(renderReady(scene, { ...frameArgs(), cx }));
   const fitAll = calls(tree, "id").length;
   assert.equal(scene.camera.zoom, 0.75);
   assert.equal(cx.afters.length, 0, "nothing animated, no extension: no timer");
   scene.move(C.zoomAt(scene.camera, 4, 100, 100, scene.view, W.SIZE), cx);
-  const close = nodeOf(scene.render({ ...frameArgs(), cx }));
+  const close = nodeOf(renderReady(scene, { ...frameArgs(), cx }));
   assert.ok(calls(close, "id").length < fitAll, "closer: fewer things drawn");
   assert.ok(tree.handlers.on_scroll_wheel && tree.handlers.on_pinch && tree.handlers.on_mouse_move, "the camera listens");
   const stepping = sized(new Scene("window", { exts: [{ id: "life", stepMs: () => 400, step: () => {} }] }), 900, 600);
-  stepping.render({ ...frameArgs(), cx });
+  renderReady(stepping, { ...frameArgs(), cx });
   assert.deepEqual(cx.afters.map(([ms]) => ms), [400], "one redraw at the next step");
   const hidden = fakeCx();
-  stepping.render({ ...frameArgs({ live: false }), cx: hidden });
+  renderReady(stepping, { ...frameArgs({ live: false }), cx: hidden });
   assert.equal(hidden.afters.length, 0, "hidden: no timer");
 });
 
@@ -225,7 +225,7 @@ test("an extension's node takes its own click", () => {
   const clicked = [];
   const ext = { id: "pets", nodes: () => [{ id: "cat", kind: "animal", x: 100, y: 100, w: 16, h: 16, z: L.depth(116), fill: "#000", click: () => clicked.push("cat") }] };
   const scene = sized(new Scene("window", { exts: [ext] }), 900, 600);
-  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx() }));
+  const tree = nodeOf(renderReady(scene, { ...frameArgs(), cx: fakeCx() }));
   const cat = calls(tree, "id").find((c) => c.args[0] === "o-cat").node;
   cat.handlers.on_click({}, fakeCx());
   assert.deepEqual(clicked, ["cat"]);
@@ -244,7 +244,7 @@ test("decor-style extensions: take clicks on floors first, add a hover, draw ove
   };
   const mine = [];
   const scene = sized(new Scene("window", { exts: [decor] }), 900, 600);
-  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx(), on: { clickable: (n) => n.kind === "person", click: (n) => mine.push(n.key), tooltip: () => null }, extra: [] }));
+  const tree = nodeOf(renderReady(scene, { ...frameArgs(), cx: fakeCx(), on: { clickable: (n) => n.kind === "person", click: (n) => mine.push(n.key), tooltip: () => null }, extra: [] }));
   const floor = calls(tree, "id").find((c) => c.args[0] === "o-floor-lounge").node;
   floor.handlers.on_click({}, fakeCx());
   assert.deepEqual(got, ["lounge"]);
@@ -260,11 +260,11 @@ test("decor-style extensions: take clicks on floors first, add a hover, draw ove
 test("the strip: one cell per room in a row, people inside their room's cell", () => {
   resetHost();
   const scene = sized(new Scene("bottom", { exts: [] }), 1200, 120);
-  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx() }));
+  const tree = nodeOf(renderReady(scene, { ...frameArgs(), cx: fakeCx() }));
   const cells = calls(tree, "id").filter((c) => String(c.args[0]).startsWith("o-cell-"));
-  assert.equal(cells.length, scene.layout.cells.length);
-  const reception = cells.find((c) => c.args[0] === "o-cell-reception").node;
-  assert.ok(calls(reception, "id").some((c) => c.args[0] === "o-reception-p-t1"), "the one waiting is in the reception's cell, in front of the owner's door");
+  assert.equal(new Set(cells.map((c) => c.args[0])).size, scene.layout.cells.length, "every room's cell, in the still part's views and over them");
+  const reception = cells.filter((c) => c.args[0] === "o-cell-reception");
+  assert.ok(reception.some((r) => calls(r.node, "id").some((c) => c.args[0] === "o-reception-p-t1")), "the one waiting is in the reception's cell, in front of the owner's door");
   const desk = W.WORLD.desks.find((d) => d.id === scene.desks.get("bot:cto"));
   const own = cells.filter((c) => String(c.args[0]).startsWith(`o-cell-${desk.room}`));
   assert.ok(own.some((c) => calls(c.node, "id").some((x) => String(x.args[0]).endsWith("-p-bot:cto"))), "the bot at work is in its office's cell");
@@ -374,11 +374,11 @@ test("a copy off screen reads and watches nothing (the app's check of the shippe
   W.resetWorld();
   const scene = sized(new Scene("right", { exts: [] }), 600, 400);
   const cx = fakeCx();
-  scene.render({ ...frameArgs({ live: false }), cx });
+  renderReady(scene, { ...frameArgs({ live: false }), cx });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(host.reads, [], "no file read");
   assert.ok(!scene.hooked, "no folder watched, nothing waited for");
-  scene.render({ ...frameArgs({ live: true }), cx });
+  renderReady(scene, { ...frameArgs({ live: true }), cx });
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(host.reads.some((p) => p.endsWith("/map.json")), "on screen: the map is read");
   W.useMap(BUILTIN_MAP);
@@ -391,9 +391,132 @@ test("the map read before a copy starts waiting still redraws it (no lost wake)"
   const scene = sized(new Scene("window", { exts: [] }), 600, 400);
   const cx = fakeCx();
   // The copy draws "Opening…", reads the map; the read ends before its waiting task runs.
-  scene.render({ ...frameArgs(), cx });
+  renderReady(scene, { ...frameArgs(), cx });
   await ensureWorld();
   await settle(cx);
   assert.ok(cx.notified >= 1 || cx.afters.some(([ms]) => ms === 500), "it is told to draw the building, or looks again soon");
   W.useMap(BUILTIN_MAP);
+});
+
+// ---- the frame's budget: a render has 50 ms in the app's interpreter, one call each.
+
+const busyPeople = () => {
+  const out = [];
+  for (let i = 0; i < 6; i += 1) out.push(bot(`b${i}`, { zone: i % 2 ? "lounge" : "desk", status: i % 2 ? "idle" : "working" }));
+  for (let i = 0; i < 14; i += 1) out.push(person(`t${i}`, { zone: ["desk", "lounge", "queue"][i % 3], needs: i % 3 === 2 ? "blocked" : null, kids: i % 4 ? [] : [{ address: `k${i}`, name: "k", look: 1 }] }));
+  return out;
+};
+/** Elements a call builds: the tree, not counting the part views it mounts (their own calls). */
+const elements = (node, skipParts = true) => {
+  let c = 0;
+  const walk = (x) => {
+    if (!x || typeof x !== "object") return;
+    if (skipParts && typeof x.id === "string" && /^office-(still|moving)-\d+$/.test(x.id)) return;
+    if (x.kind) c += 1;
+    for (const a of x.args ?? []) walk(a);
+    for (const [, args] of x.calls ?? []) for (const a of args.flat()) walk(a);
+  };
+  walk(node);
+  return c;
+};
+
+test("budget: the copy's render only draws; the frame is worked out in a task", async () => {
+  resetHost();
+  const { EXTENSIONS } = await import("../../../defaults/mods/office/lib/scene/ext/index.js");
+  const work = { nodes: 0, restyle: 0, place: 0, step: 0 };
+  const spied = EXTENSIONS.map((e) => ({
+    ...e,
+    ...(e.nodes ? { nodes: (...a) => (work.nodes++, e.nodes.apply(e, a)) } : {}),
+    ...(e.restyle ? { restyle: (...a) => (work.restyle++, e.restyle.apply(e, a)) } : {}),
+    ...(e.place ? { place: (...a) => (work.place++, e.place.apply(e, a)) } : {}),
+    ...(e.step ? { step: (...a) => (work.step++, e.step.apply(e, a)) } : {}),
+  }));
+  const scene = sized(new Scene("window", { exts: spied }), 1250, 780);
+  const cx = fakeCx();
+  const args = { people: busyPeople(), office: { life: true, animals: true, night: true }, theme: {}, live: true, now: new Date(2026, 11, 1, 23, 0, 0).getTime(), cx };
+  renderReady(scene, args);
+  const after = { ...work };
+  for (let i = 0; i < 3; i += 1) scene.render(args);
+  assert.deepEqual(work, after, "renders ask the extensions for nothing");
+  assert.ok(after.nodes > 0 && after.restyle > 0, "the task did");
+});
+
+test("budget: no call draws more than its share, at night on the whole screen with twenty people", async () => {
+  resetHost();
+  const { EXTENSIONS } = await import("../../../defaults/mods/office/lib/scene/ext/index.js");
+  for (const [hour, view] of [[13, { width: 1250, height: 780 }], [23, { width: 1250, height: 780 }], [23, { width: 380, height: 700 }]]) {
+    const scene = sized(new Scene("window", { exts: EXTENSIONS }), view.width, view.height);
+    const cx = fakeCx();
+    const tree = nodeOf(renderReady(scene, { people: busyPeople(), office: { life: true, animals: true, night: true }, theme: {}, live: true, now: new Date(2026, 11, 1, hour, 0, 0).getTime(), cx }));
+    assert.ok(elements(tree) <= 60, `the copy's own render: ${elements(tree)} elements`);
+    const parts = [...scene.stillViews, ...scene.movingViews].map((v) => elements(nodeOf(v.view.render(cx)), false));
+    for (const n of parts) assert.ok(n <= 180, `a part view: ${n} elements (${parts.join(", ")})`);
+    assert.ok(parts.reduce((a, b) => a + b, 0) > 400, "and together they draw the whole office");
+  }
+});
+
+test("budget: someone taking a step rebuilds what moves, not the building", () => {
+  resetHost();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  const people = [bot("cto", { zone: "desk" }), person("t1", { zone: "lounge" })];
+  renderReady(scene, { people, office: {}, theme: {}, live: true, now: 5000, cx });
+  cx.notifiedViews = 0;
+  const moved = [bot("cto", { zone: "desk" }), person("t1", { zone: "queue", needs: "ask" })];
+  renderReady(scene, { people: moved, office: {}, theme: {}, live: true, now: 6000, cx });
+  assert.equal(cx.notifiedViews, scene.movingViews.length, "only the moving part's views");
+  // A screen that goes off is the building's: the still part rebuilds too.
+  cx.notifiedViews = 0;
+  renderReady(scene, { people: [bot("cto", { zone: "lounge", status: "idle" }), moved[1]], office: {}, theme: {}, live: true, now: 7000, cx });
+  assert.equal(cx.notifiedViews, scene.movingViews.length + scene.stillViews.length);
+});
+
+test("budget: a desk still stands in front of whoever sits behind it", () => {
+  resetHost();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  renderReady(scene, { people: [bot("cto", { zone: "desk" })], office: {}, theme: {}, live: true, now: 5000, cx });
+  const deskId = scene.desks.get("bot:cto");
+  const desk = W.WORLD.desks.find((d) => d.id === deskId);
+  const moving = scene.prepared.moving.flat();
+  const me = moving.findIndex((n) => n.id === "p-bot:cto");
+  const cover = moving.findIndex((n) => n.id.startsWith("cover-p-bot:cto-") && n.item?.id === deskId);
+  if (desk.facing === "down") {
+    assert.ok(cover > me, "the desk's copy is drawn after the one behind it");
+  } else {
+    assert.equal(cover, -1, "facing up, they sit in front of it: no copy");
+  }
+});
+
+test("budget: a room's picture made after the frame redraws the part views that show it", async () => {
+  resetHost();
+  const rooms = await import("../../../defaults/mods/office/lib/scene/rooms.js");
+  rooms.resetRooms();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  renderReady(scene, { ...frameArgs(), cx });
+  cx.notifiedViews = 0;
+  // The still view drew before the pictures were made: they come now, in their task.
+  scene.stillViews[0].view.render(cx);
+  await new Promise((r) => setTimeout(r, 60));
+  await settle(cx);
+  assert.ok(cx.notifiedViews >= scene.stillViews.length, "the still views are told to draw them");
+});
+
+test("budget: a redraw an extension asks for (its picture ready) gets a new frame; the scene's own don't loop", () => {
+  resetHost();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  renderReady(scene, { ...frameArgs(), cx });
+  scene.prepare(cx);
+  cx.afters.length = 0;
+  scene.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [], "the render after its own frame asks for nothing");
+  scene.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [0], "one from outside: a new frame, in a task");
+  scene.move(C.panBy(scene.camera, 10, 0, scene.view, W.SIZE), cx);
+  cx.afters.length = 0;
+  scene.pending = false;
+  scene.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [], "a camera move redraws without working the frame out again");
 });

@@ -6,7 +6,7 @@ import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { byId, calls, fakeCx, host, nodeOf, resetHost, settle, texts } from "./stubs/host.mjs";
+import { byId, calls, fakeCx, host, nodeOf, resetHost, settle, texts, renderReady } from "./stubs/host.mjs";
 
 const W = await import("../../../defaults/mods/office/lib/scene/world.js");
 const L = await import("../../../defaults/mods/office/lib/scene/layers.js");
@@ -231,7 +231,7 @@ test("night: Settings → Office's switch off draws no night; the hidden office 
   // On screen at night: one redraw at the city's pace; the step moves the city.
   const scene = sized(new Scene("window", { exts: MINE }), 900, 600);
   const cx = fakeCx();
-  scene.render({ ...args({ now: at(23) }), cx });
+  renderReady(scene, { ...args({ now: at(23) }), cx });
   assert.equal(cx.afters.length, 1);
   assert.ok([N.TRAFFIC_MS, N.PASS_MS].includes(cx.afters[0][0]), "at night a step only for the traffic: the city's lights blink natively");
   assert.ok(N.TRAFFIC_MS >= 2000, "the CPU rule: a step no more than every 2–4 s");
@@ -239,11 +239,11 @@ test("night: Settings → Office's switch off draws no night; the hidden office 
   const close = sized(new Scene("window", { exts: MINE }), 900, 600);
   close.camera = { zoom: 4, x: 100, y: 40 };
   const ccx = fakeCx();
-  close.render({ ...args({ now: at(23) }), cx: ccx });
+  renderReady(close, { ...args({ now: at(23) }), cx: ccx });
   assert.equal(ccx.pending.length >= 1, true, "the city's lights are worked out in a task, not in the render");
   await settle(ccx);
   assert.ok(ccx.notified >= 1, "and the office is drawn again when they are ready");
-  const tree = nodeOf(close.render({ ...args({ now: at(23) }), cx: fakeCx() }));
+  const tree = nodeOf(renderReady(close, { ...args({ now: at(23) }), cx: fakeCx() }));
   const blinking = calls(tree, "frames").filter((c) => c.args[1] === N.CITY_MS);
   assert.ok(blinking.length > 3, "the windows' lights blink natively");
   assert.ok(blinking.every((c) => c.args[0].length === N.CITY_SLOTS));
@@ -251,7 +251,7 @@ test("night: Settings → Office's switch off draws no night; the hidden office 
   N.resetNight();
   const dayScene = sized(new Scene("window", { exts: MINE }), 900, 600);
   const dcx = fakeCx();
-  dayScene.render({ ...args({ now: at(12) }), cx: dcx });
+  renderReady(dayScene, { ...args({ now: at(12) }), cx: dcx });
   assert.equal(dcx.afters[0][0], D.CLOCK_MS);
   // Hidden: no step, no timer, the city stays where it was.
   N.resetNight();
@@ -261,11 +261,11 @@ test("night: Settings → Office's switch off draws no night; the hidden office 
   const step = N.night.step;
   N.night.step = (f) => { stepped += 1; return step(f); };
   try {
-    hidden.render({ ...args({ now: at(23), live: false }), cx: hcx });
-    hidden.render({ ...args({ now: at(23) + 10_000, live: false }), cx: hcx });
+    renderReady(hidden, { ...args({ now: at(23), live: false }), cx: hcx });
+    renderReady(hidden, { ...args({ now: at(23) + 10_000, live: false }), cx: hcx });
     assert.equal(stepped, 0, "nothing steps while hidden");
     assert.equal(hcx.afters.length, 0, "no redraw is asked for while hidden");
-    hidden.render({ ...args({ now: at(23) + 20_000, live: true }), cx: hcx });
+    renderReady(hidden, { ...args({ now: at(23) + 20_000, live: true }), cx: hcx });
     assert.equal(stepped, 1, "on screen again: it steps");
   } finally {
     N.night.step = step;
