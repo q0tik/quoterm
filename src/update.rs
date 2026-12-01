@@ -10,7 +10,7 @@
 //! machine, checks its sha256 and unpacks it next to itself (`<install>.new`).
 //! The frame then shows "Restart"; the swap happens on restart or the next
 //! quit, or before opening the next window after a crash. The first start
-//! after a swap runs `hc update` for the core.
+//! after a swap runs `qc update` for the core.
 //!
 //! A build from source never updates: only `scripts/package` (the release
 //! builds) sets `HERDR_APP_RELEASE`. `scripts/install-macos` makes a
@@ -29,7 +29,7 @@ use std::time::Duration;
 /// Where Quoterm's own releases are published (`<feed>/app/latest.json`).
 /// None until Quoterm has a feed: the app then never looks for, downloads or
 /// applies an update of itself. herdr-core is a separate program with its own
-/// releases and keeps updating through `hc update` (see `check_core`).
+/// releases and keeps updating through `qc update` (see `check_core`).
 pub(crate) const APP_FEED: Option<&str> = None;
 
 const EVERY: Duration = Duration::from_secs(60 * 60);
@@ -192,6 +192,7 @@ fn app_releases() -> Option<String> {
 fn checks_core() -> bool {
     option_env!("HERDR_APP_RELEASE").is_some()
         || option_env!("HERDR_APP_INSTALLED").is_some()
+        || std::env::var_os("QC_RELEASES_URL").is_some()
         || std::env::var_os("HERDR_RELEASES_URL").is_some()
 }
 
@@ -300,7 +301,7 @@ fn after_update_target<'a>(have: &str, latest: Option<&'a CoreRelease>, generati
     })
 }
 
-/// `hc update` (terminals keep running; the app reconnects when the core restarts).
+/// `qc update` (terminals keep running; the app reconnects when the core restarts).
 pub fn update_core() {
     {
         let mut c = CORE.lock().unwrap();
@@ -667,7 +668,7 @@ fn marker() -> PathBuf {
 }
 
 /// The first start after an app update brings the core to the latest release
-/// of this app's generation (`hc update --version`, terminals kept). If the
+/// of this app's generation (`qc update --version`, terminals kept). If the
 /// release check fails or offers another generation, keep the minimum pin.
 /// Cores before 0.1.5 lack `--version`: they keep their same-generation update
 /// path. A core a package manager owns is left alone.

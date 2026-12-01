@@ -1,5 +1,5 @@
 // The card's Pause tab (plan §4.2): `paused: yes` in bot.md, saved at once.
-// herdr-core then wakes none of its conversations and runs none of its
+// the core then wakes none of its conversations and runs none of its
 // routines; mail to it waits with why "paused". Until the core runs bots, Open
 // refuses a paused bot. The bot's own notifications come when the core has them.
 import { div } from "gpui-kit";

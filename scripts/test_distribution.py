@@ -136,7 +136,8 @@ exit 22''')
     def mac_installer(self, signature, status, verify_status=0):
         home = self.bin / "home"
         (home / ".local/bin").mkdir(parents=True)
-        (home / ".local/bin/herdr-core").touch()
+        # A core is there already (`qc`; `herdr-core` from before the rename counts too): left alone.
+        (home / ".local/bin/qc").touch()
         source = self.bin / "source/Quoterm.app/Contents"
         source.mkdir(parents=True)
         plist = b"signed release plist must stay unchanged"

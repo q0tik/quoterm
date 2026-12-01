@@ -2,7 +2,7 @@
 // projects. Each shows its status and unread mail; under it, its conversations
 // and helpers. Settings → Bots turns the panel off or moves it: on the left
 // above the projects (block `bots`) or as a tab at the top right (`bots-panel`).
-// Bots also live as folders (herdr-core's `bots/<id>/`): those show even when
+// Bots also live as folders (the core's `bots/<id>/`): those show even when
 // not running; a click opens the bot's card (card/card.js), whose tabs come
 // from card/tabs.js. The same mod draws the card (props {bot, tab}) and the
 // Import from Orca window (props {import: true}).

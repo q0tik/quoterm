@@ -24,7 +24,7 @@ export function statusOf(t, listed) {
 }
 
 /** The bot a terminal belongs to, or null. A terminal the core labels
- *  `bot=<id>` is that bot's (herdr-core's own bots, to come); until then an
+ *  `bot=<id>` is that bot's (the core's own bots, to come); until then an
  *  agent on this computer with a name (`qc run --name cto claude`, or a
  *  template's) is one. Unnamed agents stay in the Agents list. Whether a
  *  named agent is some other agent's helper, `listBots` decides. */

@@ -2048,7 +2048,7 @@ impl AppWindow {
     }
 
     /// Tells the core where each terminal lives, in words: the `where` label,
-    /// `<space> / <tab>`, which hc shows in its picker and `ls`.
+    /// `<space> / <tab>`, which qc shows in its picker and `ls`.
     /// Sub-agents get their parent's. The ids (`herdr.space`,
     /// `herdr.tab`) are what the app groups by; only this follows renames
     /// and moves. Written only when it changes.
@@ -2606,7 +2606,7 @@ impl AppWindow {
             let id = o.id.clone();
             return self.close_overlay(&id, window, cx);
         }
-        // How its stream ended, for `reconcile` (`hc run --rm` leaves no record).
+        // How its stream ended, for `reconcile` (`qc run --rm` leaves no record).
         if let Some(t) = self.terms.get(block)
             && let Some(why) = t.view.read(cx).ended.clone()
         {
@@ -2722,7 +2722,7 @@ impl AppWindow {
     }
 
     /// A space with its first tab and terminal, shown at once unless focus is false.
-    /// `machine`: another machine (`hc machine ls`). Without `folder`, it starts in the
+    /// `machine`: another machine (`qc machine ls`). Without `folder`, it starts in the
     /// focused pane's folder when that pane is on the same machine, else in that machine's home.
     fn new_space(&mut self, name: &str, folder: Option<String>, ctx_name: Option<&str>, argv: Option<Vec<String>>, task: Option<&str>, machine: Option<String>, focus: bool, window: &Window) -> Result<Value, String> {
         let follow = folder.is_none();

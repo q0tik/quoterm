@@ -1,9 +1,9 @@
 //! macOS: run a program as its own responsible process, not Quoterm's.
 //!
 //! macOS charges privacy decisions to a process's "responsible" app, which a
-//! child inherits from Quoterm. App Management then refuses `hc update` the
+//! child inherits from Quoterm. App Management then refuses `qc update` the
 //! replacement of a core bundle signed by another team (Herdr's), unless
-//! Quoterm itself may manage apps, and asks for it. Disclaimed, `hc` is its
+//! Quoterm itself may manage apps, and asks for it. Disclaimed, `qc` is its
 //! own responsible process: the core replaces its own bundle, as it does when
 //! run from a terminal (herdr-core's holders spawn the same way).
 

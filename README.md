@@ -7,13 +7,13 @@ Quoterm is a fork of [Herdr](https://github.com/herdrdev/herdr-app) and, like it
 ## Install
 
 Quoterm has no release feed yet, so there is no download or one-line installer: [build it from source](#build-from-source) and run `just install`.
-The app does not update itself until Quoterm publishes its own releases; herdr-core still updates as before.
+The app does not update itself until Quoterm publishes its own releases; its core still updates as before.
 
 On macOS the app lives in `~/Applications/Quoterm.app` (Apple Silicon; Intel Macs build from source the same way).
 On Linux `just install` adds Quoterm to your apps and links `herdr-app` in `~/.local/bin`; Linux needs a desktop session and a working Vulkan driver.
 On Windows it installs to `%LOCALAPPDATA%\Programs\Quoterm`, adds that folder to your user PATH, and puts Quoterm in the Start menu.
 
-Quoterm needs [herdr-core](https://github.com/herdrdev/herdr-core). The app can help install or update a core it cannot use.
+Quoterm needs its core, `qc` ([quoterm-core](https://github.com/q0tik/quoterm-core), a fork of Herdr's [herdr-core](https://github.com/herdrdev/herdr-core)). It still runs a core from before the rename (`hc`), and can help install or update a core it cannot use.
 
 ## Find your work
 
@@ -69,7 +69,7 @@ Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys
 
 ## Updates and privacy
 
-Quoterm updates are installed by hand for now: the app never downloads an update of itself (Herdr's release feed would replace it with Herdr). herdr-core, a separate program, is still checked hourly and updated in place; your terminals keep running through it.
+Quoterm updates are installed by hand for now: the app never downloads an update of itself (Herdr's release feed would replace it with Herdr). The core, a separate program, is still checked hourly and updated in place; your terminals keep running through it.
 Settings → Updates shows both. What's New opens after an update; you can open it again from the command palette.
 
 Usage telemetry is on by default in releases. Turn it off in Settings → Privacy.
@@ -81,8 +81,8 @@ Mods are trusted code, not sandboxed extensions. Read [security and privacy](doc
 herdr-app --skill
 ```
 
-This prints the agent guide for driving the window. The herdr-core skill points agents here.
-Use herdr-core for running and coordinating programs; use the app to change what you see.
+This prints the agent guide for driving the window. The core's skill (`qc --skill`) points agents here.
+Use the core (`qc`) for running and coordinating programs; use the app to change what you see.
 
 ```sh
 herdr-app ls
