@@ -1,0 +1,123 @@
+// What the office mod asks of Quoterm, recorded: elements as trees, host calls as lists.
+const NODE = Symbol("node");
+
+const fresh = () => ({
+  props: null, shared: {}, agents: [], terminals: [], spaces: [], layout: null, zoom: 1,
+  window: { platform: "macos", visible: true, active: true },
+  hc: async () => ({ code: 0, stdout: "{}", stderr: "" }),
+  exec: async () => ({ code: 0, stdout: "", stderr: "" }),
+  hcs: [], execs: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
+});
+export const host = fresh();
+export const resetHost = () => Object.assign(host, fresh());
+
+const isElement = (x) => typeof x === "function" && x[NODE] != null;
+export const nodeOf = (drawn) => drawn[NODE];
+
+function element(kind, args = []) {
+  const node = { kind, args: args.map((a) => (isElement(a) ? a[NODE] : a)), calls: [], handlers: {} };
+  const self = new Proxy(function stub() {}, {
+    get(_t, key) {
+      if (key === NODE) return node;
+      return (...callArgs) => {
+        if (key === "when") {
+          if (callArgs[0]) callArgs[1](self);
+          return self;
+        }
+        if (key === "hover") return self;
+        if (key === "children" && !Array.isArray(callArgs[0])) throw new Error("children wants an array");
+        for (const a of callArgs) if (typeof a === "function" && !isElement(a)) node.handlers[key] = a;
+        if (key === "id") node.id = callArgs[0];
+        node.calls.push([key, callArgs.map((a) => (isElement(a) ? a[NODE] : Array.isArray(a) ? a.map((x) => (isElement(x) ? x[NODE] : x)) : a))]);
+        return self;
+      };
+    },
+  });
+  return self;
+}
+
+export function View() {}
+export const div = () => element("div");
+export const h_flex = () => element("h_flex");
+export const v_flex = () => element("v_flex");
+export const svg = (path) => element("svg", [path]);
+export const image = (path) => element("image", [path]);
+
+const THEME = new Proxy({}, { get: (_t, key) => (typeof key === "string" ? `theme.${key}` : undefined) });
+export const theme = () => THEME;
+export const props = () => host.props;
+export const checking = () => false;
+export const agents = () => host.agents;
+export const terminals = () => host.terminals;
+export const spaces = () => host.spaces;
+export const layout = () => host.layout;
+export const settings = () => ({ zoom: host.zoom });
+export const window = () => host.window;
+export const home = () => "/home/me";
+export const appHome = () => "/home/me/.config/quoterm";
+export const shared = (key) => host.shared[key] ?? null;
+const notWhileRendering = (what) => { if (host.rendering) throw new Error(`${what} while rendering`); };
+export const setShared = (key, value) => { notWhileRendering("setShared"); host.sets.push([key, value]); host.shared[key] = value; };
+export const openOverlay = (spec) => { host.overlays.push(spec); return `o${host.overlays.length}`; };
+export const closeOverlay = (id) => { host.closed.push(id); return null; };
+export const nextCommand = () => new Promise((resolve) => { host.waiters.push(resolve); });
+export function draw(view, cx) {
+  host.rendering = true;
+  try { return view.render(cx); } finally { host.rendering = false; }
+}
+export const run = (name, args) => { host.runs.push([name, args]); return null; };
+export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
+export const qc = hc;
+export const exec = (cmd, args, opts) => { host.execs.push([cmd, args, opts]); return host.exec(cmd, args, opts); };
+
+export function fakeCx() {
+  const cx = { pending: [], notified: 0, timers: [], stopped: 0 };
+  cx.spawn = (run) => { cx.pending.push(Promise.resolve().then(() => run(cx))); };
+  cx.notify = () => { notWhileRendering("cx.notify"); cx.notified += 1; };
+  cx.sleep = () => Promise.resolve();
+  cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); } };
+  cx.focus_handle = () => ({ focus() {} });
+  cx.stop_propagation = () => { cx.stopped += 1; };
+  return cx;
+}
+
+export async function settle(cx) {
+  for (let i = 0; i < 20 && cx.pending.length; i += 1) {
+    const running = cx.pending.splice(0);
+    await Promise.race([Promise.all(running), new Promise((r) => setTimeout(r, 20))]);
+  }
+}
+
+/** Every call of `name` anywhere in a tree, with the node it was on. */
+export function calls(node, name, out = []) {
+  if (!node || typeof node !== "object") return out;
+  for (const [k, args] of node.calls ?? []) {
+    if (k === name) out.push({ node, args });
+    for (const a of args.flat()) calls(a, name, out);
+  }
+  for (const a of node.args ?? []) calls(a, name, out);
+  return out;
+}
+
+/** The element drawn with this id. */
+export function byId(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const a of node.args ?? []) { const f = byId(a, id); if (f) return f; }
+  for (const [, args] of node.calls ?? []) for (const a of args.flat()) { const f = byId(a, id); if (f) return f; }
+  return null;
+}
+
+/** Every string drawn in a tree, in order. */
+export function texts(node, out = []) {
+  if (node == null || node.kind === "svg" || node.kind === "image") return out;
+  for (const [name, args] of node.calls ?? []) {
+    if (name === "child" || name === "children") {
+      for (const a of args.flat()) {
+        if (typeof a === "string") out.push(a);
+        else if (a && typeof a === "object" && a.calls) texts(a, out);
+      }
+    }
+  }
+  return out;
+}

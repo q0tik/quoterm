@@ -1072,14 +1072,18 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   conversation and the new letter keep their own draft. + writes a new letter
   to any agent on this computer that reports status, in a space or not
   (`qc run --bg` ones too); nobody is chosen until the person picks one. It
-  reads the owner's mailbox with `qc mail ls --mailbox owner` every few
-  seconds (faster while the window is open) and keeps only agents' names, in
+  reads every mailbox with `qc mail ls --all` every few seconds (the window,
+  faster, and a core from before `--all`: `--mailbox owner`); the count, badge,
+  notifications and conversations are the owner's mail only. It keeps only agents' names, in
   shared `"quoterm.mail.names"`, so a conversation with an agent that has gone
   still says who it was (`"quoterm.mail.window"` and `"quoterm.mail.show"`
   pass the open window and a conversation to show between its copies). The
   bar also writes the conversations in short to shared `"quoterm.mail.peers"`
   (each one's agent, unread count, time, first line and labels; never the
-  letters) when they change, for the `bots` panel. Your
+  letters) when they change, for the `bots` panel, and the latest 50 letters
+  between anyone to shared `"quoterm.mail.letters"` (`{ letters: [{ id, from,
+  to, at }] }`, oldest first, never the text or the core's notices), for the
+  `office`. Your
   own layout: add `{ "id": "mail", "type": "block", "size": { "px": 52 },
   "content": { "mod": "mail" } }` beside your status bar. A core without mail
   shows nothing. A Quoterm started inside a core terminal (with
@@ -1122,6 +1126,42 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   "content": { "mod": "items" } }` beside your status bar, and
   `"cmd-shift-i": "mod.open:items"` (`ctrl-shift-i` off macOS) to your keys. A core without items shows
   nothing.
+
+- `office` (Quoterm): the person's bots and agents as little people in a
+  pixel-art office (the art is Pixel Office's, MIT). Where someone stands
+  says what they do: working, at their desk typing; blocked, or with an item
+  that needs the person (`qc item ls`), in the queue at the person's desk on
+  the right with a "!" (blocked) or "?" (an item) over the head; idle or done,
+  in the lounge on the left (sofa, cooler, coffee); a bot with nothing running
+  is away, its desk empty. Everyone keeps their desk; a bot's desk has its
+  avatar and name on the wall, and an agent's helpers (agents it started)
+  sit small by its desk. A letter (shared `"quoterm.mail.letters"` from the
+  `mail` bar) flies as an envelope from the sender to the reader, the
+  person's desk being the person, the door anyone not shown. A click on
+  someone shows their terminal (`pane.focus`, else `terminal.peek`), on a
+  bot's name or face its card, on the person's desk the Items window; hover
+  says the status, for how long and the space. In the `main` layout it is
+  the strip above the status bar (block `office`, ▾ folds it to a bar with the
+  counts, a click on the bar opens it again) or a tab in the right panel
+  (block `office-panel`, an Office button beside Files and Changes); the
+  palette's Office, `mod.open {name: "office"}` and Cmd-Shift-O /
+  Ctrl-Shift-Y open it as a window; `office.open-<key>` (`bot:<id>` or a
+  terminal's address), `office.card-<id>`, `office.fold` and `office.unfold`
+  do what the clicks do. Settings → Office, shared
+  `"quoterm.office"`: `{ "enabled": true, "place": "bottom" | "right",
+  "scale": 1 | 2 | 3, "spaces": "current" | "all", "who": "all" | "bots" }`
+  (the defaults: on, the strip, 2×, the shown space, everyone); a change
+  applies at once and stays. Agents of other spaces show only with `"spaces":
+  "all"`; a bot outside every space always shows. It asks the core
+  (`qc bots --json`, `qc item ls --json`) every 5 s and moves only while the
+  window is visible and it is on screen (not folded, hidden or behind
+  another tab); then nothing is asked and nothing is drawn but still pictures.
+  Bots' pictures are copied to `.office/avatars/`. Your own layout: add `{
+  "id": "office", "type": "block", "size": { "px": 120 }, "content": { "mod":
+  "office", "props": { "place": "bottom" } } }` above your status bar and `{
+  "id": "office-panel", "type": "block", "content": { "mod": "office",
+  "props": { "place": "right" } } }` to `panel-body`'s children, and
+  `"cmd-shift-o": "mod.open:office"` (`ctrl-shift-y` off macOS) to your keys.
 
 - `bots` (Quoterm): the person's bots, as Orca lists its bots above the
   projects. With a core that lists its bots (`qc bots`), the bots are

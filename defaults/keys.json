@@ -51,6 +51,7 @@
     "ctrl-shift-k": "mod.open:picker",
     "ctrl-shift-m": "mod.open:mail",
     "ctrl-shift-i": "mod.open:items",
+    "ctrl-shift-y": "mod.open:office",
     "ctrl-shift-p": "app.palette",
     "ctrl-,": "app.settings",
     "ctrl-shift-o": "pane.split:right",

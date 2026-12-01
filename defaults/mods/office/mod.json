@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Office",
+  "overlay": { "kind": "window", "key": "office", "width": 960, "height": 300 },
+  "palette": [{ "title": "Office", "command": "mod.open", "args": { "name": "office" }, "words": "pixel office bots agents people офис пиксельный" }]
+}

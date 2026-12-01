@@ -158,7 +158,7 @@ test("the shipped main layout has both places, the left one above the projects",
   assert.deepEqual(lists.children.map((c) => c.id), ["bots", "spaces", "agents"]);
   assert.deepEqual(find(main, "bots").content, { mod: "bots", props: { place: "left" } });
   assert.ok(!find(main, "bots").hidden, "shown by default");
-  assert.deepEqual(find(main, "panel-body").children.map((c) => c.id), ["files", "changes", "bots-panel"]);
+  assert.deepEqual(find(main, "panel-body").children.map((c) => c.id), ["files", "changes", "bots-panel", "office-panel"]);
   assert.deepEqual(find(main, "bots-panel").content, { mod: "bots", props: { place: "right" } });
   assert.deepEqual(placeCommands(main, null), [], "a clean config needs no command to show the bots on the left");
 });

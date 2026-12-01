@@ -63,6 +63,10 @@ export function parseResult(r) {
 }
 
 export const list = () => mail(["ls", "--mailbox", "owner"]);
+/** Every mailbox (`--all`): the bar reads the owner's mail and the office's summary of letters from one look. */
+export const listAll = () => mail(["ls", "--all"]);
+/** A core from before `--all` refuses the flag: the bar then reads the owner's mailbox alone. */
+export const noAll = (r) => !r.ok && (r.kind === "usage" || /--all|unexpected argument/i.test(r.error ?? ""));
 export const ack = (ids) => mail(["ack", ...ids]);
 export const send = (to, text, within) => mail(["send", ...(within ? ["--in", within] : [])], [to, text]);
 export const reply = (id, text) => mail(["reply"], [id, text]);
