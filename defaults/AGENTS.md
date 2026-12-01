@@ -1152,8 +1152,10 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   whom and when, never the text) and ? the legend. Pins are shared
   `"quoterm.office.pins"` (`{ "<key>": "<desk>" }`, desks `d<n>` or
   `QA-<n>`); a pinned desk waits for its person. Looks are shared
-  `"quoterm.office.looks"` (`{ "<key>": { "character": "person" |
-  "furries:fox" | …, "coat", "accessory" } }`), chosen in the Look window
+  `"quoterm.office.looks"` (`{ "<key>": { "character": "" (a person) |
+  "furries:fox" | … (61 from Pixel Office's skin packs), "coat", "skin",
+  "hair", "hairStyle", "outfit", "pants", "accessory" } }`, indexes as in
+  `art/looks.js` `LOOK_OPTIONS`), chosen in the Look window
   (the card's Look, the bot card's Office look, `office.look-<id>`); the
   bot's avatar stays on its plate. Keys: `bot:<id>` for a bot, else the
   terminal's address. In the `main` layout it is

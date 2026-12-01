@@ -11,7 +11,7 @@
 // Office (shared "quoterm.office", lib/place.js) says which of the first two
 // shows. Nothing moves and nothing is asked of the core while the window or
 // the block isn't on screen.
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { ScrollHandle, h_flex } from "gpui-base";
 import { agents, checking, closeOverlay, home, layout, nextCommand, openOverlay, props, qc, run, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import * as core from "./lib/core.js";
@@ -22,7 +22,9 @@ import { MAIL_LETTERS, counts, describe, flights, people } from "./lib/model.js"
 import { PINS, cleanPins, pin, plan, swap, unpin } from "./lib/seating.js";
 import { LEGEND, logRows } from "./lib/maillog.js";
 import { cardOf, loadBot } from "./lib/card.js";
-import { ACCESSORIES, CHARACTERS, LOOKS_KEY, applyLooks, cleanLook, lookChoice, lookIndex } from "./lib/looks.js";
+import { LOOKS_KEY, LOOK_OPTIONS, applyLooks, cleanLook, lookOf } from "./lib/looks.js";
+import { figure as drawLook, typeHands } from "./art/looks.js";
+import { ATLAS } from "./art/sprites.js";
 import { anchor, figures, layout as lay } from "./lib/scene.js";
 
 /** How often the office asks the core for bots and items: the mail bar's pace, a bit slower. */
@@ -369,6 +371,11 @@ export default class Office extends View {
         .on_click((_e, cx) => this.openPerson(p, cx))
         .on_mouse_move((e) => { this.hoverAt = e.position; })
         .on_hover((on, cx) => this.hover(p, on, cx));
+      if (p?.lookChoice) {
+        // A look the person chose: the art's layers (art/looks.js), in the same pose.
+        const [pose, facing] = posed(n.sprite);
+        if (!live) return el.child(figureEl(p.lookChoice, pose, facing, s));
+      }
       if (!live) return el.child(image(SPRITE(n.sprite)).size_full());
       const glide = el.transition("left", { duration: WALK_MS, easing: "linear" }).transition("top", { duration: WALK_MS, easing: "linear" });
       const pose = this.pose(n, p, s);
@@ -376,8 +383,9 @@ export default class Office extends View {
         // On the way: the walking picture, swapped for the pose when it gets
         // there, once, natively; nothing keeps running after.
         const m = this.moves.get(n.key);
+        const walker = p?.lookChoice ? figureEl(p.lookChoice, "walk", n.walk.endsWith("left0") ? "left" : "right", s) : image(SPRITE(n.walk));
         return glide
-          .child(image(SPRITE(n.walk)).id(`o-walk-${m?.seq}`).absolute().size_full()
+          .child(walker.id(`o-walk-${m?.seq}`).absolute().size_full()
             .opacity(0).transition("opacity", { duration: 80, delay: WALK_MS, from: 1 }))
           .child(pose.id(`o-arrive-${m?.seq}`).opacity(1).transition("opacity", { duration: 80, delay: WALK_MS, from: 0 }));
       }
@@ -414,6 +422,17 @@ export default class Office extends View {
    *  one step and nothing on the other): a redraw every TYPE_MS, not 30 a second. */
   pose(n, p, s) {
     const box = div().absolute().size_full();
+    if (p?.lookChoice) {
+      // A chosen look typing: the art's picture without what moves, and the
+      // hands (each part in its colour) taking turns with `.frames`, as below.
+      const hands = n.anim === "type" ? typeHands(p.lookChoice, "down") : null;
+      if (!hands) return box.child(figureEl(p.lookChoice, ...posed(n.sprite), s));
+      const parts = hands.parts.flatMap((part, k) => part.steps.flatMap((step, i) => step.map(([x, y, w, h]) =>
+        div().id(`o-hand-${n.key}-${k}-${i}-${x}-${y}`).absolute().left(x * s).top(y * s).w(w * s).h(h * s).overflow_hidden()
+          .font_family("JetBrains Mono").text_size((h + 3) * s).line_height(`${h * s}px`).text_color(part.color)
+          .frames(part.steps.map((_st, j) => (j === i ? BLOCK.repeat(Math.max(1, w)) : "")), TYPE_MS))));
+      return box.child(layersEl(hands.base, s)).children(parts);
+    }
     if (n.anim !== "type") return box.child(image(SPRITE(n.sprite)).size_full());
     const color = HANDS[p.look] ?? "#f2c196";
     const hands = HAND_STEPS.flatMap((step, i) => step.map(([x, y]) =>
@@ -528,7 +547,7 @@ export default class Office extends View {
       const rows = LEGEND.map((l, i) => h_flex().id(`office-legend-${i}`).gap(10).py(4).items_center()
         .child(div().flex_none().w(34).h(34).flex().items_center().justify_center()
           .child(l.sprite ? image(SPRITE(l.sprite)).w(l.sprite.startsWith("p") ? 21 : 30).h(l.sprite.startsWith("p") ? 34 : 24) : div().px(4).rounded(3).bg("#6e5d4e").text_color("#f3ead8").text_size(10).child(l.badge)))
-        .child(div().flex_1().text_color(t.foreground).child(l.text)));
+        .child(div().flex_1().min_w(0).text_color(t.foreground).child(l.text)));
       return this.frame(t, "office-legend-window", "What the office shows", div().flex().flex_col().children(rows));
     }
     const rows = logRows(shared(MAIL_LETTERS)?.letters, everyone, Date.now());
@@ -583,34 +602,44 @@ export default class Office extends View {
   lookView(t, everyone) {
     const p = everyone.find((x) => x.key === this.lookKey);
     const saved = shared(LOOKS_KEY)?.[this.lookKey] ?? null;
-    const now = cleanLook(this.lookDraft ?? saved ?? lookChoice(p?.look ?? 0));
+    const now = cleanLook(this.lookDraft ?? saved ?? lookOf(this.lookKey), lookOf(this.lookKey));
+    const o = LOOK_OPTIONS;
     const set = (patch) => {
-      const next = cleanLook({ ...now, ...patch });
+      const next = cleanLook({ ...now, ...patch }, lookOf(this.lookKey));
       this.lookDraft = next;
       setShared(LOOKS_KEY, { ...(shared(LOOKS_KEY) ?? {}), [this.lookKey]: next });
     };
-    const chip = (id, label, on, onClick) => div().id(id).px(8).py(4).rounded(5).cursor_pointer().text_size(11.5)
+    const stop = (_e, cx) => cx.stop_propagation();
+    const chip = (id, label, on, onClick) => div().id(id).px(8).py(3).rounded(5).cursor_pointer().text_size(11.5)
       .bg(on ? t.solid : t.chrome).text_color(on ? t.solid_foreground : t.foreground).hover((st) => st.opacity(0.85))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(onClick).child(label);
-    const character = CHARACTERS.find((c) => c.id === now.character);
-    const look = lookIndex(now);
-    const body = div().flex().flex_col().gap(10)
+      .on_mouse_down("left", stop).on_click(onClick).child(label);
+    const swatch = (id, color, on, onClick) => div().id(id).size(20).rounded(4).cursor_pointer().bg(color).border(2).border_color(on ? t.foreground : t.border)
+      .on_mouse_down("left", stop).on_click(onClick);
+    const row = (title, items) => [div().font_semibold().pt(4).child(title), h_flex().gap(4).flex_wrap().children(items)];
+    const groups = [...new Set(o.characters.map((c) => c.group))];
+    const character = o.characters.find((c) => c.id === now.character) ?? null;
+    const body = div().flex().flex_col().gap(6)
       .child(h_flex().gap(16).items_end()
-        .child(image(SPRITE(`p${look}-stand`)).w(64).h(104))
-        .child(image(SPRITE(`p${look}-type0`)).w(64).h(104))
-        .child(div().flex_1().text_color(t.muted).child(saved ? "Chosen by you. Its avatar stays on its plate." : "Picked by its name until you choose.")))
-      .child(div().font_semibold().child("Character"))
-      .child(h_flex().gap(4).flex_wrap().children(CHARACTERS.map((c) => chip(`office-look-char-${c.id}`, c.name, c.id === now.character, () => set({ character: c.id, coat: c.coats[0].id })))))
-      .child(div().font_semibold().child("Coat"))
-      .child(h_flex().gap(4).flex_wrap().children(character.coats.map((c) => chip(`office-look-coat-${c.id}`, c.name, c.id === now.coat, () => set({ coat: c.id })))))
-      .when(now.character === "person", (el) => el.child(div().font_semibold().child("Accessory"))
-        .child(h_flex().gap(4).flex_wrap().children(ACCESSORIES.map((a) => chip(`office-look-acc-${a.id}`, a.name, a.id === now.accessory, () => set({ accessory: a.id }))))))
-      .when(Boolean(saved), (el) => el.child(chip("office-look-reset", "Back to the one by name", false, () => {
+        .child(figureEl(now, "stand", "down", 4))
+        .child(figureEl(now, "type", "down", 4))
+        .child(figureEl(now, "walk", "right", 4))
+        .child(div().flex_1().text_color(t.muted).child(saved ? "Chosen by you. A bot's avatar stays on its plate." : "Picked by its name until you choose.")))
+      .children(row("Character", [chip("office-look-char-person", "Person", !now.character, () => set({ character: "", coat: "" }))]))
+      .children(groups.flatMap((g) => [div().text_color(t.muted).text_size(11).child(g),
+        h_flex().gap(4).flex_wrap().children(o.characters.filter((c) => c.group === g).map((c) => chip(`office-look-char-${c.id}`, c.name, c.id === now.character, () => set({ character: c.id, coat: c.coats[0].id }))))]))
+      .when(Boolean(character), (el) => el.children(row("Coat", character.coats.map((k) => chip(`office-look-coat-${k.id}`, k.name, k.id === now.coat, () => set({ coat: k.id }))))))
+      .when(!character, (el) => el
+        .children(row("Skin", o.skins.map((c, i) => swatch(`office-look-skin-${i}`, c, i === now.skin, () => set({ skin: i })))))
+        .children(row("Hair", o.hairs.map((c, i) => swatch(`office-look-hair-${i}`, c, i === now.hair, () => set({ hair: i })))))
+        .children(row("Hair style", o.hairStyles.map((h) => chip(`office-look-style-${h.id}`, h.name, h.id === now.hairStyle, () => set({ hairStyle: h.id })))))
+        .children(row("Shirt", o.outfits.map((c, i) => swatch(`office-look-shirt-${i}`, c[0], i === now.outfit, () => set({ outfit: i }))))))
+      .children(row("Accessory", o.accessories.map((a) => chip(`office-look-acc-${a.id}`, a.name, a.id === now.accessory, () => set({ accessory: a.id })))))
+      .when(Boolean(saved), (el) => el.child(div().pt(6).child(chip("office-look-reset", "Back to the one by name", false, () => {
         const all = { ...(shared(LOOKS_KEY) ?? {}) };
         delete all[this.lookKey];
         this.lookDraft = null;
         setShared(LOOKS_KEY, all);
-      })));
+      }))));
     return this.frame(t, "office-look-window", `How ${p?.name ?? this.lookKey} looks in the office`, body);
   }
 
@@ -630,6 +659,28 @@ export default class Office extends View {
 }
 
 const LOUNGE_HINT = 120;
+
+/** The pose and facing an old picture's name says: "p3-type0" → ["type", "down"]. */
+function posed(sprite) {
+  const m = /-(walk-(left|right)0|type0|typebase|sofa|stand|wait|read|mini)$/.exec(String(sprite));
+  if (!m) return ["stand", "down"];
+  if (m[2]) return ["walk", m[2]];
+  return [m[1].startsWith("type") ? "type" : m[1], "down"];
+}
+
+/** A look drawn by the art's masks (art/looks.js `figure`), `s` px per art px. */
+function figureEl(look, pose, facing, s) {
+  return layersEl(drawLook(look, pose, facing, pose === "walk" ? 1 : 0), s);
+}
+
+/** Masks stacked in a figure's box: each a piece of an atlas, painted its colour. */
+function layersEl(layers, s) {
+  return div().relative().w(16 * s).h(26 * s).flex_none().children(layers.map((l) => {
+    const [W, H] = ATLAS?.[l.a] ?? [l.w + l.sx, l.h + l.sy];
+    return div().absolute().left(l.x * s).top(l.y * s).w(l.w * s).h(l.h * s).overflow_hidden()
+      .child(svg(`mods/office/sprites/${l.a}`).absolute().left(-l.sx * s).top(-l.sy * s).w(W * s).h(H * s).text_color(l.c));
+  }));
+}
 
 function hideCard() {
   if (hoverCard.id) closeOverlay(hoverCard.id);

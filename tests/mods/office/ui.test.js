@@ -127,18 +127,32 @@ test("pins and swaps: the strip keeps them in shared quoterm.office.pins and sea
   assert.deepEqual(host.overlays.at(-1).props, { look: "bot:cto" });
 });
 
-test("the look picker: a character, a coat, an accessory, kept in quoterm.office.looks; the office draws it", async () => {
+test("the look picker: a character and its coat, a person's colours, an accessory, kept in quoterm.office.looks; the office draws it", async () => {
   world();
   const picker = await start({ overlay: "o3", look: "bot:cto" });
   byId(picker.draw(), "office-look-char-furries:fox").handlers.on_click({}, fakeCx());
-  assert.deepEqual(host.shared["quoterm.office.looks"], { "bot:cto": { character: "furries:fox", coat: "red", accessory: "none" } });
-  assert.equal(byId(picker.draw(), "office-look-acc-cap"), null, "accessories are for people");
+  assert.equal(host.shared["quoterm.office.looks"]["bot:cto"].character, "furries:fox");
+  assert.equal(byId(picker.draw(), "office-look-skin-0"), null, "a character has coats, not skin");
+  const coat = calls(picker.draw(), "id").map((c) => c.args[0]).filter((id) => String(id).startsWith("office-look-coat-"))[1];
+  byId(picker.draw(), coat).handlers.on_click({}, fakeCx());
+  assert.equal(`office-look-coat-${host.shared["quoterm.office.looks"]["bot:cto"].coat}`, coat);
+  byId(picker.draw(), "office-look-acc-cap").handlers.on_click({}, fakeCx());
+  assert.equal(host.shared["quoterm.office.looks"]["bot:cto"].accessory, "cap");
   byId(picker.draw(), "office-look-char-person").handlers.on_click({}, fakeCx());
-  byId(picker.draw(), "office-look-acc-headphones").handlers.on_click({}, fakeCx());
-  assert.deepEqual(host.shared["quoterm.office.looks"]["bot:cto"], { character: "person", coat: "blue", accessory: "headphones" });
+  byId(picker.draw(), "office-look-skin-2").handlers.on_click({}, fakeCx());
+  byId(picker.draw(), "office-look-style-3").handlers.on_click({}, fakeCx());
+  const look = host.shared["quoterm.office.looks"]["bot:cto"];
+  assert.deepEqual([look.character, look.skin, look.hairStyle, look.accessory], ["", 2, 3, "cap"]);
+  // The office draws the chosen look with the art's masks; others keep their picture.
   const s = await start();
-  const sprite = calls(byId(s.draw(), "o-p-bot:cto"), "child").flatMap((c) => c.args).map((a) => a?.args?.[0]).find((x) => typeof x === "string");
-  assert.ok(String(JSON.stringify(nodeOf(draw(s.view, s.cx)))).includes("p3-"), `the chosen look (picture 3) is drawn: ${sprite}`);
+  const tree = s.draw();
+  const masks = calls(byId(tree, "o-p-bot:cto"), "child").filter((c) => c.args[0]?.kind === "svg" || JSON.stringify(c.args[0] ?? "").includes("mods/office/sprites/a/"));
+  assert.ok(masks.length > 0, "the bot is drawn in masks");
+  assert.ok(!JSON.stringify(byId(tree, "o-p-t3")).includes("mods/office/sprites/a/"), "the rest keep their pictures");
+  // At work, its hands take turns natively: a few glyphs step, nothing loops, no timer.
+  const hands = calls(byId(tree, "o-p-bot:cto"), "frames");
+  assert.ok(hands.length >= 2, "its hands step with .frames");
+  assert.ok(hands.every((h) => h.args[1] === 400));
   byId(picker.draw(), "office-look-reset").handlers.on_click({}, fakeCx());
   assert.deepEqual(host.shared["quoterm.office.looks"], {});
 });

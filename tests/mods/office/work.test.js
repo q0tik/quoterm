@@ -8,7 +8,8 @@ import { PINS, ZONE_ROLES, cleanPins, parseDesk, pin, plan, roleOf, swap, unpin 
 import { layout } from "../../../defaults/mods/office/lib/scene.js";
 import { LEGEND, LOG_MAX, endName, logRows } from "../../../defaults/mods/office/lib/maillog.js";
 import { cardOf, loadBot, needsYou } from "../../../defaults/mods/office/lib/card.js";
-import { CHARACTERS, applyLooks, cleanLook, lookChoice, lookIndex } from "../../../defaults/mods/office/lib/looks.js";
+import { LOOK_OPTIONS, applyLooks, cleanLook, lookOf } from "../../../defaults/mods/office/lib/looks.js";
+import { defaultLook, figure } from "../../../defaults/mods/office/art/looks.js";
 import { SPRITES } from "../../../defaults/mods/office/art/sprites.js";
 
 const T = (address, extra = {}) => ({ address, state: "live", status: "idle", program: { agent: true, name: "Claude Code" }, labels: {}, ...extra });
@@ -155,13 +156,21 @@ test("the card asks the core for a bot's conversation and last answer, and lives
   assert.deepEqual(await loadBot("cto", async () => ({ code: 1, stdout: "", stderr: "unknown command" })), { chat: null, last: null });
 });
 
-test("looks: a choice made valid, mapped to the nearest picture, applied over the one by name", () => {
-  assert.deepEqual(cleanLook({ character: "furries:fox", coat: "blue", accessory: "cap" }), { character: "furries:fox", coat: "red", accessory: "none" });
-  assert.deepEqual(cleanLook(null), { character: "person", coat: "blue", accessory: "none" });
-  for (let i = 0; i < 16; i += 1) assert.equal(lookIndex(lookChoice(i)), i, `picture ${i} is its own choice`);
-  assert.equal(lookIndex({ character: "person", accessory: "headphones" }), 3);
-  assert.equal(lookIndex({ character: "costumes:knight" }), 14);
+test("looks: Pixel Office's characters in their coats, a person's colours, an accessory over either; applied over the one by name", () => {
+  assert.ok(LOOK_OPTIONS.characters.length >= 61, "every character of the skin packs");
+  const fox = cleanLook({ character: "furries:fox", coat: "nope", accessory: "cap", skin: 99 }, defaultLook("x"));
+  assert.equal(fox.character, "furries:fox");
+  assert.equal(fox.coat, LOOK_OPTIONS.characters.find((c) => c.id === "furries:fox").coats[0].id, "an unknown coat: its first");
+  assert.equal(fox.accessory, "cap", "an accessory goes over a character too");
+  assert.equal(fox.skin, defaultLook("x").skin, "a bad index keeps the one by name");
+  assert.deepEqual(cleanLook({ character: "nobody", accessory: "crown?" }).character, "");
+  assert.equal(cleanLook({ accessory: "crown?" }).accessory, "none");
+  assert.deepEqual(lookOf("bot:cto"), cleanLook(defaultLook("bot:cto"), defaultLook("bot:cto")));
   const list = applyLooks([P("a", { look: 2 }), P("b", { look: 5 })], { a: { character: "furries:fox" } });
-  assert.deepEqual(list.map((p) => [p.look, Boolean(p.chosen)]), [[9, true], [5, false]]);
-  assert.ok(CHARACTERS.length >= 9);
+  assert.equal(list[0].lookChoice.character, "furries:fox");
+  assert.equal(list[0].chosen, true);
+  assert.equal(list[1].lookChoice, undefined);
+  // The art draws any of them, in every pose the office uses.
+  for (const pose of ["stand", "type", "sofa", "wait", "read", "walk"]) assert.ok(figure(fox, pose, "down", 0).length > 0, pose);
+  assert.notDeepEqual(figure(fox, "stand"), figure(cleanLook({ ...fox, accessory: "none" }), "stand"), "the accessory shows");
 });
