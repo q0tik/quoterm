@@ -26,12 +26,21 @@ picture there was drawn for that project; no third-party sprites or fonts.
 - `things.ts`: every type of the catalog in the sizes the offices use, every
   facing, built-in variant, state (screen on, papers, lit, at work, occupied,
   night with 4 city seeds, a window into the next room, the glow pass) and
-  ambient frame (looped, 12 at most), and the decor variants of the packs.
+  ambient frame (its real period up to 140 frames; 24 for twinkles by a hash), and the decor variants of the packs.
 - `extras.ts`: floor and wall tiles, doors, screens (7 kinds × 48 frames),
   signs, clouds, the 3 × 5 font, the clock's hands, the animals.
+- `rig.ts`: for packs read while the mod runs. Every picture key is drawn once
+  with a probe character and probe accessories (each part pixel labelled with
+  its place), and the plugin's paint calls are cut into segments: body (masks),
+  a part of the character, the accessory view, each with the shift (and mirror)
+  that lays it. `art/looks.js` paints a pack's rows by these, so any character or
+  accessory in the plugin's format is drawn as the plugin draws it.
 - `build.ts` writes the atlases and `art/data/*.js`, whole pictures of the
   offices' furniture in both themes (`sprites/img/`, at most 4 frames), the
   lamp glow, and the pictures the mod used before (`legacy.ts`).
+- `art.test.ts` also draws all 61 built-in characters in every coat, and
+  people, with accessories given as their packs' JSON, the pack way, and
+  compares them with the plugin; and species objects for the animals.
 - `art.test.ts` draws every picture with the mod's own `art/*.js` from the
   atlas files and compares it with the plugin, pixel for pixel; checks that
   two builds give the same bytes, the same as in the repo; and that the mod

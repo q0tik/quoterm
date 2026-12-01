@@ -119,6 +119,52 @@ describe('figures', async () => {
     expect(still).toBeGreaterThan(nulls)
   })
 
+  test('from a pack\'s JSON while the mod runs: every character and accessory, as the plugin draws them', async () => {
+    const accPack = (await import('./src/skins/accessories.json')).default
+    const accRaw = new Map(accPack.accessories.map((a: { id: string }) => [a.id, a]))
+    let n = 0
+    for (const pack of ['robots', 'furries', 'costumes', 'creatures', 'fantasy', 'professions']) {
+      const raw = (await import(`./src/skins/${pack}.json`)).default
+      for (const c of raw.characters) c.coats.forEach((coat: { id: string }, ci: number) => {
+        const id = `${pack}:${c.id}`
+        const key = `rig-${id}-${ci}`
+        const acc = wears[(n + ci) % wears.length]
+        // Objects: drawn the pack way (rows), not from the atlases.
+        const look = { ...Looks.defaultLook(key), character: { ...c, id }, coat: coat.id, accessory: acc === 'none' ? 'none' : accRaw.get(acc) }
+        for (const k of KEYS) {
+          const want = plugin(key, { ...look, character: id, accessory: acc } as never, k)
+          const got = draw(Looks.figure(look as never, k.pose, k.facing, k.frame) as Layer[], k.pose === 'mini' ? 10 : 16, k.pose === 'mini' ? 16 : 26)
+          if (!same(got, want)) throw new Error(`pack way: ${id}/${coat.id}/${acc} ${k.key} differs`)
+        }
+        n += 1
+      })
+    }
+    // People with a pack's accessory.
+    for (let i = 0; i < 70; i += 1) {
+      const key = `rp-${i}`
+      const acc = wears[1 + (i % (wears.length - 1))]
+      const look = { ...Looks.defaultLook(key), hairStyle: i % 5, accessory: accRaw.get(acc) }
+      for (const k of KEYS) {
+        const want = plugin(key, { ...look, accessory: acc } as never, k)
+        const got = draw(Looks.figure(look as never, k.pose, k.facing, k.frame) as Layer[], k.pose === 'mini' ? 10 : 16, k.pose === 'mini' ? 16 : 26)
+        if (!same(got, want)) throw new Error(`pack way: person ${look.hairStyle} ${acc} ${k.key} differs`)
+      }
+    }
+    expect(n).toBe(137)
+  })
+
+  test('addPack: a pack that leaves a built-in character as it is keeps the atlases; one that changes it is drawn from the pack', async () => {
+    const raw = (await import('./src/skins/furries.json')).default
+    Looks.addPack('furries', raw)
+    const fox = { ...Looks.defaultLook('x'), character: 'furries:fox', coat: 'red' }
+    const atlasLayers = Looks.figure(fox, 'stand').length
+    const changed = { ...raw, characters: raw.characters.map((c: { id: string; head: { front: string[] } }) => (c.id === 'fox' ? { ...c, head: { ...c.head, front: c.head.front.map(() => '............') } } : c)) }
+    Looks.addPack('furries', changed)
+    expect(Looks.figure(fox, 'stand').length).not.toBe(atlasLayers)
+    Looks.addPack('furries', raw)
+    expect(Looks.figure(fox, 'stand').length).toBe(atlasLayers)
+  })
+
   test('a bot\'s default look is the plugin\'s', () => {
     for (let i = 0; i < 200; i += 1) {
       const key = `k${i}`
@@ -161,7 +207,7 @@ describe('furniture', () => {
           }, Math.max(w, h) * 16 + 64)
           setPalette()
           const wantPx = want.px.some(Boolean) ? want : null
-          const gotPx = draw(got.layers as Layer[], want.w, want.h, want.ox, want.oy)
+          const gotPx = draw(got.layers as Layer[], want.w, want.h, want.ox - got.ox, want.oy - got.oy)
           if (wantPx && !same(gotPx, want.px)) throw new Error(`${theme} ${t.type} ${w}x${h} ${facing} ${variant} ${JSON.stringify(state)} differs`)
           if (!wantPx && got.layers.length) throw new Error(`${theme} ${t.type} ${JSON.stringify(state)}: the plugin draws nothing`)
           n += 1
@@ -183,7 +229,7 @@ describe('furniture', () => {
         if (t.mount === 'wall') return A.drawWallItem(p, item, { lit: true })
         A.drawFurniture(p, item, { lit: true })
       }), Math.max(t.w, t.h) * 16 + 64)
-      if (!same(draw(got.layers as Layer[], want.w, want.h, want.ox, want.oy), want.px)) throw new Error(`${v.id} differs`)
+      if (!same(draw(got.layers as Layer[], want.w, want.h, want.ox - got.ox, want.oy - got.oy), want.px)) throw new Error(`${v.id} differs`)
     }
   })
 
@@ -221,14 +267,15 @@ describe('furniture', () => {
   test('signs, clouds, the font, the clock', () => {
     const bubble = Things.mark('bubble/!', '#ff0000')!
     const want = paintBox((p) => A.drawBubble(p, '!', '#ff0000'), A.BUBBLE_W, A.BUBBLE_H)
-    expect(same(draw(bubble.layers as Layer[], A.BUBBLE_W, A.BUBBLE_H), want.px)).toBe(true)
+    expect(same(draw(bubble.layers as Layer[], A.BUBBLE_W, A.BUBBLE_H, -bubble.ox, -bubble.oy), want.px)).toBe(true)
     for (const [w, k] of [[3, 12], [0, 0], [120, 7]]) {
       const want2 = paint((p) => A.drawNoticeNumbers(p, w, k), 64)
       expect(same(draw(Things.noticeNumbers(w, k) as Layer[], want2.w, want2.h, want2.ox, want2.oy), want2.px)).toBe(true)
     }
     for (const icon of ['coffee', 'talk', 'dots', 'laugh', 'chart', 'fish']) {
       const want3 = paintBox((p) => A.drawCloud(p, icon), A.CLOUD_W, A.CLOUD_H)
-      expect(same(draw(Things.mark(`cloud/${icon}`)!.layers as Layer[], A.CLOUD_W, A.CLOUD_H), want3.px)).toBe(true)
+      const cloud = Things.mark(`cloud/${icon}`)!
+      expect(same(draw(cloud.layers as Layer[], A.CLOUD_W, A.CLOUD_H, -cloud.ox, -cloud.oy), want3.px)).toBe(true)
     }
     const want4 = paint((p) => A.drawClockHands(p, 3, 40), 32)
     expect(same(draw(Things.clockHands(15, 42) as Layer[], want4.w, want4.h, want4.ox, want4.oy), want4.px)).toBe(true)
@@ -250,6 +297,8 @@ describe('animals', () => {
           if (c) p(facing === 'left' ? sp.w - 1 - x : x, y, 1, 1, c)
         })), sp.w, sp.h)
         if (!same(draw(got.layers as Layer[], sp.w, sp.h), want.px)) throw new Error(`${species} ${coat.id} ${pose} ${f} ${facing} differs`)
+        const fromJson = Animals.animal(sp, coat.id, pose, f, facing)!
+        if (!same(draw(fromJson.layers as Layer[], sp.w, sp.h), want.px)) throw new Error(`species object ${species} ${coat.id} ${pose} ${f} ${facing} differs`)
       }
     }
   })

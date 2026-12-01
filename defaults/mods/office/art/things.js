@@ -60,6 +60,9 @@ export function stateKey(type, state = {}) {
 
 const phaseOf = (state) => state.phase ?? (state.night ? "night" : "day");
 
+/** Layers moved so their (0, 0) is the picture's frame (ox, oy), not the thing's own. */
+const framed = (layers, ox, oy) => (ox || oy ? layers.map((l) => ({ ...l, x: l.x - ox, y: l.y - oy })) : layers);
+
 function picLayers(name, ctx, dx = 0, dy = 0, out = []) {
   const i = NAMES[name];
   if (i === undefined) return null;
@@ -83,7 +86,8 @@ function locate(item, state, theme, variant) {
 }
 
 /**
- * A piece of furniture: { w, h, ox, oy, layers } (its box from the footprint's top-left, art px).
+ * A piece of furniture: { w, h, ox, oy, layers }: its picture's box from the footprint's top-left
+ * (art px), and the layers from that box's corner (ox, oy), as the scene draws a picture.
  * `item`: { type, w, h, facing, variant } as in the map; `state`: { screenOn, papers, lit, active,
  * occupied, glowOnly, night, seed, inside, beyond, frame, phase }; `theme`: "day", "loft" or a
  * theme object; `variant`: a decor choice (see variantOf), over item.variant.
@@ -98,7 +102,8 @@ export function thing(item, state = {}, theme = "day", variant = undefined) {
   // A pack's own sprite that is not built in: its runs of colour, as the plugin's drawSprite.
   if (v.sprite && !v.pack) {
     const layers = spriteLayers(v.sprite, w * 16, h * 16, ctx, !!state.glowOnly);
-    return { w: v.sprite.w, h: v.sprite.h, ox: Math.floor((w * 16 - v.sprite.w) / 2), oy: h * 16 - v.sprite.h, layers };
+    const ox = Math.floor((w * 16 - v.sprite.w) / 2), oy = h * 16 - v.sprite.h;
+    return { w: v.sprite.w, h: v.sprite.h, ox, oy, layers: framed(layers, ox, oy) };
   }
   const n = t.frames[`${size}|${key}|${st}`] ?? 1;
   const f = (((state.frame ?? 0) % n) + n) % n;
@@ -107,7 +112,7 @@ export function thing(item, state = {}, theme = "day", variant = undefined) {
   if (!pic) return null;
   const papers = Math.min(12, state.papers ?? 0);
   if (type === "desk" && papers > 1) picLayers(`papers/${w}|${facing}|${key}|${state.screenOn ? 1 : 0}|${papers}`, ctx, 0, 0, layers);
-  return { w: pic[2], h: pic[3], ox: pic[0], oy: pic[1], layers };
+  return { w: pic[2], h: pic[3], ox: pic[0], oy: pic[1], layers: framed(layers, pic[0], pic[1]) };
 }
 
 /**
@@ -173,9 +178,10 @@ export function screen(kind, rect, frame = 0, theme = "day") {
  * "notice/signs", "glyph/<ch>", "clock/<h>.<m>". `color` fills what the caller picks (a sign's, a band's).
  */
 export function mark(name, color = "#e05a4f", theme = "day") {
+  // Layers from the picture's corner (ox, oy), as thing().
   const layers = [];
   const pic = picLayers(name, { palette: palette(theme), look: { color } }, 0, 0, layers);
-  return pic ? { w: pic[2], h: pic[3], ox: pic[0], oy: pic[1], layers } : null;
+  return pic ? { w: pic[2], h: pic[3], ox: pic[0], oy: pic[1], layers: framed(layers, pic[0], pic[1]) } : null;
 }
 
 /** Width of a text in the 3 × 5 font (digits, "+" and the letters of «СДАЁТСЯ»). */
@@ -192,11 +198,19 @@ export function text(str, x, y, color, theme = "day") {
   return out;
 }
 
-/** The wall clock's hands (over the clock's own picture), from the time, every five minutes. */
+/** The wall clock's hands (over the clock's own picture), from the time, every five minutes; layers from the clock's (0, 0), as screen(), text() and noticeNumbers(). */
 export function clockHands(hours, minutes, theme = "day") {
   const h = ((hours % 12) + 12) % 12;
   const m = Math.floor((((minutes % 60) + 60) % 60) / 5) * 5;
-  return mark(`clock/${h}.${m}`, undefined, theme)?.layers ?? [];
+  const layers = [];
+  picLayers(`clock/${h}.${m}`, { palette: palette(theme) }, 0, 0, layers);
+  return layers;
+}
+
+function signsLayers(p) {
+  const out = [];
+  picLayers("notice/signs", { palette: p }, 0, 0, out);
+  return out;
 }
 
 /** The notice board's cards: bots waiting for the person (red when any) and bots at work (Pixel Office drawNoticeNumbers). */
@@ -206,7 +220,7 @@ export function noticeNumbers(waiting, working, theme = "day") {
   const a = num(waiting);
   const b = num(working);
   return [
-    ...(mark("notice/signs", undefined, theme)?.layers ?? []),
+    ...signsLayers(p),
     ...text(a, 14 - textWidth(a), 7, waiting > 0 ? p.markerRed : p.ink, theme),
     ...text(b, 28 - textWidth(b), 7, p.ink, theme),
   ];

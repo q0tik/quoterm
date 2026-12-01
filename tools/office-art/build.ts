@@ -26,8 +26,9 @@ import { resolve, type Label } from './labels'
 import { figures, KEYS, loadAccessories, loadCharacters } from './figures'
 import { flagsOf, things } from './things'
 import { animals, CLOUD_ICONS, FONT_CHARS, marks, Pics, screens, tiles } from './extras'
-import { textWidth } from './src/editor/art'
+import { hashText, textWidth } from './src/editor/art'
 import { legacy } from './legacy'
+import { PART_NAMES, rigs } from './rig'
 import { sheets } from './sheet'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -52,6 +53,14 @@ export async function build(): Promise<{ files: Map<string, string>; report: Rec
   const characters = await loadCharacters()
   const wears = loadAccessories()
   const fig = figures(characters, wears, atlas)
+  // The packs' JSON of each built-in character and accessory, hashed as art/looks.js hashes what it is given.
+  const rawSig = new Map<string, number>()
+  for (const pack of ['robots', 'furries', 'costumes', 'creatures', 'fantasy', 'professions', 'accessories']) {
+    const raw = (await import(`./src/skins/${pack}.json`)).default
+    for (const c of raw.characters ?? []) rawSig.set(`${pack}:${c.id}`, hashText(JSON.stringify(c)))
+    for (const a of raw.accessories ?? []) rawSig.set(`acc:${a.id}`, hashText(JSON.stringify(a)))
+  }
+  const rig = rigs(atlas)
 
   // Furniture, tiles, screens, signs, animals.
   const pics = new Pics(atlas)
@@ -196,6 +205,9 @@ export async function build(): Promise<{ files: Map<string, string>; report: Rec
   const shapeRefs = Object.fromEntries(Object.entries(shapes).map(([id, list]) => [id, list.map(frameOf)]))
   const wearRefs = Object.fromEntries(Object.entries(fig.wear).map(([id, byKey]) => [id, KEYS.map((k) => frameOf(flat(byKey[k.key])))]))
   const handRefs = Object.fromEntries(Object.entries(fig.hands).map(([id, f]) => [id, Object.fromEntries(Object.entries(f).map(([facing, h]) => [facing, h && [frameOf(flat(h.base)), h.clash, ...h.parts.map((p) => [L(p.label), p.steps[0], p.steps[1]])]]))]))
+  const VIEWS = ['front', 'back', 'side', 'mini']
+  const rigRefs = Object.fromEntries(Object.entries(rig).map(([id, byAnchor]) => [id, Object.fromEntries(Object.entries(byAnchor).map(([anchor, perKey]) => [anchor, perKey.map((segs) => segs.map((g) =>
+    'body' in g ? [0, frameOf(flat(g.body))] : 'part' in g ? [1, PART_NAMES.indexOf(g.part as never), g.mirror, g.cx, g.dy] : [2, VIEWS.indexOf(g.wear), g.mirror, g.cx, g.dy]))]))]))
   const exactRefs = Object.fromEntries(Object.entries(fig.exact).map(([k, v]) => [k, frameOf(flat(v))]))
   files.set('art/data/looks.js', [
     head.trimEnd(),
@@ -210,8 +222,14 @@ export async function build(): Promise<{ files: Map<string, string>; report: Rec
     `export const EXACT = ${json(exactRefs)};`,
     '// Typing without a redraw: per shape, down and up: [base frame, accessories that clash, [label, runs of frame 0, runs of frame 1]…] or null.',
     `export const HANDS = ${json(handRefs)};`,
-    `export const CHARACTERS = ${json(characters.map((c) => ({ id: c.id, name: c.name, group: c.group, pack: c.pack, coats: c.coats })))};`,
-    `export const ACCESSORIES = ${json(wears.map((w) => ({ id: w.id, name: w.name, anchor: w.anchor })))};`,
+    '// Characters and accessories of packs read while the mod runs: per rig ("char", "person-<h>"), anchor ("none", "head"…) and key,',
+    '// the plugin\'s paint order: [0, body frame] | [1, part (PARTS), mirror, cx, dy] | [2, accessory view (VIEWS), mirror, cx, dy] (tools/office-art/rig.ts).',
+    `export const PARTS = ${json(PART_NAMES)};`,
+    `export const VIEWS = ${json(VIEWS)};`,
+    `export const RIG = ${json(rigRefs)};`,
+    '// sig: a hash of the pack\'s own JSON of it, so a pack that changes a built-in one is drawn from the pack (art/looks.js addPack).',
+    `export const CHARACTERS = ${json(characters.map((c) => ({ id: c.id, name: c.name, group: c.group, pack: c.pack, coats: c.coats, sig: rawSig.get(c.id) })))};`,
+    `export const ACCESSORIES = ${json(wears.map((w) => ({ id: w.id, name: w.name, anchor: w.anchor, sig: rawSig.get(`acc:${w.id}`) })))};`,
     '',
   ].join('\n'))
 
@@ -335,7 +353,7 @@ if (import.meta.main) {
     console.log(`office art: ${files.size} files up to date, mod ${(bytes / 1024 / 1024).toFixed(2)} MB of ${BUDGET / 1024 / 1024}`)
   } else {
     rmSync(join(MOD, 'sprites'), { recursive: true, force: true })
-    rmSync(join(MOD, 'art/data'), { recursive: true, force: true })
+    for (const dir of ['art/data']) rmSync(join(MOD, dir), { recursive: true, force: true })
     for (const [f, text] of files) {
       mkdirSync(dirname(join(MOD, f)), { recursive: true })
       writeFileSync(join(MOD, f), text)

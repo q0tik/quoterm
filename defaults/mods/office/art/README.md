@@ -25,6 +25,16 @@ commit 3d41b9b) and writes:
 - `../sprites/<name>.svg` and `sprites.js`: the pictures the mod drew before
   (PR #24), their sizes, and the atlases' sizes (`ATLAS`).
 
+Packs read while the mod runs, in Pixel Office's own format (`office/skins/*.json`,
+`office/animals/*.json`): `looks.js` `addPack(pack, json)` takes a pack's
+characters and accessories, and `figure()` draws a new one (or a built-in one
+the pack changes) from its rows, in the plugin's paint order that the build
+recorded (`RIG`, `tools/office-art/rig.ts`). A character or an accessory can also
+be given to `figure()` as an object. `animals.js` draws a species object as the
+plugin parses it; `things.js` takes a decor variant `{ base, palette, sprite }` and
+a theme object. Built-in ones keep their atlases (fewer nodes); both ways draw
+the same pixels.
+
 Don't edit the generated files by hand: change the build and run it again
 (`bun tools/office-art/build.ts`). `palette.js`, `looks.js`, `things.js` and
 `animals.js` are written by hand; `tools/office-art/art.test.ts` checks that

@@ -493,4 +493,4 @@ export const SPRITES = {
   "img/5cdcb13209": [96, 10, 0, 4],
 };
 // Atlases of one-colour masks (sprites/<path>): [width, height] in art pixels.
-export const ATLAS = {"a/art-0.svg":[254,191],"a/art-1.svg":[253,208],"a/art-2.svg":[249,235],"a/art-3.svg":[256,247],"a/art-4.svg":[254,247],"a/art-5.svg":[253,243],"a/art-6.svg":[256,253],"a/art-7.svg":[254,244],"a/art-8.svg":[255,248],"a/art-9.svg":[256,252],"a/art-10.svg":[256,248],"a/art-11.svg":[256,255],"a/art-12.svg":[256,256],"a/art-13.svg":[256,251],"a/art-14.svg":[256,255],"a/art-15.svg":[256,113],"a/art-16.svg":[299,160],"a/art-17.svg":[302,158]};
+export const ATLAS = {"a/art-0.svg":[254,191],"a/art-1.svg":[253,208],"a/art-2.svg":[249,235],"a/art-3.svg":[256,247],"a/art-4.svg":[254,247],"a/art-5.svg":[253,243],"a/art-6.svg":[256,253],"a/art-7.svg":[254,244],"a/art-8.svg":[255,248],"a/art-9.svg":[256,252],"a/art-10.svg":[256,248],"a/art-11.svg":[256,255],"a/art-12.svg":[256,256],"a/art-13.svg":[256,251],"a/art-14.svg":[256,256],"a/art-15.svg":[256,113],"a/art-16.svg":[299,160],"a/art-17.svg":[302,158]};
