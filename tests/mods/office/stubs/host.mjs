@@ -7,7 +7,7 @@ const fresh = () => ({
   hc: async () => ({ code: 0, stdout: "{}", stderr: "" }),
   exec: async () => ({ code: 0, stdout: "", stderr: "" }),
   hcs: [], execs: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
-  files: {}, writes: [], watches: [],
+  files: {}, writes: [], watches: [], reads: [],
 });
 export const host = fresh();
 export const resetHost = () => Object.assign(host, fresh());
@@ -75,6 +75,7 @@ export const qc = hc;
 const MODS = "/home/me/.config/quoterm/mods/";
 const REPO_MODS = new URL("../../../../defaults/mods/", import.meta.url);
 export const readTextFile = async (path) => {
+  host.reads.push(path);
   if (path in host.files) return host.files[path];
   if (path.startsWith(MODS)) {
     const { readFileSync, existsSync } = await import("node:fs");

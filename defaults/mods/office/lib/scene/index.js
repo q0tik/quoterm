@@ -110,9 +110,11 @@ export class Scene {
    * `reading` (keys reading a letter), `zoom` (the app's, for event px).
    */
   render({ people, office, theme, live, now = Date.now(), scale = 2, on = {}, cx = null, reading, zoom = 1, extra = [], pins = {} }) {
-    this.hook(cx);
+    // Files are read and watched only for a copy on screen: one that is off
+    // (another tab, a folded strip, a check of the shipped mods) asks for nothing.
+    if (live) this.hook(cx);
     if (!WORLD) {
-      ensureWorld();
+      if (live) ensureWorld();
       return div().id("office-building").size_full().p(12).bg(theme?.background ?? "#16131f").text_color(theme?.muted ?? "#999").text_size(12)
         .child(ERRORS.length ? `The office's map.json has mistakes: ${ERRORS.slice(0, 5).join("; ")}` : "Opening the office…");
     }

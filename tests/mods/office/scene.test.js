@@ -368,3 +368,18 @@ test("a folder made after the start is read as it appears: what was put in it be
   assert.ok(seen.length >= 1, "read once the folder is there");
   host.watchReject = false;
 });
+
+test("a copy off screen reads and watches nothing (the app's check of the shipped mods renders every copy once)", async () => {
+  resetHost();
+  W.resetWorld();
+  const scene = sized(new Scene("right", { exts: [] }), 600, 400);
+  const cx = fakeCx();
+  scene.render({ ...frameArgs({ live: false }), cx });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(host.reads, [], "no file read");
+  assert.ok(!scene.hooked, "no folder watched, nothing waited for");
+  scene.render({ ...frameArgs({ live: true }), cx });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(host.reads.some((p) => p.endsWith("/map.json")), "on screen: the map is read");
+  W.useMap(BUILTIN_MAP);
+});

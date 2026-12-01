@@ -118,3 +118,10 @@ export function seats(roomId = null) {
   }
   return out;
 }
+
+/** For tests: no map read yet. */
+export function resetWorld() {
+  WORLD = null;
+  SIZE = { width: 0, height: 0 };
+  ERRORS = [];
+}
