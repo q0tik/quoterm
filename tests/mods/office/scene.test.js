@@ -471,6 +471,37 @@ test("budget: someone taking a step rebuilds what moves, not the building", () =
   assert.equal(cx.notifiedViews, scene.movingViews.length + scene.stillViews.length);
 });
 
+test("budget: a walker's legs take turns in the quick view alone, a stride timer until they arrive", () => {
+  resetHost();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  const t0 = Date.now();
+  renderReady(scene, { people: [bot("cto", { zone: "desk" }), person("t1", { zone: "lounge" })], office: {}, theme: {}, live: true, now: t0, cx });
+  cx.afters.length = 0;
+  renderReady(scene, { people: [bot("cto", { zone: "desk" }), person("t1", { zone: "queue", needs: "ask" })], office: {}, theme: {}, live: true, now: t0 + 100, cx });
+  const walker = scene.prepared.nodes.find((n) => n.id === "p-t1");
+  assert.equal(walker.pose, "walk");
+  assert.equal(walker.frames?.stride, true, "on the way, a person's legs take turns too");
+  assert.ok(walker.frames.list.length > 1 && walker.frames.until > t0);
+  assert.ok(scene.prepared.moving.at(-2).includes(walker), "drawn by the quick view");
+  const strides = cx.afters.filter(([ms]) => ms === walker.frames.ms);
+  assert.equal(strides.length, 1, "one stride timer");
+  cx.notifiedViews = 0;
+  cx.notified = 0;
+  cx.afters.length = 0;
+  strides[0][1](cx);
+  assert.equal(cx.notifiedViews, 1, "a stride redraws the quick view, nothing else");
+  assert.equal(cx.notified, 0, "and works out no frame");
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [walker.frames.ms], "the next stride");
+  // Arrived: the chain stops.
+  scene.strideUntil = 0;
+  cx.notifiedViews = 0;
+  const last = cx.afters.splice(0);
+  last[0][1](cx);
+  assert.equal(cx.notifiedViews, 0);
+  assert.equal(cx.afters.length, 0, "no timer while nobody walks");
+});
+
 test("budget: a desk still stands in front of whoever sits behind it", () => {
   resetHost();
   const scene = sized(new Scene("window", { exts: [] }), 900, 600);

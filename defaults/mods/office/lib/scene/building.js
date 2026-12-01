@@ -8,6 +8,9 @@ import { Z, depth } from "./layers.js";
 import * as art from "./art.js";
 import * as rooms from "./rooms.js";
 
+/** A walker's legs take turns this often (a figure walks a tile in about this times four). */
+export const WALK_STRIDE_MS = 110;
+
 /** The furniture and walls, which don't change with who is in: made once per map. */
 let still = null;
 let stillOf = null;
@@ -61,7 +64,7 @@ function things(busyDesks, theme) {
  * key → spot (people.js); `walking`: key → "left" | "right" on the way;
  * `reading`: keys reading a letter; `theme`: "day" | "loft".
  */
-export function buildingNodes({ people = [], spots = new Map(), desks = new Map(), walking = new Map(), reading = new Set(), theme = "day", leaving = [] } = {}) {
+export function buildingNodes({ people = [], spots = new Map(), desks = new Map(), walking = new Map(), walkingUntil = new Map(), reading = new Set(), theme = "day", leaving = [] } = {}) {
   if (!WORLD) return [];
   const busy = new Set();
   for (const p of people) {
@@ -94,8 +97,10 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
     // (view.js `hands`): no redraw of the office every step. Without that
     // from the art, the first frame stands still.
     const hands = pose === "type" ? art.typeHands?.(look, facing) ?? null : null;
-    const frames = pose === "type" || pose === "walk" ? 1 : art.poseFrames(pose);
+    const frames = pose === "type" ? 1 : art.poseFrames(pose);
     if (hands) Object.assign(node, { layers: hands.base, hands: { steps: hands.steps, color: hands.color, ms: art.POSE_MS } });
+    // On the way: the legs take turns (the scene's quick view), as the plugin's walkers' do.
+    else if (frames > 1 && pose === "walk") node.frames = { list: Array.from({ length: frames }, (_, f) => pic(f)), ms: WALK_STRIDE_MS, stride: true, until: walkingUntil.get(p.key) ?? 0 };
     else if (frames > 1) node.frames = { list: Array.from({ length: frames }, (_, f) => pic(f)), ms: art.POSE_MS };
     else Object.assign(node, pic(0));
     out.push(node);

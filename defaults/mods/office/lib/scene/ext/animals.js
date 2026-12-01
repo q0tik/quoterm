@@ -22,12 +22,10 @@ import { depth } from "../layers.js";
 import { version } from "../config.js";
 import * as art from "../art.js";
 import { PETS, petChoices, readAnimals, roster } from "./species.js";
-import { WAVE_MS, Walk, departure, legsTo, tileOf, tkey, waitFor } from "./walk.js";
+import { WAVE_MS, Walk, departure, legsTo, strideMs, tileOf, tkey, waitFor } from "./walk.js";
 
 /** A sitting or sleeping animal's next frame (tail, breath), shown at the next redraw after this long. */
 export const IDLE_MS = 1200;
-/** A walking animal's legs take turns this often (frames, while it moves). */
-export const WALK_FRAME_MS = 300;
 
 /** What an animal is doing there, for its hover. */
 const DOING = {
@@ -275,7 +273,8 @@ export class Zoo {
       from = { x: Math.round(s.pos.x), y: Math.round(s.pos.y) };
       const ground = prev?.perch ? { x: prev.x, y: prev.y } : from;
       if (prev?.perch) legs.push({ ...ground, dy: 0, ms: 300 });
-      const path = legsTo(ground, { x: spot.x, y: spot.y }, s.sp.speed);
+      // As the plugin's: once it leaves, it walks the whole way at its speed (not a piece a wave).
+      const path = legsTo(ground, { x: spot.x, y: spot.y }, s.sp.speed, { whole: true });
       if (path) legs.push(...path.map((l) => ({ ...l, dy: 0 })));
       else legs.push({ x: spot.x, y: spot.y, dy: 0, ms: 300 });
       if (spot.perch) legs.push({ x: spot.perch.x, y: spot.perch.y, dy: spot.dy, ms: 300 });
@@ -289,7 +288,7 @@ export class Zoo {
       return;
     }
     const last = legs[legs.length - 1];
-    s.walk = new Walk(legs, now, from);
+    s.walk = new Walk(legs, now, from, { whole: s.sp.moves !== "fly" });
     s.dest = { x: last.x, y: last.y, dy: last.dy };
     s.until = departure(s.walk.arrives + this.stay(r));
   }
@@ -373,8 +372,10 @@ export class Zoo {
         glide, doing: `${s.name}: ${moving ? (s.sp.moves === "fly" ? "flying" : "walking") : DOING[routine?.at ?? "anywhere"]}`,
       };
       if (moving && n > 1) {
+        // Its legs take turns as the plugin's do (four frames a tile), drawn by the scene's
+        // quick view while it walks (`stride`), not by a redraw of the office.
         const list = Array.from({ length: n }, (_, f) => pic(f));
-        if (list.every(Boolean)) node.frames = { list, ms: WALK_FRAME_MS };
+        if (list.every(Boolean)) node.frames = { list, ms: strideMs(s.sp.speed), stride: true, until: s.walk.at };
         else node.hidden = true;
       } else {
         const one = pic(moving ? 0 : Math.floor(frame.now / IDLE_MS) % n);
@@ -391,11 +392,14 @@ export class Zoo {
     if (this.reading) return 2000;
     if (!this.states.size) return null;
     let at = Infinity;
+    let underway = false;
     for (const s of this.states.values()) {
-      if (s.walk) at = Math.min(at, s.walk.nextAt());
-      else at = Math.min(at, s.until, s.routine?.follow ? s.check : Infinity);
+      if (s.walk) {
+        at = Math.min(at, s.walk.nextAt());
+        if (s.walk.whole && !s.walk.waiting) underway = true;
+      } else at = Math.min(at, s.until, s.routine?.follow ? s.check : Infinity);
     }
-    return waitFor(at, frame.now);
+    return waitFor(at, frame.now, underway);
   }
 
   /** On to `frame.now` (any copy may call it: the same time moves nothing twice). */
