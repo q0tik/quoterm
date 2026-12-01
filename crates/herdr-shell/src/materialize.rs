@@ -123,7 +123,7 @@ use smallvec::SmallVec;
 use gpui::{
     AbsoluteLength, AnyElement, App, AppContext, Bounds, DefiniteLength, InteractiveElement, IntoElement,
     Length, MouseButton, NavigationDirection, ParentElement, Pixels, Refineable as _, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px,
+    StatefulInteractiveElement, StyleRefinement, Styled, StyledImage as _, Window, div, px,
 };
 use gpui_base::{
     Button, Checkbox, CheckboxState, ElementExt as _, Link, ScrollbarAxis, Switch, TextView,
@@ -404,6 +404,8 @@ struct Behavior {
     aria_level: Option<usize>,
     /// Whether a shut `AccordionPanel` stays in the tree.
     keep_mounted: bool,
+    /// HERDR: an `image` drawn as pixel art (nearest-neighbour, no smoothing).
+    pixelated: bool,
     /// The key-binding context this element and its subtree sit in.
     ///
     /// What a keymap's `context` predicate is matched against, so a chord can
@@ -1551,7 +1553,9 @@ fn materialize_component(
             if let gpui::ImageSource::Resource(gpui::Resource::Embedded(path)) = &mut source {
                 *path = crate::AppAssets::cache_key(path);
             }
-            let mut image = gpui::img(source).id(element_id(id, behavior.key.clone()));
+            let mut image = gpui::img(source)
+                .id(element_id(id, behavior.key.clone()))
+                .pixelated(behavior.pixelated);
             image.style().refine(&refinement);
             image.into_any_element()
         }
@@ -3573,6 +3577,7 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
                 .map(|level| level.max(1.0) as usize);
         }
         "keep_mounted" => behavior.keep_mounted = flag.unwrap_or(true),
+        "pixelated" => behavior.pixelated = flag.unwrap_or(true),
         "key_context" => {
             behavior.key_context = args
                 .first()

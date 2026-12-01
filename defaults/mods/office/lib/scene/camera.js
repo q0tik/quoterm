@@ -1,11 +1,13 @@
 // The camera of the tab and the window (Pixel Office's engine/camera.ts):
 // which point of the building is in the middle of the view and how big an art
-// pixel is there. Pure math over `{ x, y, zoom }`: the view feeds it the
+// pixel is there. Pure math over `{ x, y, zoom, k }`: the view feeds it the
 // wheel, the pinch, a drag and F, and redraws only then (nothing runs on its own).
 //
 // `view` is the block's size in screen px (`{ width, height }`), `size` the
-// building's in art px (world.js SIZE). Zoom is screen px per art px, one of
-// ZOOMS, so the pixels stay even.
+// building's in art px (world.js SIZE). Zoom is screen px per art px. `k` is
+// the app's zoom (Settings, the zoom keys; first set from the display's
+// width, often 1.2): the app draws a screen px as k of the window's. So the
+// steps are window px: zoom × k is one of ZOOMS, and the pixels stay even.
 
 /**
  * The zoom steps, smallest first: the wheel and the pinch go one step at a time.
@@ -17,46 +19,57 @@ export const ZOOMS = [0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
 /** Art px of floor the camera may show past the building's edge. */
 export const MARGIN = 24;
 
-/** The nearest step to a zoom. */
-export function clampZoom(zoom) {
-  let best = ZOOMS[0];
-  for (const z of ZOOMS) if (Math.abs(z - zoom) < Math.abs(best - zoom)) best = z;
+/** The steps in screen px at the app's zoom `k`. */
+const stepsAt = (k = 1) => ZOOMS.map((z) => z / k);
+
+/** The nearest step to a zoom, at the app's zoom `k`. */
+export function clampZoom(zoom, k = 1) {
+  const steps = stepsAt(k);
+  let best = steps[0];
+  for (const z of steps) if (Math.abs(z - zoom) < Math.abs(best - zoom)) best = z;
   return best;
 }
 
-/** A zoom `steps` steps away (+ closer, − farther). */
-export function stepZoom(zoom, steps) {
-  const i = ZOOMS.indexOf(clampZoom(zoom));
-  return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + steps))];
+/** A zoom `steps` steps away (+ closer, − farther), at the app's zoom `k`. */
+export function stepZoom(zoom, steps, k = 1) {
+  const all = stepsAt(k);
+  const i = all.indexOf(clampZoom(zoom, k));
+  return all[Math.max(0, Math.min(all.length - 1, i + steps))];
 }
 
-/** Keeps the building on screen: centred on an axis it fits, else no further than the margin. */
+/** Keeps the building on screen: centred on an axis it fits, else no further than the margin.
+ *  The zoom comes back on a step at the camera's app zoom (`k`, 1 when it has none). */
 export function clampCamera(camera, view, size) {
-  const zoom = clampZoom(camera.zoom);
+  const k = camera.k ?? 1;
+  const zoom = clampZoom(camera.zoom, k);
   const axis = (center, viewSize, worldSize) => {
     const half = viewSize / zoom / 2;
     if (half * 2 >= worldSize + MARGIN * 2) return worldSize / 2;
     return Math.max(half - MARGIN, Math.min(worldSize + MARGIN - half, center));
   };
-  return { zoom, x: axis(camera.x, view.width, size.width), y: axis(camera.y, view.height, size.height) };
+  return { zoom, k, x: axis(camera.x, view.width, size.width), y: axis(camera.y, view.height, size.height) };
 }
 
 /** The biggest step that shows the whole building (and its margin), centred: the F key. */
-export function fitCamera(view, size) {
+export function fitCamera(view, size, k = 1) {
   const fit = Math.min(view.width / (size.width + MARGIN * 2), view.height / (size.height + MARGIN * 2));
-  const zoom = [...ZOOMS].reverse().find((z) => z <= fit) ?? ZOOMS[0];
-  return clampCamera({ x: size.width / 2, y: size.height / 2, zoom }, view, size);
+  const steps = stepsAt(k);
+  const zoom = [...steps].reverse().find((z) => z <= fit) ?? steps[0];
+  return clampCamera({ x: size.width / 2, y: size.height / 2, zoom, k }, view, size);
 }
 
 /** Moves the view by a screen distance (drag right: the building moves right). */
 export const panBy = (camera, dx, dy, view, size) =>
   clampCamera({ ...camera, x: camera.x - dx / camera.zoom, y: camera.y - dy / camera.zoom }, view, size);
 
-/** Where art px (0, 0) lands on screen, rounded to a whole px. */
-export const origin = (camera, view) => ({
-  x: Math.round(view.width / 2 - camera.x * camera.zoom),
-  y: Math.round(view.height / 2 - camera.y * camera.zoom),
-});
+/** Where art px (0, 0) lands on screen, rounded to a whole px of the window. */
+export const origin = (camera, view) => {
+  const k = camera.k ?? 1;
+  return {
+    x: Math.round((view.width / 2 - camera.x * camera.zoom) * k) / k,
+    y: Math.round((view.height / 2 - camera.y * camera.zoom) * k) / k,
+  };
+};
 
 export function screenToWorld(camera, view, sx, sy) {
   const o = origin(camera, view);
@@ -70,10 +83,10 @@ export function screenToWorld(camera, view, sx, sy) {
  * reading the point again after each step drifted away from what was pointed at.
  */
 export function zoomAt(camera, zoom, sx, sy, view, size, anchor = null) {
-  const next = clampZoom(zoom);
+  const next = clampZoom(zoom, camera.k ?? 1);
   if (next === camera.zoom) return clampCamera(camera, view, size);
   const p = anchor ?? screenToWorld(camera, view, sx, sy);
-  return clampCamera({ zoom: next, x: p.x - (sx - view.width / 2) / next, y: p.y - (sy - view.height / 2) / next }, view, size);
+  return clampCamera({ zoom: next, k: camera.k, x: p.x - (sx - view.width / 2) / next, y: p.y - (sy - view.height / 2) / next }, view, size);
 }
 
 /** The part of the building (art px) the view shows. */
@@ -126,7 +139,7 @@ export class CameraInput {
     const a = this.anchor;
     const same = a && Math.abs(a.sx - at.x) + Math.abs(a.sy - at.y) <= 2 && a.camera.x === camera.x && a.camera.y === camera.y && a.camera.zoom === camera.zoom;
     const point = same ? a.point : screenToWorld(camera, view, at.x, at.y);
-    const next = zoomAt(camera, stepZoom(camera.zoom, n), at.x, at.y, view, size, point);
+    const next = zoomAt(camera, stepZoom(camera.zoom, n, camera.k ?? 1), at.x, at.y, view, size, point);
     this.anchor = { sx: at.x, sy: at.y, point, camera: next };
     return next;
   }
@@ -168,9 +181,9 @@ export class CameraInput {
     return moved;
   }
   key(camera, key, view, size) {
-    if (key === "f") return fitCamera(view, size);
-    if (key === "+" || key === "=") return zoomAt(camera, stepZoom(camera.zoom, 1), view.width / 2, view.height / 2, view, size);
-    if (key === "-") return zoomAt(camera, stepZoom(camera.zoom, -1), view.width / 2, view.height / 2, view, size);
+    if (key === "f") return fitCamera(view, size, camera.k ?? 1);
+    if (key === "+" || key === "=") return zoomAt(camera, stepZoom(camera.zoom, 1, camera.k ?? 1), view.width / 2, view.height / 2, view, size);
+    if (key === "-") return zoomAt(camera, stepZoom(camera.zoom, -1, camera.k ?? 1), view.width / 2, view.height / 2, view, size);
     const pan = { left: [64, 0], right: [-64, 0], up: [0, 64], down: [0, -64] }[key];
     return pan ? panBy(camera, pan[0], pan[1], view, size) : null;
   }

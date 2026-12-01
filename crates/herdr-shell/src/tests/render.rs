@@ -2387,6 +2387,85 @@ export default class BrandImage extends View {
     draw(&mut context, &view);
 }
 
+/// Pixel art: `image(path).pixelated()` samples its raster nearest-neighbour and
+/// draws its whole tile clipped (a rounded sub-tile would shift its pixels), and
+/// while a new path loads it keeps showing its last picture. Without it, an image
+/// is drawn as before: smoothed, cut to a sub-tile, and nothing while it loads.
+#[gpui::test]
+fn a_pixelated_image_is_sampled_nearest_and_keeps_its_picture_while_the_next_loads(
+    cx: &mut TestAppContext,
+) {
+    cx.update(crate::init);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let checker = |color: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2" viewBox="0 0 2 2" shape-rendering="crispEdges"><rect width="1" height="1" fill="{color}"/><rect x="1" y="1" width="1" height="1" fill="{color}"/></svg>"#
+        )
+    };
+    std::fs::write(dir.path().join("a.svg"), checker("#000")).expect("a.svg");
+    std::fs::write(dir.path().join("b.svg"), checker("#f00")).expect("b.svg");
+    let assets = crate::AppAssets::new(dir.path().to_path_buf());
+    cx.update(|cx| cx.set_asset_source(std::sync::Arc::new(assets)));
+    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    cx.update(|cx| runtime.set_global(cx));
+    let source = r#"
+import { div, View, image } from "gpui-kit";
+export default class Pixels extends View {
+  init() { this.path = "a.svg"; }
+  render(cx) {
+    const at = (x) => image(this.path).absolute().left(x).top(0).w(40).h(40);
+    return div().size_full().relative()
+      .on_click((_e, cx) => { this.path = "b.svg"; cx.notify(); })
+      .child(at(0).id("smooth"))
+      .child(at(50).id("sharp").pixelated())
+      // Half of it shows: its box cuts it.
+      .child(div().absolute().left(100).top(0).w(20).h(40).overflow_hidden().child(image(this.path).id("cut").pixelated().w(40).h(40)))
+      // Smaller than its raster: still pixel art (the shader smooths it, within its tile).
+      .child(image(this.path).id("tiny").pixelated().absolute().left(150).top(0).w(1).h(1));
+  }
+}
+"#;
+    let view_type = runtime.load_source("pixels.js", source).expect("load");
+    let runtime_for_view = Rc::clone(&runtime);
+    let window = cx.add_window(move |window, cx| {
+        let object = runtime_for_view.instantiate(&view_type, window, cx).expect("instantiate");
+        ScriptView::new(runtime_for_view, object)
+    });
+    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let frame = |context: &mut VisualTestContext| {
+        context.update(|window, cx| window.draw(cx).clear(cx));
+        context.run_until_parked();
+        context.update(|window, cx| window.draw(cx).clear(cx));
+        let mut sprites = context.update(|window, _| window.test_image_sprites());
+        sprites.sort_by(|a, b| a.1.origin.x.0.total_cmp(&b.1.origin.x.0));
+        sprites
+    };
+    let sprites = frame(&mut context);
+    assert_eq!(sprites.len(), 4, "{sprites:?}");
+    let scale = context.update(|window, _| window.scale_factor());
+    let (smooth, sharp, cut, tiny) = (&sprites[0], &sprites[1], &sprites[2], &sprites[3]);
+    assert!(tiny.0, "smaller than its raster: still pixel art, the shader chooses per pixel");
+    assert!(!smooth.0, "by default an image is smoothed, as before");
+    assert!(sharp.0 && cut.0, "pixelated: nearest-neighbour");
+    assert_eq!(smooth.2, sharp.2, "the same raster either way");
+    assert_eq!(cut.2, sharp.2, "cut by its box, it still draws its whole tile");
+    assert_eq!(cut.1.size.width.0, 40. * scale, "at its own size, clipped to what shows");
+
+    // A new picture: until it loads, the pixelated ones keep the last; the smooth one blinks out, as before.
+    // Clicked without letting anything else run, so the next frame comes before the load.
+    context.update(|window, cx| {
+        let at = point(px(10.), px(60.));
+        let modifiers = Modifiers::default();
+        window.dispatch_event(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { position: at, modifiers, button: gpui::MouseButton::Left, click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { position: at, modifiers, button: gpui::MouseButton::Left, click_count: 1 }), cx);
+        window.draw(cx).clear(cx);
+    });
+    let loading = context.update(|window, _| window.test_image_sprites());
+    assert_eq!(loading.iter().filter(|s| s.0).count(), 3, "pixelated: the last picture, no blink: {loading:?}");
+    assert_eq!(loading.iter().filter(|s| !s.0).count(), 0, "smooth: nothing while it loads, as before");
+    assert_eq!(frame(&mut context).len(), 4, "then the new picture everywhere");
+}
+
 #[gpui::test]
 fn an_external_link_survives_the_script_render(cx: &mut TestAppContext) {
     cx.update(crate::init);

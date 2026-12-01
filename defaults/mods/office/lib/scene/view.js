@@ -14,9 +14,10 @@ import { frameIndex } from "./layers.js";
 import * as art from "./art.js";
 import * as rooms from "./rooms.js";
 
-/** A screen position to half a px: at the camera's zooms (halves, camera.js) that is where an art
- *  px lands, a whole pixel of a Retina screen. Sizes are edge minus edge, so neighbours meet. */
-export const px = (v) => Math.round(v * 2) / 2;
+/** A screen position to half a px of the window, at the app's zoom `k` (camera.js: a screen px
+ *  is k of the window's): at the camera's zooms (halves of window px) that is where an art px
+ *  lands, a whole pixel of a Retina screen. Sizes are edge minus edge, so neighbours meet. */
+export const px = (v, k = 1) => Math.round(v * k * 2) / (k * 2);
 
 const hits = (n, r) => n.x < r.x + r.w && n.x + n.w > r.x && n.y < r.y + r.h && n.y + n.h > r.y;
 
@@ -27,10 +28,11 @@ const hits = (n, r) => n.x < r.x + r.w && n.x + n.w > r.x && n.y < r.y + r.h && 
  */
 export function drawFrame(nodes, mode, { now = Date.now(), live = true, on = {} } = {}) {
   if (mode.kind === "camera") {
+    const k = mode.camera.k ?? 1;
     const o = origin(mode.camera, mode.view);
     const r = visibleRect(mode.camera, mode.view);
     const s = mode.camera.zoom;
-    return nodes.filter((n) => !n.hidden && hits(n.clip ?? n, r)).map((n) => element(n, { ox: o.x, oy: o.y, s, prefix: "o", now, live, on, vis: r })).filter(Boolean);
+    return nodes.filter((n) => !n.hidden && hits(n.clip ?? n, r)).map((n) => element(n, { ox: o.x, oy: o.y, s, prefix: "o", now, live, on, vis: r, k })).filter(Boolean);
   }
   return mode.layout.cells.map((c) => {
     const inside = nodes.filter((n) => !n.hidden && hits(n.clip ?? n, c.src));
@@ -42,11 +44,11 @@ export function drawFrame(nodes, mode, { now = Date.now(), live = true, on = {} 
 }
 
 /** One node at screen (ox + x·s, oy + y·s); `vis`: the part of the building on screen (art px, the camera's). */
-export function element(n, { ox, oy, s, prefix, now, live, on, vis = null }) {
+export function element(n, { ox, oy, s, prefix, now, live, on, vis = null, k = 1 }) {
   const at = (el, b = n) => {
-    const left = px(ox + b.x * s);
-    const top = px(oy + b.y * s);
-    return el.absolute().left(left).top(top).w(px(ox + (b.x + b.w) * s) - left).h(px(oy + (b.y + b.h) * s) - top);
+    const left = px(ox + b.x * s, k);
+    const top = px(oy + b.y * s, k);
+    return el.absolute().left(left).top(top).w(px(ox + (b.x + b.w) * s, k) - left).h(px(oy + (b.y + b.h) * s, k) - top);
   };
   const seen = (b) => (vis ? { x: vis.x - b.x, y: vis.y - b.y, w: vis.w, h: vis.h } : null);
   const id = `${prefix}-${n.id}`;
@@ -55,15 +57,15 @@ export function element(n, { ox, oy, s, prefix, now, live, on, vis = null }) {
     if (tip) el = el.tooltip(tip);
     return on.click && on.clickable?.(n) ? el.cursor_pointer().on_click((_e, cx) => on.click(n, cx)) : el;
   };
-  if (n.kind === "floor") return click(floor(n, id, at, s, seen(n.clip)));
+  if (n.kind === "floor") return click(floor(n, id, at, s, seen(n.clip), k));
   if (n.kind === "wall") {
-    if (n.wall !== n.base || n.variant || (n.theme && n.theme !== "day")) return click(wallFaces(n, id, at, s, seen(n.clip)));
+    if (n.wall !== n.base || n.variant || (n.theme && n.theme !== "day")) return click(wallFaces(n, id, at, s, seen(n.clip), k));
     // The map's own walls are in the shell: only something to click, when there is.
     return on.clickable?.(n) ? click(at(div().id(id), n.clip)) : null;
   }
   if (n.kind === "shell") {
     const shell = n.picture ?? rooms.picture("shell", n.name, n.theme ?? "day");
-    return shell ? at(div().id(id)).overflow_hidden().children(picture(shell, 0, 0, n.w, n.h, s, seen(n))) : null;
+    return shell ? at(div().id(id)).overflow_hidden().children(picture(shell, 0, 0, n.w, n.h, s, null, "shell", k)) : null;
   }
   let el = at(div().id(id));
   // A lamp's light, cut to its room: its glow may hang past the node's box.
@@ -72,8 +74,8 @@ export function element(n, { ox, oy, s, prefix, now, live, on, vis = null }) {
   // A picture from the app's own folder as it is (the night's dark of a room).
   if (n.image) el = el.child(image(n.image).size_full());
   else if (n.avatar) el = el.rounded(Math.max(1, 2 * s)).overflow_hidden().border(1).border_color("#6e5d4e").child(image(n.avatar).size_full());
-  else if (pic?.sprite) el = el.child(image(art.path(pic.sprite)).size_full());
-  else if (pic?.sprites) el = el.children(pic.sprites.map((name) => image(art.path(name)).absolute().size_full()));
+  else if (pic?.sprite) el = el.child(image(art.path(pic.sprite)).id("pic").pixelated().size_full());
+  else if (pic?.sprites) el = el.children(pic.sprites.map((name, i) => image(art.path(name)).id(`pic-${i}`).pixelated().absolute().size_full()));
   else if (pic?.layers) el = el.children(layers(pic.layers, s));
   // Typing hands: each pixel drawn in every step it shows, taking turns with
   // `.frames` (a block glyph or nothing): a redraw per step of these few, not of the office.
@@ -95,7 +97,7 @@ export function element(n, { ox, oy, s, prefix, now, live, on, vis = null }) {
   if (live && n.fade) el = el.transition("opacity", { duration: n.fade });
   if (live && n.glide && n.from) {
     // Comes in once from `from` (art px) as it first appears: a car past the window.
-    el = el.transition("left", { duration: n.glide, easing: "linear", from: px(ox + n.from.x * s) }).transition("top", { duration: n.glide, easing: "linear", from: px(oy + n.from.y * s) });
+    el = el.transition("left", { duration: n.glide, easing: "linear", from: px(ox + n.from.x * s, k) }).transition("top", { duration: n.glide, easing: "linear", from: px(oy + n.from.y * s, k) });
   } else if (live && n.glide) el = el.transition("left", { duration: n.glide, easing: "linear" }).transition("top", { duration: n.glide, easing: "linear" });
   // The card over someone: main.js opens it when the pointer rests (on.hover), by the pointer (on.move).
   if (on.hover && (n.kind === "person" || n.kind === "kid")) el = el.on_mouse_move((e) => on.move?.(n, e)).on_hover((h, cx) => on.hover(n, h, cx));
@@ -119,42 +121,21 @@ function layers(list, s) {
 
 
 /**
- * A room's picture (`pic`, w × h art px) at (x, y) art px of its box, as image()s. Up to a zoom
- * of 1 the picture itself: image() rasterizes it at twice its size, sharp enough. Closer, it
- * would be stretched smoothly (a blur, and seams at its edges): the pieces of it on screen
- * (`vis`, art px of the box) instead, each made at the zoom (rooms.piece), and the picture
- * itself with them while one is being made or read (a new one under it), so nothing is ever missing.
+ * A room's picture (`pic`, w × h art px) at (x, y) art px of its box, as pixel art: the app
+ * samples it nearest-neighbour (`.pixelated()`), so closer up its pixels stay sharp squares and
+ * pictures meet without seams, and while a new one loads (a theme, a decor pick) the element
+ * keeps the one it showed (hence its own `id`). `vis` (art px of the box): what is on screen;
+ * a picture off it isn't drawn.
  */
-export function picture(pic, x, y, w, h, s, vis) {
-  const whole = () => image(pic).absolute().left(px(x * s)).top(px(y * s)).w(px((x + w) * s) - px(x * s)).h(px((y + h) * s) - px(y * s));
-  if (s <= 1 || !vis) return [whole()];
-  const q = Math.max(T, Math.floor(rooms.MAX_SIDE / s / T) * T);
-  const out = [];
-  const cold = [];
-  let missing = false;
-  for (let py = 0; py < h; py += q) {
-    for (let qx = 0; qx < w; qx += q) {
-      const pw = Math.min(q, w - qx);
-      const ph = Math.min(q, h - py);
-      if (!hits({ x: x + qx, y: y + py, w: pw, h: ph }, vis)) continue;
-      const path = rooms.piece(pic, s, qx, py, pw, ph);
-      if (!path) {
-        missing = true;
-        continue;
-      }
-      const el = image(path).absolute().left(px((x + qx) * s)).top(px((y + py) * s)).w(px((x + qx + pw) * s) - px((x + qx) * s)).h(px((y + py + ph) * s) - px((y + py) * s));
-      if (rooms.warm(path)) out.push(el);
-      else {
-        cold.push(el);
-        missing = true;
-      }
-    }
-  }
-  return missing ? [...cold, whole(), ...out] : out;
+export function picture(pic, x, y, w, h, s, vis, id, k = 1) {
+  if (vis && !hits({ x, y, w, h }, vis)) return [];
+  const left = px(x * s, k);
+  const top = px(y * s, k);
+  return [image(pic).id(id).pixelated().absolute().left(left).top(top).w(px((x + w) * s, k) - left).h(px((y + h) * s, k) - top)];
 }
 
 /** A room's floor: its kind's patch, repeated on the building's grid, cut to the room (what is on screen of it). */
-function floor(n, id, at, s, vis) {
+function floor(n, id, at, s, vis, k) {
   const P = n.patch;
   // The patch for this floor, theme and decor variant (rooms.js makes it while the app runs).
   const pic = n.picture ?? rooms.picture("floor", n.floor, n.theme ?? "day", n.variant);
@@ -165,19 +146,19 @@ function floor(n, id, at, s, vis) {
       if (!pic) break;
       const box = { x: x - c.x, y: y - c.y, w: P, h: P };
       if (vis && !hits(box, vis)) continue;
-      tiles.push(...picture(pic, box.x, box.y, P, P, s, vis));
+      tiles.push(...picture(pic, box.x, box.y, P, P, s, vis, `f${x},${y}`, k));
     }
   }
   return at(div().id(id), c).overflow_hidden().children(tiles);
 }
 
 /** A room's top wall in another style: a row of faces, cut to the room's wall. */
-function wallFaces(n, id, at, s, vis) {
+function wallFaces(n, id, at, s, vis, k) {
   const c = n.clip;
   const row = 16 * T;
   const parts = [];
   const pic = n.picture ?? rooms.picture("wall", n.wall, n.theme ?? "day", n.variant);
-  if (pic) for (let x = 0; x < c.w; x += row) parts.push(...picture(pic, x, 0, row, T, s, vis));
+  if (pic) for (let x = 0; x < c.w; x += row) parts.push(...picture(pic, x, 0, row, T, s, vis, `w${x}`, k));
   return at(div().id(id), c).overflow_hidden().children(parts);
 }
 

@@ -184,7 +184,8 @@ export class Scene {
         .children(views ?? drawFrame(p.nodes, { kind: "strip", layout }, { now, live, on: this.on }));
       return body.child(div().id("office-strip-scroll").size_full().overflow_x_scrollbar().child(row)).children(extra);
     }
-    this.camera = this.camera ? clampCamera(this.camera, this.view, SIZE) : fitCamera(this.view, SIZE);
+    // The app's zoom sets the steps (camera.js `k`): a change of it brings the camera back on one.
+    this.camera = this.camera ? clampCamera({ ...this.camera, k: zoom }, this.view, SIZE) : fitCamera(this.view, SIZE, zoom);
     const els = views ?? drawFrame(p.nodes, { kind: "camera", camera: this.camera, view: this.view }, { now, live, on: this.on });
     return body
       .on_scroll_wheel((e, c) => this.move(this.input.wheel(this.camera, e, this.view, SIZE, zoom), c))
@@ -292,7 +293,7 @@ export class Scene {
     // The quick view shows each walker's legs as they are now (its own redraws), the rest as the frame was.
     const opts = { now: layer === "moving" && part === QUICK ? Date.now() : p.frame.now, live: p.frame.live, on: this.on ?? {} };
     if (this.place === "bottom" && p.layout) return box.w(p.layout.width).h(p.layout.height).children(drawFrame(nodes, { kind: "strip", layout: p.layout }, opts));
-    const camera = this.camera ?? fitCamera(this.view, SIZE);
+    const camera = this.camera ?? fitCamera(this.view, SIZE, this.args?.zoom ?? 1);
     return box.size_full().children(drawFrame(nodes, { kind: "camera", camera, view: this.view }, opts));
   }
 
@@ -309,12 +310,6 @@ export class Scene {
         next.notify();
         // The part views draw the rooms' pictures too: a picture ready is theirs to draw.
         for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) next.notify(v);
-        // A piece just made is drawn under the picture it replaces until the app has read it: again then.
-        const left = rooms.warmLeft();
-        if (left > 0 && next.sleep) {
-          await next.sleep(left);
-          for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) next.notify(v);
-        }
       }
     });
   }
@@ -333,7 +328,7 @@ export class Scene {
   /** A key for the camera ("f", "+", "-", arrows): true when it moved. */
   key(key, cx) {
     if (this.place === "bottom" || !this.view.width) return false;
-    const next = this.input.key(this.camera ?? fitCamera(this.view, SIZE), key, this.view, SIZE);
+    const next = this.input.key(this.camera ?? fitCamera(this.view, SIZE, this.args?.zoom ?? 1), key, this.view, SIZE);
     if (!next) return false;
     this.move(next, cx);
     return true;
