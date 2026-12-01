@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 const NODE = Symbol("node");
 
 const fresh = () => ({
-  props: null, shared: {}, home: "/nowhere", appHome: "/nowhere", env: {}, execs: [], closed: [], waiters: [],
+  props: null, shared: {}, home: "/nowhere", appHome: "/nowhere", env: {}, execs: [], closed: [], waiters: [], coreVersion: "qc 0.1.22-qt.7",
   window: { platform: "linux", visible: true, active: true },
 });
 export const host = fresh();
@@ -57,6 +57,8 @@ export const props = () => host.props;
 export const checking = () => false;
 export const window = () => host.window;
 export const home = () => host.home;
+/** The app's `qc()`: only `--version` is asked here (the core's name picks its bots folder). */
+export const qc = async (args) => (args.length === 1 && args[0] === "--version" ? { code: 0, stdout: `${host.coreVersion}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "no core in this test" });
 export const appHome = () => host.appHome;
 export const shared = (key) => host.shared[key] ?? null;
 export const closeOverlay = (id) => { host.closed.push(id); return null; };

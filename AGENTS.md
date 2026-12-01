@@ -75,7 +75,7 @@ talk.
 
 On Linux, test UI changes in the sandbox: `scripts/sandbox up`, then `do
 <command> [json]`, `status`, `shot` (screenshot), `move|click|drag`
-(pointer input, window px), `type`, `key <keysym> [Control_L ...]`, `hc
+(pointer input, window px), `type`, `key <keysym> [Control_L ...]`, `qc
 ...`, `restart`, `down`. It has its own core, home and a headless display
 (Weston + Xwayland) under `/var/tmp/herdr-app-sandbox`, so nothing pops up
 on your screen. Never fake input on a real display. Run `scripts/sandbox
@@ -89,13 +89,13 @@ sits in a corner of the display; the app still draws, so `herdr-app shot
 <file.png>` and `herdr-app do ...` work. It works on builds from `target/`, not
 on the signed Quoterm.app. Give the run its own everything, and only scratch
 folders: `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`,
-`XDG_CACHE_HOME`, `QUOTERM_HOME`, `HC_SOCKET` and `HC_SESSION` (the script
+`XDG_CACHE_HOME`, `QUOTERM_HOME`, `QC_SOCKET` and `QC_SESSION` (and `HC_*` for a core before the rename; the script
 refuses without `QUOTERM_HOME` or `HERDR_APP_HOME`); no links or copies of your
 `~/.claude`, `~/.codex` or `~/.config` in that `HOME` (`find <home> -type l`
 prints nothing). Start it in the background, wait for `herdr-app status` to
 answer, check `lsappinfo info -only name $(lsappinfo front)` still names the
 app you were in, then take shots. When done: stop the app, stop the core that
-holds the scratch `HC_SOCKET` (`lsof <socket>`, never another core) and delete
+holds the scratch `QC_SOCKET` (`lsof <socket>`, never another core) and delete
 the scratch folders.
 
 The scratch `HOME` and `XDG_*` are for the app and the core only. Terminals
@@ -109,7 +109,7 @@ outside them (`~/.local/bin/claude`) end up pointing at folders that are
 deleted later. For example, on the isolated core:
 
 ```sh
-hc run --bg --name probe -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
+qc run --bg --name probe -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
   -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$(eval echo ~"$(id -un)")" \
   claude --model haiku
 ```

@@ -25,7 +25,7 @@ export function statusOf(t, listed) {
 
 /** The bot a terminal belongs to, or null. A terminal the core labels
  *  `bot=<id>` is that bot's (herdr-core's own bots, to come); until then an
- *  agent on this computer with a name (`hc run --name cto claude`, or a
+ *  agent on this computer with a name (`qc run --name cto claude`, or a
  *  template's) is one. Unnamed agents stay in the Agents list. Whether a
  *  named agent is some other agent's helper, `listBots` decides. */
 export function botOf(t) {
@@ -43,7 +43,7 @@ export function botOf(t) {
  *  Each: `{ id, name, address, status, program, pane, focused, space, unread,
  *  threads, kids, folder, description, avatar, error }`. `address` is the
  *  bot's own terminal (null when it has none live), `pane` its pane in a space
- *  (null for one started with `hc run --bg`), `threads` its mail
+ *  (null for one started with `qc run --bg`), `threads` its mail
  *  conversations, unread first, `kids` its other live terminals and
  *  sub-agents, depth first, each with `depth`.
  *
@@ -52,7 +52,7 @@ export function botOf(t) {
  *  `status` null), and lends a running bot of the same id its name, purpose
  *  and avatar. `folder` is true for those.
  *
- *  `core` is `hc bots --json`'s `bots` (§11.3, `coreBots` in botfiles.js), or
+ *  `core` is `qc bots --json`'s `bots` (§11.3, `coreBots` in botfiles.js), or
  *  null for a core without it. Given, it is the list: those bots and no
  *  others, each with its name, purpose, pause and error as the core reads
  *  them; their terminals are the ones labelled `bot=<id>`, headed as above. Named agents are then
@@ -127,7 +127,7 @@ export function listBots(terminals, agents, mail, folders = [], core = null) {
   return bots.sort((x, y) => x.name.localeCompare(y.name) || x.id.localeCompare(y.id));
 }
 
-// A bot of `hc bots`, as a folder: the core's name, purpose, pause and error;
+// A bot of `qc bots`, as a folder: the core's name, purpose, pause and error;
 // the folder's avatar (it carries the change stamp the panel's picture keys on).
 function fromCoreBot(b, folder) {
   return {

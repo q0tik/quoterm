@@ -1,10 +1,11 @@
 # herdr-app: drive the person's window
 
-Quoterm shows spaces, tabs and panes. herdr-core (`hc`) runs their terminals
+Quoterm shows spaces, tabs and panes. Quoterm's core (`qc`) runs their terminals
 and keeps them alive when the window closes. Use `herdr-app` only to change
 what the person sees. For starting, reading, messaging, waiting on or cleaning
-up agents and programs, read `hc --skill` and use hc.
-Your terminal address is `$HC_TERMINAL_ID`; it is not a pane ID.
+up agents and programs, read `qc --skill` and use qc (`hc` with a core from
+before the rename). Your terminal address is `$QC_TERMINAL_ID` (`$HC_TERMINAL_ID`
+with an older core); it is not a pane ID.
 
 ## Inspect before acting
 
@@ -20,7 +21,7 @@ prints the built-in command list even without an open window. Do not launch bare
 signal or restart the person's app or core. A window closing does not kill
 its terminals.
 
-`app.check_updates` checks for newer releases (herdr-core only, from
+`app.check_updates` checks for newer releases (the core only, from
 Quoterm's core releases, q0tik/quoterm-core: Quoterm itself has no update
 feed yet and is updated by hand). Settings reports "Up to date"
 only after a successful check; on failure, check the connection and retry.
@@ -72,8 +73,8 @@ including when `--argv` supplies a program. Without `--folder`, it follows the
 focused terminal's folder. If an inherited local folder was deleted, new spaces,
 tabs and splits retry in that machine's home. An explicit invalid folder
 still fails.
-`hc machine ls` lists machines. Use `hc run --on vps ...`, `hc exec --on vps ...`
-and `hc file ... --on vps ...` for remote work, not your local file tools.
+`qc machine ls` lists machines. Use `qc run --on vps ...`, `qc exec --on vps ...`
+and `qc file ... --on vps ...` for remote work, not your local file tools.
 
 `do` accepts `--key value` arguments (JSON for arrays/objects) or one JSON
 object. Unknown argument names fail and list valid names. Target IDs (`id`,
@@ -132,11 +133,11 @@ terminal was created, not that its program started correctly. If it exits
 with a nonzero code within two seconds, the window shows an error toast with
 the exit code and last output lines.
 
-A terminal started with hc opts into the window with `herdr.space=<id>`.
+A terminal started with qc opts into the window with `herdr.space=<id>`.
 `herdr.tab=<id>` chooses its tab; without it, Quoterm creates a tab in that space.
 Workers without a label or a pane stay hidden. Do not add labels just to run a
 background worker. Use app commands when the user wants to see a new tab or
-split, hc for orchestration that need not change the screen.
+split, qc for orchestration that need not change the screen.
 
 Closing a pane, tab or space ends the terminals in it. Core ends their dependent
 children and keeps children started with `--outlive-parent` running. On cores
@@ -211,7 +212,7 @@ It exits nonzero with the exact error. Its shared state starts empty and stays
 in memory, leaving shared.json untouched. Its `init()` still runs: import
 `checking` from `"herdr"` and guard
 process side effects with `if (checking()) return;`. It is true throughout a
-check and false in a live window; `exec`, `hc` and `writeTextFile` still run
+check and false in a live window; `exec`, `qc` and `writeTextFile` still run
 and warn during checks. Never call a mod done without a passing check.
 Then confirm it is shown correctly in the running window with `shot`; don't claim a visual
 check you haven't made.

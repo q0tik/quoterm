@@ -24,7 +24,7 @@ function machine({ avatar = null, mode = null } = {}) {
   symlinkSync(join(MOD, ".."), join(app, "mods", "bots"));
   const picture = join(root, "made.png");
   writeFileSync(picture, png(1024, 1024));
-  const bot = join(home, ".config", "herdr-core", "bots", "cto");
+  const bot = join(home, ".config", "quoterm-core", "bots", "cto");
   mkdirSync(bot, { recursive: true });
   if (avatar) writeFileSync(join(bot, "avatar.png"), avatar);
   host.home = home;

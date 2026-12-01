@@ -4,8 +4,8 @@
     scripts/bench.py [--bin target/release/herdr-app] [--seconds 20] [--sample]
 
 Runs the app on its own temporary home and core session, so nothing of yours
-is touched; prints the artifact folder and keeps it after cleanup. Requires hc
-on PATH and the Python running this script. Every scenario set uses only Python
+is touched; prints the artifact folder and keeps it after cleanup. Requires qc
+(or hc, a core from before the rename) on PATH and the Python running this script. Every scenario set uses only Python
 fixture programs. The window must stay
 visible while it runs (hidden windows aren't drawn, which flatters the
 numbers). Per scenario: CPU % of the app, the core and its holder
@@ -24,6 +24,9 @@ import subprocess
 import sys
 import time
 import tempfile
+
+# The core: qc, or hc for a core from before the rename.
+CORE = shutil.which("qc") or "hc"
 
 ROOT = None
 SESSION = None
@@ -88,14 +91,15 @@ def env():
     e.pop("QUOTERM_HOME", None)  # it would win over the scratch home
     e.update(
         HERDR_APP_HOME=f"{ROOT}/home",
-        HC_SESSION=SESSION,  # Short name avoids macOS socket-path limits.
+        QC_SESSION=SESSION,  # Short name avoids macOS socket-path limits.
+        HC_SESSION=SESSION,  # The same, for a core from before the rename.
         XDG_STATE_HOME=f"{ROOT}/state",
         PYTHONIOENCODING="utf-8",
         HERDR_APP_NO_SOUND="1",
         HERDR_APP_BENCH=f"{ROOT}/frames.jsonl",
         WAYLAND_DISPLAY=e.get("WAYLAND_DISPLAY", ""),
     )
-    for key in ("HC_SOCKET", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"):
+    for key in ("QC_SOCKET", "QC_TERMINAL_ID", "QC_TERMINAL_SOCKET", "QC_SCOPE", "HC_SOCKET", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"):
         e.pop(key, None)
     e["XDG_CONFIG_HOME"] = f"{ROOT}/config"
     return e
@@ -235,7 +239,7 @@ def rss_mb(pid):
 
 
 def core_pids():
-    out = subprocess.run(["hc", "server", "status", "--json"], env=env(), capture_output=True, text=True).stdout
+    out = subprocess.run([CORE, "server", "status", "--json"], env=env(), capture_output=True, text=True).stdout
     s = json.loads(out or "{}")
     holders = [h["pid"] for h in s.get("holders", [])]
     return s.get("pid"), holders
@@ -244,9 +248,9 @@ def core_pids():
 def end_terminals():
     """Every terminal of the bench's core: they outlive `server stop` (their
     holder keeps them), and runs piling up end in too many open files."""
-    out = subprocess.run(["hc", "ls", "--json"], env=env(), capture_output=True, text=True).stdout
+    out = subprocess.run([CORE, "ls", "--json"], env=env(), capture_output=True, text=True).stdout
     for t in json.loads(out or "{}").get("terminals", []):
-        subprocess.run(["hc", "kill", t["address"]], env=env(), capture_output=True)
+        subprocess.run([CORE, "kill", t["address"]], env=env(), capture_output=True)
 
 
 def frames_since(offset):
@@ -361,7 +365,7 @@ def main():
     app = awake = None
     rows = []
     try:
-        core = subprocess.run(["hc", "server", "start"], env=env(), capture_output=True, text=True)
+        core = subprocess.run([CORE, "server", "start"], env=env(), capture_output=True, text=True)
         if core.returncode:
             sys.exit(f"bench: core startup failed: {core.stdout}{core.stderr}")
         app = subprocess.Popen([bin], env=env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
@@ -436,7 +440,7 @@ def main():
             awake.terminate()
             awake.wait()
         end_terminals()
-        subprocess.run(["hc", "server", "stop"], env=env(), capture_output=True)
+        subprocess.run([CORE, "server", "stop"], env=env(), capture_output=True)
         print(f"results: {ROOT}/results.json", flush=True)
 
 

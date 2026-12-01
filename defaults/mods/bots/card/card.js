@@ -4,7 +4,7 @@
 // file only reads the bot, keeps each tab's state and draws the frame.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, hc, home, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
+import { agents, checking, closeOverlay, qc, home, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import { botsRoot, listFolders, readBot, settingsOf, avatarAsset } from "../lib/botfiles.js";
 import { directOf, openDirect } from "../lib/open.js";
 import { openWindow } from "../lib/windows.js";
@@ -108,7 +108,7 @@ export class Card {
         setNote: (text, level) => this.setNote(text, level),
         open: (id) => this.show(id),
         close: () => this.dismiss(),
-        run, hc, shared, setShared,
+        run, qc, shared, setShared,
       };
       this.ctxs.set(tab.id, ctx);
       tab.init?.(this.view(), ctx);

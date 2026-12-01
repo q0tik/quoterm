@@ -9,6 +9,13 @@ const SESSION_MODE_BY_APP = { "claude-code": "claude", codex: "codex" };
 const CLAUDE_MODE = SESSION_MODE_BY_APP["claude-code"];
 const NO_SESSION = { session: null, choices: null, manual: false };
 
+/** The core's command, in one place for this mod: Quoterm's core is `qc`; a core
+ *  from before its rename answers only to `hc`. The app runs the core it found
+ *  for either name; a program that can't start as `qc` is tried as `hc`. */
+export const CLI = "qc";
+export const OLD_CLI = "hc";
+export const core = (args, run = exec) => run(CLI, args).catch(() => run(OLD_CLI, args));
+
 const helperPath = (helper) => `${appHome()}/mods/${MOD}/${helper}`;
 const folderName = (cwd) => (cwd ?? "").split("/").pop();
 
@@ -26,7 +33,7 @@ function bindingFor(app, terminal, pid) {
 // accounts, when it has several; the helper names the one the agent is on.
 export async function readTerminalSession(terminal, { accountDirs = {}, numbers = true } = {}) {
   try {
-    const info = JSON.parse((await exec("hc", ["get", terminal])).stdout);
+    const info = JSON.parse((await core(["get", terminal])).stdout);
     const app = SESSION_MODE_BY_APP[info.status?.app];
     const pid = info.foreground?.pid;
     const dirs = accountDirs[app] ?? [];

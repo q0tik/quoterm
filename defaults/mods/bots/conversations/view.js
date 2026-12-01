@@ -1,10 +1,10 @@
 // The card's Conversations tab (docs/plans/bots.md §3.7, §4.1 in quoterm-core):
 // the bot's direct conversation with Terminal and Mail, its tasks, routines
 // and asks, each with its state, owed and forgotten letters, and the history
-// of letters (`hc mail ls --conversation`). Forgotten letters carry the
+// of letters (`qc mail ls --conversation`). Forgotten letters carry the
 // owner's buttons: remind again, no answer needed, restart the conversation.
 //
-// Data: `hc bots show <id>` through core.js's shared reader (the Routines tab
+// Data: `qc bots show <id>` through core.js's shared reader (the Routines tab
 // reads the same), the letters of the conversations opened or owing, and the
 // owner's daily summary. Read on the card's tick, at most every POLL_MS, and
 // only while this tab shows.
@@ -59,19 +59,19 @@ export function tick(bot, ctx, cx, now = Date.now()) {
 /** Reads the bot, the letters of each open or owing conversation, and the summary. */
 export async function refresh(bot, ctx, now = Date.now()) {
   const s = ctx.state;
-  const f = await core.readBot(bot.id, { hc: ctx.hc, now });
+  const f = await core.readBot(bot.id, { qc: ctx.qc, now });
   if (!f.data) return;
   const all = f.data.conversations ?? [];
   const direct = directOf(f.data);
   const want = all.filter((c) => s.open.has(c.thread) || c.owed > 0 || (s.mailView && direct && c.thread === direct.thread));
   await Promise.all(want.map(async (c) => {
-    const r = await core.conversationMail(c.address, ctx.hc);
+    const r = await core.conversationMail(c.address, ctx.qc);
     const old = s.mail.get(c.thread);
     s.mail.set(c.thread, r.ok ? { data: r.json, error: null } : { data: old?.data ?? null, error: r.error });
   }));
   if (now - s.digestAt >= core.DIGEST_MS || !s.digestAt) {
     s.digestAt = now;
-    const d = await core.digest(ctx.hc);
+    const d = await core.digest(ctx.qc);
     if (d.ok) s.digest = d.json;
   }
 }
@@ -111,7 +111,7 @@ export function refusal(r) {
     case "no_conversation": return "The core wants a conversation for this letter: open one first.";
     case "direct_owner_only": return "Only you and the bot write in the direct conversation.";
     case "not_found": return "The core doesn't know this bot or letter any more.";
-    case "unsupported": return "This herdr-core can't do that yet: update it (hc update).";
+    case "unsupported": return `This core can't do that yet: update it (${core.cli()} update).`;
     default: return r.error ? `The core refused: ${r.error}` : "The core didn't answer.";
   }
 }
@@ -124,7 +124,7 @@ export function openTerminal(bot, ctx, cx, c) {
     else run("terminal.peek", { terminal: c.terminal });
     return;
   }
-  act(bot, ctx, cx, `wake-${c.thread}`, () => core.wake(bot.id, c.thread, ctx.hc), "Waking the conversation: its terminal opens in a moment.");
+  act(bot, ctx, cx, `wake-${c.thread}`, () => core.wake(bot.id, c.thread, ctx.qc), "Waking the conversation: its terminal opens in a moment.");
 }
 
 function toggle(set, key) {
@@ -208,7 +208,7 @@ function fresh(t, bot, ctx, c) {
       .child(`Start a fresh direct conversation and archive this one? ${warn}`))
     .child(button(t, "bot-conversations-fresh-confirm", "Start fresh", (_e, cx) => {
       s.confirmFresh = false;
-      act(bot, ctx, cx, "fresh", () => core.restart(bot.id, c.thread, ctx.hc), "Started a fresh direct conversation.");
+      act(bot, ctx, cx, "fresh", () => core.restart(bot.id, c.thread, ctx.qc), "Started a fresh direct conversation.");
     }, { danger: true, disabled: Boolean(s.busy) }))
     .child(button(t, "bot-conversations-fresh-cancel", "Cancel", (_e, cx) => { s.confirmFresh = false; cx.notify(); }));
 }
@@ -252,13 +252,13 @@ function letter(t, bot, ctx, c, l, now) {
 function actions(t, bot, ctx, c, l) {
   const busy = Boolean(ctx.state.busy);
   const work = {
-    nudge: () => core.nudge(l.id, ctx.hc),
-    ack: () => core.ackFor(l.id, c.address, ctx.hc),
-    restart: () => core.restart(bot.id, c.thread, ctx.hc),
+    nudge: () => core.nudge(l.id, ctx.qc),
+    ack: () => core.ackFor(l.id, c.address, ctx.qc),
+    restart: () => core.restart(bot.id, c.thread, ctx.qc),
   };
   const done = { nudge: "Reminded: the letter is typed to the bot once more.", ack: "Marked: no answer needed.", restart: "Restarting its agent: a fresh one, without the old context, reads the conversation's mail." };
   return h_flex().gap(6).flex_wrap()
-    .children(forgottenActions(l, c).map((a) => button(t, `bot-conversations-${a.key}-${l.id}`, a.label,
+    .children(forgottenActions(l, c, core.cli()).map((a) => button(t, `bot-conversations-${a.key}-${l.id}`, a.label,
       (_e, cx) => act(bot, ctx, cx, `${a.key}-${l.id}`, work[a.key], done[a.key]), { disabled: busy, danger: a.key === "restart" }).tooltip(a.tip)));
 }
 
@@ -270,7 +270,7 @@ function compose(t, bot, ctx, c) {
     if (!text || s.busy) return;
     act(bot, ctx, cx, "send", async () => {
       // Before the first letter there is no direct thread: `bot:<id>` alone opens it (§3.2).
-      const r = await core.sendDirect(bot.id, c?.thread ?? null, text, ctx.hc);
+      const r = await core.sendDirect(bot.id, c?.thread ?? null, text, ctx.qc);
       if (r.ok) s.draft.set_value("");
       return r;
     }, null);
@@ -309,7 +309,7 @@ export function render(bot, ctx, now = Date.now()) {
   const root = v_flex().id("bot-conversations").w_full().gap(4).text_size(12.5);
   if (!f.data) {
     const text = f.unsupported
-      ? "Conversations come with herdr-core's bots, and this core has none yet (hc bots). Open, above, starts the bot's direct conversation."
+      ? `Conversations come with the core's bots, and this core has none yet (${core.cli()} bots). Open, above, starts the bot's direct conversation.`
       : f.error ? `Can't read the bot's conversations: ${f.error}` : "Loading conversations…";
     return root.child(div().id("bot-conversations-empty").p(4).line_height("18px").text_color(f.error && !f.unsupported ? t.blocked : t.dim).child(text));
   }

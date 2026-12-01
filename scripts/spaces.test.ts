@@ -26,9 +26,11 @@ function harness(replies: unknown[] = [], storage = new Map<string, string>(), s
     if (method === "child" && typeof args[0] === "string") labels.push(args[0]);
     return element;
   } });
-  const Spaces = new Function("View", "hc", "localStorage", "spaces", "panes", "run", "v_flex", "h_flex", "div", "svg", "shared", "machines", "exec", "window", "watchFolder", "ScrollHandle", "theme", "layout", "setShared", `${source}; return Spaces;`)(
+  const Spaces = new Function("View", "qc", "localStorage", "spaces", "panes", "run", "v_flex", "h_flex", "div", "svg", "shared", "machines", "exec", "window", "watchFolder", "ScrollHandle", "theme", "layout", "setShared", `${source}; return Spaces;`)(
     class {},
     async (args: string[]) => {
+      // The core's name (`qc`, or `hc` from an older core) is asked once and isn't a call under test.
+      if (args.length === 1 && args[0] === "--version") return { code: 0, stdout: "qc 0.1.22-qt.7\n", stderr: "" };
       calls.push(args);
       const reply = replies.shift();
       if (reply instanceof Error) throw reply;

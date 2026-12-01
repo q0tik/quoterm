@@ -4,7 +4,7 @@
 import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byId, fakeCx, hc, host, nodeOf, resetHost, run, settle, texts, theme } from "./stubs/host.mjs";
+import { byId, fakeCx, qc, host, nodeOf, resetHost, run, settle, texts, theme } from "./stubs/host.mjs";
 import { itemsCore } from "./stubs/core.mjs";
 
 const { default: tab, addArgs, LOOK_TICKS } = await import("../../../defaults/mods/bots/tasks/tab.js");
@@ -15,7 +15,7 @@ async function open(core) {
   resetHost();
   host.hc = core.hc;
   const notes = [];
-  const ctx = { t: theme(), state: {}, hc, run, shared: () => null, setShared: () => null, setNote: (text, level) => notes.push([text, level ?? "info"]), open: () => {}, close: () => {}, reload: () => {} };
+  const ctx = { t: theme(), state: {}, qc, run, shared: () => null, setShared: () => null, setNote: (text, level) => notes.push([text, level ?? "info"]), open: () => {}, close: () => {}, reload: () => {} };
   const cx = fakeCx();
   tab.init(BOT, ctx);
   const s = {
@@ -102,7 +102,7 @@ test("a refusal is shown as the core says it; a core without items says tasks ne
   assert.equal(s.ctx.state.error, "no bot ghost (hc bots)");
   core.unsupported = true;
   const t = await open(core);
-  assert.ok(texts(t.draw()).includes("This herdr-core has no items: tasks come with a newer core."));
+  assert.ok(texts(t.draw()).includes("This core has no items: tasks come with a newer core."));
   assert.equal(byId(t.draw(), "bot-tasks-new"), null);
   assert.deepEqual(addArgs("cto", "T", "", "planned"), ["add", "--bot", "cto", "--title", "T", "--status", "planned"]);
 });

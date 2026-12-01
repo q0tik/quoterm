@@ -1,6 +1,6 @@
 // Items as the window shows them: groups, counts, marks, what to announce,
-// whether a write went through. Pure functions over `hc item ls --json` and
-// `hc item show <id> --json` (herdr-core's ITEMS.md, docs/plans/agent-items.md §3).
+// whether a write went through. Pure functions over `qc item ls --json` and
+// `qc item show <id> --json` (the core's ITEMS.md, docs/plans/agent-items.md §3).
 
 export const OWNER = "owner";
 
@@ -74,7 +74,7 @@ export const reachable = (item) => item?.agent?.live !== false;
 
 /** The mark beside one of the owner's writes, from its mail (`MailRef`):
  *  waiting while it isn't typed yet, ✓ typed into the agent, ✓✓ read
- *  (`hc mail ack`), returned when the agent went away after it was sent,
+ *  (`qc mail ack`), returned when the agent went away after it was sent,
  *  "not sent" when it was gone already. */
 export function mark(mail) {
   if (!mail) return null;

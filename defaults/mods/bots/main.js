@@ -75,7 +75,7 @@ export default class Bots extends View {
     }
     this.screen = null;
     this.folders = [];
-    // `hc bots --json`'s list, or null for a core without it (lib/model.js listBots).
+    // `qc bots --json`'s list, or null for a core without it (lib/model.js listBots).
     this.core = null;
     this.assets = new Map();
     this.place = props()?.place === "right" ? "right" : "left";
@@ -383,7 +383,7 @@ export default class Bots extends View {
           .on_click(() => run("app.settings", { section: "bots" }))
           .child(svg("mods/workspace-chrome/settings.svg").size(13)),
       );
-    // No commands here: the CLI's name is the core's business (hc today, qc later).
+    // No commands here: the CLI's name is the core's business (conversations/core.js).
     const empty = v_flex()
       .id("bots-empty")
       .px(16)

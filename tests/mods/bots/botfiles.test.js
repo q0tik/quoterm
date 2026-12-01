@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { host, resetHost } from "./stubs/host.mjs";
 
 const bf = await import("../../../defaults/mods/bots/lib/botfiles.js");
+const convCore = await import("../../../defaults/mods/bots/conversations/core.js");
 
 let home;
 beforeEach(() => {
@@ -105,11 +106,24 @@ test("settings round-trip: bot.md fields → the screen's settings → fields wi
   assert.equal(bf.settingsOf({ command: "x" }).agent, "other", "a hand-written bot without agent is Other");
 });
 
-test("the bots' folder is the core's: $XDG_CONFIG_HOME/herdr-core/bots, else ~/.config", async () => {
-  assert.equal(await bf.botsRoot(), join(home, ".config/herdr-core/bots"));
+test("the bots' folder is the core's: $XDG_CONFIG_HOME/quoterm-core/bots, else ~/.config", async () => {
+  assert.equal(await bf.botsRoot(), join(home, ".config/quoterm-core/bots"));
   bf.resetRoot();
   host.env.XDG_CONFIG_HOME = join(home, "xdg");
-  assert.equal(await bf.botsRoot(), join(home, "xdg/herdr-core/bots"));
+  assert.equal(await bf.botsRoot(), join(home, "xdg/quoterm-core/bots"));
+});
+
+test("a core from before the rename (`hc …`) keeps its bots in herdr-core/bots", async () => {
+  bf.resetRoot();
+  convCore.forgetCli();
+  host.coreVersion = "hc 0.1.22-qt.6";
+  assert.equal(await bf.botsRoot(), join(home, ".config/herdr-core/bots"));
+  assert.equal(convCore.cli(), "hc");
+  bf.resetRoot();
+  convCore.forgetCli();
+  host.coreVersion = "qc 0.1.22-qt.7";
+  assert.equal(await bf.botsRoot(), join(home, ".config/quoterm-core/bots"));
+  bf.resetRoot();
 });
 
 test("a new bot's folder: bot.md, SOUL, MEMORY, AGENTS.md from the body, and the links of §11.1", async () => {
@@ -184,8 +198,8 @@ test("initials skip a [ROLE] prefix", () => {
 
 test("readBot refuses an id that would leave the bots' folder", async () => {
   const root = await bf.botsRoot();
-  mkdirSync(join(home, ".config/herdr-core"), { recursive: true });
-  writeFileSync(join(home, ".config/herdr-core/bot.md"), "---\nname: outside\ncommand: x\n---\n");
+  mkdirSync(join(home, ".config/quoterm-core"), { recursive: true });
+  writeFileSync(join(home, ".config/quoterm-core/bot.md"), "---\nname: outside\ncommand: x\n---\n");
   for (const id of ["..", "../bots", "a/b", "../../.ssh", "UP"]) await assert.rejects(bf.readBot(root, id), /not a bot id/, id);
 });
 

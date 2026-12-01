@@ -9,11 +9,15 @@ export interface ExecResult {
 
 /** Runs a program with the user's real environment (HOME, PATH, auth). 8 MiB output.
  *  `timeout`: milliseconds, defaults to 30,000, capped at 600,000 (10 minutes).
- *  `on`: on that machine (a space's `machine`) through herdr-core, its home by default.
+ *  `on`: on that machine (a space's `machine`) through the core, its home by default.
  *  Rejects when it can't start (not installed, no such folder, the machine is unreachable). */
 export function exec(command: string, args?: string[], options?: { cwd?: string; on?: string | null; timeout?: number }): Promise<ExecResult>;
 
-/** Runs `hc` (herdr-core) with the given arguments. Add "--json" for machine output. */
+/** Runs the core (`qc`, Quoterm's core) with the given arguments: the core the app found,
+ *  whatever its file is called, so a core from before the rename (`hc`) runs too.
+ *  Add "--json" for machine output. `qc(["--version"])` says `qc X` (`hc X` from an older core). */
+export function qc(args: string[]): Promise<ExecResult>;
+/** @deprecated The same as `qc`: the core's name before the rename, kept for mods written then. */
 export function hc(args: string[]): Promise<ExecResult>;
 
 /** The user's home directory. */
@@ -141,7 +145,7 @@ export interface SpaceInfo {
   named: boolean;
   /** Where its new terminals start (on its machine; empty: that machine's home). */
   folder: string;
-  /** The machine it lives on (`hc machine ls`), null for this one. */
+  /** The machine it lives on (`qc machine ls`), null for this one. */
   machine: string | null;
   /** The git branch of the terminal it shows first, if any. */
   branch: string | null;
@@ -260,7 +264,7 @@ export function panes(): PaneInfo[];
  *  Without a supplied order, navigation uses model order. */
 export function setAgentOrder(addresses: string[]): null;
 
-/** Every core terminal as `hc ls --json` describes it (address, argv, name, template, parent,
+/** Every core terminal as `qc ls --json` describes it (address, argv, name, template, parent,
  *  labels, state, ...), with `status` as a plain word, the agent's report in `report`, and
  *  `program` (see Program). Parent addresses use the same machine names as `address`;
  *  parents on this computer use bare terminal IDs. Parents that cannot be mapped
@@ -372,9 +376,9 @@ export function themes(): { name: string; light: boolean; colors: Record<string,
 /** The font families on this machine, by name. */
 export function fonts(): string[];
 
-/** Quoterm's and herdr-core's versions and what's waiting. `app.updates`: false for a build from
+/** Quoterm's and its core's versions and what's waiting. `app.updates`: false for a build from
  *  source (it never updates). `app.manual`: true while Quoterm has no update feed of its own, so
- *  the app is updated by hand (herdr-core still updates). `core.managed`: the package manager that owns the core (homebrew,
+ *  the app is updated by hand (the core still updates). `core.managed`: the package manager that owns the core (homebrew,
  *  nix, mise), which the app never updates. `checked`: unix seconds of the last successful
  *  check; null before success or after a failed check.
  *  `checks`: anything is checked at all (not in a build from source); `checking`: looking now

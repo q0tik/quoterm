@@ -11,8 +11,8 @@
 # inserted libraries.
 #
 # The app runs on the home in your environment. To keep your own setup out of
-# it, point QUOTERM_HOME (or HERDR_APP_HOME), and HC_SOCKET/HC_SESSION for the
-# core, at scratch folders first; without QUOTERM_HOME or HERDR_APP_HOME this
+# it, point QUOTERM_HOME (or HERDR_APP_HOME), and QC_SOCKET/QC_SESSION (HC_* for a core
+# before the rename) for the core, at scratch folders first; without QUOTERM_HOME or HERDR_APP_HOME this
 # refuses (QUIET_WINDOW_ANY_HOME=1 to run anyway).
 set -eu
 

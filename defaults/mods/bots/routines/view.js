@@ -1,12 +1,12 @@
 // The card's Routines tab (docs/plans/bots.md §6.4 in quoterm-core): each of
 // the bot's routines with its schedule in words, the next run, the last run's
-// mark and a switch; Run now (`hc routines run`), Edit (text, schedule with
+// mark and a switch; Run now (`qc routines run`), Edit (text, schedule with
 // examples, fresh, notify, missed), History (the routine's conversation as
 // runs), New and Delete. Editing is writing `routines/<name>.md`; the core
 // rereads it each minute.
 //
 // What the core says of them (next run, last run, thread) comes from
-// `hc bots show` through the reader the Conversations tab shares.
+// `qc bots show` through the reader the Conversations tab shares.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import * as core from "../conversations/core.js";
@@ -48,7 +48,7 @@ export async function refresh(bot, ctx, now = Date.now()) {
   const s = ctx.state;
   const [files, f] = await Promise.all([
     listRoutineFiles(bot.dir).then((x) => { s.filesError = null; return x; }, (e) => { s.filesError = String(e?.message ?? e); return s.files; }),
-    core.readBot(bot.id, { hc: ctx.hc, now }),
+    core.readBot(bot.id, { qc: ctx.qc, now }),
   ]);
   s.files = files ?? [];
   const fresh = s.files.map((x) => x.name).filter((n) => !s.asked.has(n));
@@ -58,7 +58,7 @@ export async function refresh(bot, ctx, now = Date.now()) {
   }
   const list = merge(s.files, f.data?.routines, s.origins);
   await Promise.all(list.filter((r) => s.history.has(r.name) && r.thread).map(async (r) => {
-    const got = await core.conversationMail(address(bot, r), ctx.hc);
+    const got = await core.conversationMail(address(bot, r), ctx.qc);
     const old = s.mail.get(r.name);
     s.mail.set(r.name, got.ok ? { data: got.json, error: null } : { data: old?.data ?? null, error: got.error });
   }));
@@ -180,7 +180,7 @@ function routineRow(t, bot, ctx, r, now) {
       .child(div().id(`${id}-last`).flex_none().text_size(11.5).text_color(TONE(t, mark.tone))
         .child(r.last?.at_ms ? `${mark.text} · ${when(r.last.at_ms, now)}` : mark.text))
       .child(button(t, `${id}-run`, s.busy === `run-${r.name}` ? "Starting…" : "Run now", (_e, cx) => act(bot, ctx, cx, `run-${r.name}`,
-        () => core.runRoutine(bot.id, r.name, ctx.hc), (x) => `Started ${r.name}: letter ${x?.json?.message ?? ""} in its conversation.`), { disabled: busy || !r.seen }))
+        () => core.runRoutine(bot.id, r.name, ctx.qc), (x) => `Started ${r.name}: letter ${x?.json?.message ?? ""} in its conversation.`), { disabled: busy || !r.seen }))
       .child(button(t, `${id}-edit`, "Edit", (_e, cx) => { startEdit(ctx, r); cx.notify(); }, { disabled: busy }))
       .child(button(t, `${id}-history`, open ? "Hide history" : "History", (_e, cx) => {
         if (open) s.history.delete(r.name); else s.history.add(r.name);
@@ -262,7 +262,7 @@ export function render(bot, ctx, now = Date.now()) {
         .child("A routine is a letter the core sends the bot on a schedule, into the routine's own conversation; the answer and every run stay there, never in the direct one."))
       .child(button(t, "bot-routines-new", "New routine", (_e, cx) => { startEdit(ctx, null); cx.notify(); }, { disabled: Boolean(s.edit) })))
     .when(off, (el) => el.child(div().id("bot-routines-nocore").px(10).py(6).rounded(6).bg(t.working + "18").text_size(12).text_color(t.foreground)
-      .child("This herdr-core doesn't run routines yet: the files are kept and run once it does (hc routines).")))
+      .child(`This core doesn't run routines yet: the files are kept and run once it does (${core.cli()} routines).`)))
     .when(Boolean(s.filesError), (el) => el.child(div().text_size(12).text_color(t.blocked).child(`Can't read routines/: ${s.filesError}`)))
     .when(Boolean(s.note), (el) => el.child(div().id("bot-routines-note").px(10).py(6).rounded(6).text_size(12)
       .bg((s.note.level === "error" ? t.blocked : t.accent) + "1a").text_color(s.note.level === "error" ? t.blocked : t.foreground).child(s.note.text)))

@@ -21,6 +21,10 @@ const { default: tab } = await import("../../../defaults/mods/bots/routines/tab.
 const { tabById } = await import("../../../defaults/mods/bots/card/tabs.js");
 
 const NOW = 1796100700000;
+// The tab's own reads (after an action) take Date.now(): the clock stands at NOW, so a
+// test that ticks NOW + POLL_MS later isn't behind them once the real date passes NOW.
+const realNow = Date.now;
+Date.now = () => NOW;
 const AUDIT = `---
 every: weekly mon 10:00
 missed: once
@@ -62,7 +66,7 @@ beforeEach(() => {
   mkdirSync(join(dir, "routines"), { recursive: true });
   writeFileSync(join(dir, "routines/weekly-audit.md"), AUDIT);
   bot = { id: "cto", dir, fields: { name: "[CTO] Колямба" } };
-  ctx = { t: herdr.theme(), state: {}, hc: herdr.hc, run: herdr.run, shared: herdr.shared, setShared: herdr.setShared, setNote() {}, reload() {}, open() {}, close() {} };
+  ctx = { t: herdr.theme(), state: {}, qc: herdr.qc, run: herdr.run, shared: herdr.shared, setShared: herdr.setShared, setNote() {}, reload() {}, open() {}, close() {} };
   view.init(bot, ctx);
 });
 
@@ -338,7 +342,7 @@ test("who made a routine and when (§6.4): the commit that added it in a git fol
   // Not a repository: the file's birth time.
   const plain = await files.routineOrigins(dir, ["weekly-audit"]);
   assert.equal(plain["weekly-audit"].by, null);
-  assert.ok(Math.abs(plain["weekly-audit"].at_ms - Date.now()) < 5 * 60 * 1000, JSON.stringify(plain));
+  assert.ok(Math.abs(plain["weekly-audit"].at_ms - realNow()) < 5 * 60 * 1000, JSON.stringify(plain));
   // A repository: the author of the commit that added it, at its time.
   const git = (...a) => execFileSync("git", ["-C", dir, ...a], { env: { ...process.env, GIT_AUTHOR_NAME: "Колямба", GIT_AUTHOR_EMAIL: "cto@bots", GIT_COMMITTER_NAME: "Колямба", GIT_COMMITTER_EMAIL: "cto@bots", GIT_AUTHOR_DATE: "2026-11-20T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-20T10:00:00Z" } });
   git("init", "-q");

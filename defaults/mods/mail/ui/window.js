@@ -171,7 +171,7 @@ function emptyPane(t, m) {
     .child(h_flex().flex_none().h(58).px(18).items_center().justify_end().child(iconButton(t, "mail-close", "x", "Close (Esc)", () => m.dismiss())))
     .child(v_flex().flex_1().items_center().justify_center().gap(10).text_color(t.dim)
       .child(svg(icon("mail")).size(28).text_color(t.dim))
-      .child(div().text_size(13).child(m.unsupported ? "This herdr-core has no mail." : "Choose a conversation, or write a new letter."))
+      .child(div().text_size(13).child(m.unsupported ? "This core has no mail." : "Choose a conversation, or write a new letter."))
       .when(!m.unsupported, (el) => el.child(button(t, "mail-new-big", "New letter", (_e, cx) => m.compose(cx), { glyph: "plus" }))));
 }
 

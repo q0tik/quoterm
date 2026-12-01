@@ -1,12 +1,12 @@
-// The bot card's Tasks tab: the bot's items (herdr-core's `hc item`, one task
+// The bot card's Tasks tab: the bot's items (the core's `qc item`, one task
 // conversation each) and New task, which gives the bot one:
-// `hc item add --bot <id>`. An item opens in the Items window (`items.open-<id>`).
+// `qc item add --bot <id>`. An item opens in the Items window (`items.open-<id>`).
 // A tab of card/tabs.js: `render(bot, ctx)`, `tick(bot, ctx, cx)` (see there).
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
+// The command's name: the bots mod keeps it in conversations/core.js.
+import { cli, named } from "../conversations/core.js";
 
-/** The command as people and agents type it (the items mod keeps the same in its lib/core.js). */
-export const CLI = "hc";
 /** The tab looks every so many card ticks (about a second each). */
 export const LOOK_TICKS = 2;
 /** A lost answer to New task: an item with that title made since this long before is the one sent. */
@@ -20,27 +20,27 @@ const TONE = { "needs-you": "accent", "in-progress": "working", waiting: "blocke
 /** A text flag; a value starting with "-" goes as `--name=<value>`. */
 const flag = (name, value) => (`${value}`.startsWith("-") ? [`--${name}=${value}`] : [`--${name}`, `${value}`]);
 
-/** What `hc item … --json` said: { ok, json } or { ok: false, error, kind, unsupported }. */
+/** What `qc item … --json` said: { ok, json } or { ok: false, error, kind, unsupported }. */
 export function parse(r) {
   if (r?.code === 0) {
-    try { return { ok: true, json: JSON.parse(r.stdout) }; } catch { return { ok: false, error: `${CLI} item said something unexpected` }; }
+    try { return { ok: true, json: JSON.parse(r.stdout) }; } catch { return { ok: false, error: `${cli()} item said something unexpected` }; }
   }
   const err = `${r?.stderr ?? ""}`.trim();
-  if (/unrecognized subcommand|unknown command|invalid subcommand/i.test(err) && /item/.test(err)) return { ok: false, unsupported: true, error: "this herdr-core has no items" };
+  if (/unrecognized subcommand|unknown command|invalid subcommand/i.test(err) && /item/.test(err)) return { ok: false, unsupported: true, error: "this core has no items" };
   try {
     const e = JSON.parse(err.split("\n").find((l) => l.startsWith("{")) ?? "").error;
     if (e?.kind) return { ok: false, kind: e.kind, error: `${e.message ?? e.kind}${e.hint ? ` (${e.hint})` : ""}` };
   } catch { /* plain text below */ }
-  return { ok: false, error: err.split("\n")[0] || `${CLI} item failed (exit ${r?.code})` };
+  return { ok: false, error: err.split("\n")[0] || `${cli()} item failed (exit ${r?.code})` };
 }
 
 async function call(ctx, args) {
-  try { return parse(await ctx.hc(["item", ...args, "--json"])); } catch (e) { return { ok: false, error: String(e?.message ?? e) }; }
+  try { await named(); return parse(await ctx.qc(["item", ...args, "--json"])); } catch (e) { return { ok: false, error: String(e?.message ?? e) }; }
 }
 
-/** `hc item ls --agent bot:<id>`: the items of all the bot's conversations. */
+/** `qc item ls --agent bot:<id>`: the items of all the bot's conversations. */
 export const listArgs = (bot) => ["ls", "--agent", `bot:${bot}`];
-/** New task: `hc item add --bot <id> --title … [--description …] --status in-progress|planned`. */
+/** New task: `qc item add --bot <id> --title … [--description …] --status in-progress|planned`. */
 export function addArgs(bot, title, description, status) {
   return ["add", "--bot", bot, ...flag("title", title), ...(description ? flag("description", description) : []), "--status", status];
 }
@@ -191,7 +191,7 @@ export default {
         cx.notify();
       }, { primary: true })));
     let body;
-    if (s.unsupported) body = [div().text_size(12.5).text_color(t.dim).child("This herdr-core has no items: tasks come with a newer core.")];
+    if (s.unsupported) body = [div().text_size(12.5).text_color(t.dim).child("This core has no items: tasks come with a newer core.")];
     else if (s.items === null) body = [div().text_size(12.5).text_color(t.dim).child("Loading…")];
     else if (!items.length) body = [div().id("bot-tasks-empty").text_size(12.5).line_height("18px").text_color(t.dim).child("No tasks yet. New task gives the bot one, in a conversation of its own.")];
     else body = items.map((i) => row(t, ctx, i));
@@ -201,6 +201,6 @@ export default {
       .when(Boolean(s.error), (el) => el.child(div().id("bot-tasks-error").text_size(12).text_color(t.blocked).child(s.error)))
       .child(v_flex().w_full().gap(1).children(body))
       .child(div().text_size(11).text_color(t.dim)
-        .child(`A task opens in the Items window. Agents and bots see them with ${CLI} item ls --agent bot:${bot.id}.`));
+        .child(`A task opens in the Items window. Agents and bots see them with ${cli()} item ls --agent bot:${bot.id}.`));
   },
 };

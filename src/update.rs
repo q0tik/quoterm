@@ -117,7 +117,7 @@ static CORE: Mutex<CoreInfo> =
 fn finish_core_update(c: &mut CoreInfo, result: Result<String, String>, have: Option<&str>, running: Option<String>) {
     match result {
         Ok(now) => {
-            c.version = Some(now.trim_start_matches("hc ").to_owned());
+            c.version = Some(crate::core_bin::bare(&now).to_owned());
             c.ready = None;
             c.error = None;
             c.failed_on = None;
@@ -129,7 +129,7 @@ fn finish_core_update(c: &mut CoreInfo, result: Result<String, String>, have: Op
 /// A failed update of the core that ran `on` (its version, if known).
 fn fail(c: &mut CoreInfo, error: String, on: Option<&str>) {
     c.error = Some(error);
-    c.failed_on = on.map(|v| v.trim_start_matches("hc ").to_owned()).filter(|v| !v.is_empty());
+    c.failed_on = on.map(|v| crate::core_bin::bare(&v).to_owned()).filter(|v| !v.is_empty());
 }
 /// When the last check succeeded (unix seconds); a failed check clears it.
 static CHECKED: Mutex<Option<u64>> = Mutex::new(None);
@@ -682,7 +682,7 @@ pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
         let have = crate::core_bin::version(&crate::core_bin::path()).unwrap_or_default();
         CORE.lock().unwrap().updating = true;
         let latest = latest_core().map_err(|e| tracing::warn!("core release check after app update: {e}")).ok();
-        let target = after_update_target(have.trim_start_matches("hc "), latest.as_ref(), crate::hc::GENERATION, crate::hc::core_min());
+        let target = after_update_target(crate::core_bin::bare(&have), latest.as_ref(), crate::hc::GENERATION, crate::hc::core_min());
         let result = crate::core_bin::update_to(target);
         let mut core = CORE.lock().unwrap();
         core.updating = false;
@@ -691,12 +691,12 @@ pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
                 if let Some(root) = root() {
                     let _ = std::fs::remove_dir_all(beside(&root, ".old"));
                 }
-                tracing::info!("herdr-core is {now}");
-                core.version = Some(now.trim_start_matches("hc ").to_owned());
+                tracing::info!("the core is {now}");
+                core.version = Some(crate::core_bin::bare(&now).to_owned());
                 core.error = None;
             }
             Err(e) => {
-                tracing::warn!("herdr-core update: {e}");
+                tracing::warn!("core update: {e}");
                 drop(core);
                 let running = crate::core_bin::version(&crate::core_bin::path());
                 let mut core = CORE.lock().unwrap();
@@ -710,7 +710,7 @@ fn after_update_managed(status: Result<serde_json::Value, String>) -> bool {
     match status {
         Ok(status) => {
             let text = |key: &str| status[key].as_str().map(str::to_owned);
-            set_core(text("version").map(|v| v.trim_start_matches("hc ").to_owned()), text("installed_by"));
+            set_core(text("version").map(|v| crate::core_bin::bare(&v).to_owned()), text("installed_by"));
             core().managed.is_some()
         }
         Err(e) => {

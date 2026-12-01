@@ -956,8 +956,9 @@ fn exec_limit(options: Option<&HostValue>) -> Result<Duration, HostError> {
 
 pub(crate) fn run_blocking(command: &str, args: &[String], cwd: Option<String>, limit: Duration) -> Result<(i32, String, String), String> {
     use std::io::Read;
-    // The core may have no `hc` link beside it (a Windows zip has only herdr-core.exe).
-    let program = if command == "hc" { crate::core_bin::path() } else { PathBuf::from(command) };
+    // `qc` (or `hc`, its name before the rename) is the core the app found, whatever its file is
+    // called: an old core has no `qc`, a Windows zip may have only herdr-core.exe.
+    let program = if crate::core_bin::is_core_command(command) { crate::core_bin::path() } else { PathBuf::from(command) };
     let mut child = crate::spawn::detached_command(program)
         .args(args)
         .current_dir(cwd.map(PathBuf::from).unwrap_or_else(home))
@@ -1009,10 +1010,10 @@ fn run_remote_with_limit(machine: &str, command: &str, args: &[String], cwd: Opt
     hc_args.push(command.into());
     hc_args.extend(args.iter().cloned());
     // Let the remote timeout end the program and deliver its result before the wrapper expires.
-    let (_, out, err) = run_blocking("hc", &hc_args, None, limit + Duration::from_secs(5))?;
-    let v: Value = serde_json::from_str(out.trim()).or_else(|_| serde_json::from_str(err.trim())).map_err(|_| format!("hc exec: {}", err.trim()))?;
+    let (_, out, err) = run_blocking("qc", &hc_args, None, limit + Duration::from_secs(5))?;
+    let v: Value = serde_json::from_str(out.trim()).or_else(|_| serde_json::from_str(err.trim())).map_err(|_| format!("qc exec: {}", err.trim()))?;
     if let Some(e) = v.get("error") {
-        return Err(e.get("message").and_then(Value::as_str).unwrap_or("hc exec failed").to_owned());
+        return Err(e.get("message").and_then(Value::as_str).unwrap_or("qc exec failed").to_owned());
     }
     if v.get("timed_out").and_then(Value::as_bool) == Some(true) {
         return Err(format!("{command} took longer than {} s on {machine} and was stopped", limit.as_secs_f64()));
@@ -1225,9 +1226,14 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             if checking() { tracing::warn!("check: mod wrote `{path}`; the write lands for real"); }
             Ok(crate::mod_files::write_text(path, a.string(1)?.to_owned(), expected))
         })
+        // `qc` runs the core the app uses; `hc`, its name before the rename, stays for mods written then.
+        .async_function("qc", |a| {
+            if checking() { tracing::warn!("check: mod called qc; it runs for real"); }
+            Ok(exec_future("qc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
+        })
         .async_function("hc", |a| {
             if checking() { tracing::warn!("check: mod called hc; it runs for real"); }
-            Ok(exec_future("hc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
+            Ok(exec_future("qc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
         })
         .function("checking", |_| Ok(HostValue::Bool(checking())))
         .function("home", |_| Ok(home().to_string_lossy().into_owned().into()))
@@ -1851,8 +1857,11 @@ mod tests {
             core
         };
         crate::core_bin::use_core(core);
-        let (code, stdout, stderr) = run_blocking("hc", &["ls".into()], None, Duration::from_secs(5)).unwrap();
-        assert_eq!((code, stdout.trim()), (0, "the chosen core: ls"), "{stderr}");
+        // `qc` and its old name `hc` both run it, a core from before the rename has no `qc` file.
+        for name in ["qc", "hc"] {
+            let (code, stdout, stderr) = run_blocking(name, &["ls".into()], None, Duration::from_secs(5)).unwrap();
+            assert_eq!((code, stdout.trim()), (0, "the chosen core: ls"), "{name}: {stderr}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -120,7 +120,21 @@ test("the CLI's answers: JSON, its error with the hint, a core without mail", ()
   assert.deepEqual(err, { ok: false, error: "t6 has finished (nothing was sent)", kind: "finished" });
   const old = parseResult({ code: 2, stdout: "", stderr: "error: unrecognized subcommand 'mail'\n\nUsage: hc <COMMAND>" });
   assert.equal(old.unsupported, true);
-  assert.equal(parseResult({ code: 1, stdout: "", stderr: "" }).error, "hc mail failed (exit 1)");
+  assert.equal(parseResult({ code: 1, stdout: "", stderr: "" }).error, "qc mail failed (exit 1)");
+});
+
+test("the command is qc; a core from before the rename (`--version` says hc …) is named hc", async () => {
+  const core = await import("../../../defaults/mods/mail/lib/core.js");
+  assert.equal(core.cliOf("qc 0.1.22-qt.7\n"), "qc");
+  assert.equal(core.cliOf("hc 0.1.22-qt.6\n"), "hc");
+  assert.equal(core.cliOf(""), "qc", "unknown: the renamed core's name");
+  core.forgetCli();
+  assert.equal(await core.learnCli(async () => ({ code: 0, stdout: "hc 0.1.22-qt.6\n" })), "hc");
+  assert.equal(core.parseResult({ code: 1, stdout: "", stderr: "" }).error, "hc mail failed (exit 1)");
+  core.forgetCli();
+  assert.equal(await core.learnCli(async () => { throw new Error("no core"); }), "qc", "no answer: qc");
+  core.forgetCli();
+  assert.equal(await core.learnCli(async () => ({ code: 0, stdout: "qc 0.1.22-qt.7\n" })), "qc");
 });
 
 test("recipients: terminals here whose agent reports status, the window's agents first", async () => {

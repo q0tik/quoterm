@@ -9,6 +9,7 @@ const NODE = Symbol("node");
 const fresh = () => ({
   props: null, shared: {}, agents: [], terminals: [], layout: null, storage: {}, window: { platform: "linux", visible: true, active: true },
   hc: async () => ({ code: 0, stdout: '{"messages":[],"threads":[]}', stderr: "" }),
+  coreVersion: "qc 0.1.22-qt.7",
   home: "/nonexistent-home", appHome: "/nonexistent-app", execs: [], writes: [], env: {}, pickers: [], picked: null,
   hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
 });
@@ -148,7 +149,14 @@ export const watchFolder = (path) => {
   p.cancel = () => {};
   return p;
 };
-export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
+// The app's `qc()` runs the core; `--version` (the mods ask it once for the core's
+// name) answers from `host.coreVersion` and isn't recorded. `hc` is its old name.
+export const qc = (args) => {
+  if (args.length === 1 && args[0] === "--version") return Promise.resolve({ code: 0, stdout: `${host.coreVersion}\n`, stderr: "" });
+  host.hcs.push(args);
+  return host.hc(args);
+};
+export const hc = qc;
 
 export function fakeCx() {
   const cx = { pending: [], notified: 0, timers: [], stopped: 0 };
