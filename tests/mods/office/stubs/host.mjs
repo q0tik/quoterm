@@ -7,6 +7,7 @@ const fresh = () => ({
   hc: async () => ({ code: 0, stdout: "{}", stderr: "" }),
   exec: async () => ({ code: 0, stdout: "", stderr: "" }),
   hcs: [], execs: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
+  files: {}, writes: [], watches: [],
 });
 export const host = fresh();
 export const resetHost = () => Object.assign(host, fresh());
@@ -69,6 +70,31 @@ export function draw(view, cx) {
 export const run = (name, args) => { host.runs.push([name, args]); return null; };
 export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
 export const qc = hc;
+// Files: host.files first (path → text), then the mod's own shipped files
+// under the app's folder (mods/office/… is the repository's defaults/mods/office/…).
+const MODS = "/home/me/.config/quoterm/mods/";
+const REPO_MODS = new URL("../../../../defaults/mods/", import.meta.url);
+export const readTextFile = async (path) => {
+  if (path in host.files) return host.files[path];
+  if (path.startsWith(MODS)) {
+    const { readFileSync, existsSync } = await import("node:fs");
+    const real = new URL(path.slice(MODS.length), REPO_MODS);
+    return existsSync(real) ? readFileSync(real, "utf8") : null;
+  }
+  return null;
+};
+export const writeTextFile = async (path, text, expected) => {
+  if ((host.files[path] ?? null) !== expected) throw new Error("stale");
+  host.writes.push(path);
+  host.files[path] = text;
+  return null;
+};
+export const watchFolder = (path) => {
+  let cancel;
+  const p = new Promise((resolve) => { cancel = () => resolve([]); host.watches.push({ path, fire: (paths) => resolve(paths) }); });
+  p.cancel = cancel;
+  return p;
+};
 export const exec = (cmd, args, opts) => { host.execs.push([cmd, args, opts]); return host.exec(cmd, args, opts); };
 
 export function fakeCx() {

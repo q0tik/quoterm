@@ -12,6 +12,7 @@ import { origin, visibleRect } from "./camera.js";
 import { T, WORLD } from "./world.js";
 import { frameIndex } from "./layers.js";
 import * as art from "./art.js";
+import * as rooms from "./rooms.js";
 
 const hits = (n, r) => n.x < r.x + r.w && n.x + n.w > r.x && n.y < r.y + r.h && n.y + n.h > r.y;
 
@@ -47,9 +48,13 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
   };
   if (n.kind === "floor") return click(floor(n, id, at, s));
   if (n.kind === "wall") {
-    if (n.wall !== n.base) return click(wallFaces(n, id, at, s));
+    if (n.wall !== n.base || n.variant || (n.theme && n.theme !== "day")) return click(wallFaces(n, id, at, s));
     // The map's own walls are in the shell: only something to click, when there is.
     return on.clickable?.(n) ? click(at(div().id(id), n.clip)) : null;
+  }
+  if (n.kind === "shell") {
+    const shell = n.picture ?? rooms.picture("shell", n.name, n.theme ?? "day");
+    return shell ? at(div().id(id)).child(image(shell).size_full()) : null;
   }
   let el = at(div().id(id));
   const pic = n.frames ? n.frames.list[frameIndex(n.frames, now)] : n;
@@ -88,17 +93,18 @@ function layers(list, s) {
   });
 }
 
-/** The folder of a theme's baked building (rooms/loft/…); the day's is rooms/ itself. */
-const themed = (n) => (n.theme && n.theme !== "day" ? `${n.theme}/` : "");
 
 /** A room's floor: its kind's patch, repeated on the building's grid, cut to the room. */
 function floor(n, id, at, s) {
   const P = n.patch;
+  // The patch for this floor, theme and decor variant (rooms.js makes it while the app runs).
+  const pic = n.picture ?? rooms.picture("floor", n.floor, n.theme ?? "day", n.variant);
   const c = n.clip;
   const tiles = [];
   for (let y = Math.floor(c.y / P) * P; y < c.y + c.h; y += P) {
     for (let x = Math.floor(c.x / P) * P; x < c.x + c.w; x += P) {
-      tiles.push(image(art.path(`rooms/${themed(n)}floor-${n.floor}`)).absolute().left(Math.round((x - c.x) * s)).top(Math.round((y - c.y) * s)).w(Math.round(P * s)).h(Math.round(P * s)));
+      if (!pic) break;
+      tiles.push(image(pic).absolute().left(Math.round((x - c.x) * s)).top(Math.round((y - c.y) * s)).w(Math.round(P * s)).h(Math.round(P * s)));
     }
   }
   return at(div().id(id), c).overflow_hidden().children(tiles);
@@ -109,7 +115,8 @@ function wallFaces(n, id, at, s) {
   const c = n.clip;
   const row = 16 * T;
   const parts = [];
-  for (let x = 0; x < c.w; x += row) parts.push(image(art.path(`rooms/${themed(n)}wall-${n.wall}`)).absolute().left(Math.round(x * s)).top(0).w(Math.round(row * s)).h(Math.round(T * s)));
+  const pic = n.picture ?? rooms.picture("wall", n.wall, n.theme ?? "day", n.variant);
+  if (pic) for (let x = 0; x < c.w; x += row) parts.push(image(pic).absolute().left(Math.round(x * s)).top(0).w(Math.round(row * s)).h(Math.round(T * s)));
   return at(div().id(id), c).overflow_hidden().children(parts);
 }
 

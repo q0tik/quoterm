@@ -7,6 +7,10 @@ import assert from "node:assert/strict";
 import { calls, fakeCx, host, nodeOf, resetHost } from "./stubs/host.mjs";
 
 const W = await import("../../../defaults/mods/office/lib/scene/world.js");
+const { readFileSync } = await import("node:fs");
+const BUILTIN_MAP = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/packs/map.json", import.meta.url), "utf8"));
+// The plugin's own map, as the office reads it when the person has none.
+W.useMap(BUILTIN_MAP);
 const { findPath, nearestFree } = await import("../../../defaults/mods/office/lib/scene/path.js");
 const C = await import("../../../defaults/mods/office/lib/scene/camera.js");
 const { stripLayout, cellAt } = await import("../../../defaults/mods/office/lib/scene/strip.js");
@@ -28,6 +32,7 @@ test("the map: Pixel Office's building, its rooms, desks and spots", () => {
   assert.equal(W.tileAt(0, 0), "wall");
   assert.equal(W.tileAt(6, 8), "door");
   assert.equal(W.tileAt(-1, 0), "void");
+  assert.deepEqual(W.WORLD.strip.slice(0, 3), ["ceo", "reception", "mini"], "the person's office and the reception first, without a strip in map.json");
   assert.equal(W.roomAt(5, 4).id, "ceo");
   assert.equal(W.roomAt(40, 25).id, "lounge");
   assert.equal(W.roomAtPx(5 * 16 + 3, 4 * 16 + 3).id, "ceo");
@@ -166,7 +171,7 @@ test("the building's nodes: floors, shell, furniture; a busy desk's screen is on
   const spots = placePeople(everyone, desks);
   const nodes = buildingNodes({ people: everyone, spots, desks });
   assert.equal(nodes.filter((n) => n.kind === "floor").length, W.WORLD.rooms.length);
-  assert.equal(nodes.filter((n) => n.kind === "shell").length, W.WORLD.shell.length);
+  assert.equal(nodes.filter((n) => n.kind === "shell").length, Math.ceil(W.WORLD.width / 16) * Math.ceil(W.WORLD.height / 16));
   const mine = nodes.find((n) => n.kind === "thing" && n.item.id === desks.get("bot:cto"));
   assert.equal(mine.state.screenOn, true);
   const other = nodes.find((n) => n.kind === "thing" && n.item.type === "desk" && n.item.id !== desks.get("bot:cto") && n.item.w === mine.item.w && n.item.facing === mine.item.facing);

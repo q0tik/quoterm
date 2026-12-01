@@ -233,7 +233,9 @@ test("the layout follows the choice once per start and per change", async () => 
 test("the building view: the window draws the building through main.js; a click on someone shows their terminal", async () => {
   world({ office: { view: "building" } });
   const s = await start({ overlay: "o1" });
-  s.draw();
+  assert.ok(texts(s.draw()).some((x) => x.startsWith("Opening the office")), "while the map is read");
+  // The plugin's own map.json from the mod's packs: the person has none.
+  await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
   s.view.house.view = { width: 900, height: 600 };
   const tree = s.draw();
   assert.ok(byId(tree, "office-building"), "the building, not the band");

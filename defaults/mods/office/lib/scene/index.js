@@ -13,7 +13,9 @@
 // (pictures), ext/ (decor, themes, night, animals, life).
 import { div } from "gpui-kit";
 import { CameraInput, clampCamera, fitCamera } from "./camera.js";
-import { SIZE } from "./world.js";
+import { ERRORS, SIZE, WORLD, load } from "./world.js";
+import * as config from "./config.js";
+import * as rooms from "./rooms.js";
 import { stripLayout } from "./strip.js";
 import { assignDesks, placePeople } from "./people.js";
 import { buildingNodes } from "./building.js";
@@ -23,6 +25,18 @@ import { EXTENSIONS } from "./ext/index.js";
 
 /** A walk from one spot to another, straight there. */
 export const WALK_MS = 900;
+
+// One reading of the map for every copy; again after a reload (config.js).
+let loading = null;
+const wakers = new Set();
+const wakeAll = () => { for (const w of [...wakers]) w(); };
+config.onReload(() => { loading = load().then(wakeAll, wakeAll); });
+rooms.onReady(wakeAll);
+/** Reads the map once (the first copy to draw asks; the rest wait for the same). */
+export function ensureWorld() {
+  loading ??= load().then(wakeAll, wakeAll);
+  return loading;
+}
 
 const store = {
   get(key) { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } },
@@ -85,6 +99,12 @@ export class Scene {
    * `reading` (keys reading a letter), `zoom` (the app's, for event px).
    */
   render({ people, office, theme, live, now = Date.now(), scale = 2, on = {}, cx = null, reading, zoom = 1, extra = [] }) {
+    this.hook(cx);
+    if (!WORLD) {
+      ensureWorld();
+      return div().id("office-building").size_full().p(12).bg(theme?.background ?? "#16131f").text_color(theme?.muted ?? "#999").text_size(12)
+        .child(ERRORS.length ? `The office's map.json has mistakes: ${ERRORS.slice(0, 5).join("; ")}` : "Opening the office…");
+    }
     const frame = this.frame({ people, office, theme, live, now });
     // Steps first, so what they move shows in this very frame.
     if (live) stepAll(frame, this.exts.filter((e) => this.due(e, now)));
@@ -130,8 +150,26 @@ export class Scene {
       .children(els).children(extra);
   }
 
+  /** This copy redraws when the map is read again or a picture of the building is ready. */
+  hook(cx) {
+    if (this.hooked || !cx?.spawn) return;
+    this.hooked = true;
+    config.watch(cx);
+    cx.spawn(async (next) => {
+      for (;;) {
+        await new Promise((resolve) => { const w = () => { wakers.delete(w); resolve(); }; wakers.add(w); });
+        next.notify();
+      }
+    });
+  }
+
   /** `office.<name>` for the extensions: true when one took it. */
   command(name, cx) {
+    // The office's files changed by hand: read them all again.
+    if (name === "reload") {
+      config.reload();
+      return true;
+    }
     const frame = this.frameState?.frame ?? this.frame({ people: [], live: false });
     return ask(frame, this.exts, "command", name, frame, cx) === true;
   }

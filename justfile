@@ -48,7 +48,7 @@ test-mods:
     # The office's art: built from Pixel Office's sources byte for byte, within 3 MB, drawn as the plugin draws it.
     "$(command -v bun || echo ~/.bun/bin/bun)" tools/office-art/build.ts --check
     "$(command -v bun || echo ~/.bun/bin/bun)" test tools/office-art
-    "$(command -v bun || echo ~/.bun/bin/bun)" tools/office-art/world.ts --check
+    "$(command -v bun || echo ~/.bun/bin/bun)" tools/office-art/port.ts --check
 
 test: test-mods
     bun test scripts/changes.test.ts scripts/files.test.ts scripts/machine-add.test.ts scripts/picker.test.ts scripts/palette.test.ts scripts/agents.test.ts scripts/spaces.test.ts scripts/mod-storage.test.ts scripts/worktree.test.ts scripts/settings.test.ts scripts/tabs.test.ts

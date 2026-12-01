@@ -6,14 +6,16 @@
 import { T, WORLD, rect } from "./world.js";
 import { Z, depth } from "./layers.js";
 import * as art from "./art.js";
+import * as rooms from "./rooms.js";
 
-const PATCH = WORLD.patch * T;
-
-/** The furniture and walls, which don't change with who is in: made once. */
+/** The furniture and walls, which don't change with who is in: made once per map. */
 let still = null;
+let stillOf = null;
 function stillNodes() {
-  if (still) return still;
+  if (still && stillOf === WORLD) return still;
+  stillOf = WORLD;
   const out = [];
+  const PATCH = rooms.PATCH * T;
   for (const r of WORLD.rooms) {
     const b = rect(r);
     out.push({ id: `floor-${r.id}`, kind: "floor", room: r.id, floor: r.floor, base: r.floor, ...b, z: Z.floor, patch: PATCH, clip: b });
@@ -21,7 +23,8 @@ function stillNodes() {
     const face = { x: b.x + T, y: b.y, w: b.w - 2 * T, h: T };
     out.push({ id: `wall-${r.id}`, kind: "wall", room: r.id, wall: r.wall, base: r.wall, ...face, z: Z.wall, clip: face });
   }
-  for (const [name, x, y, w, h] of WORLD.shell) out.push({ id: name, kind: "shell", sprite: `rooms/${name}`, x, y, w, h, z: Z.shell });
+  // The walls and doors (rooms.js makes their pictures for the theme now).
+  for (const [name, x, y, w, h] of rooms.shellPieces()) out.push({ id: name, kind: "shell", name, x, y, w, h, z: Z.shell });
   still = out;
   return out;
 }
@@ -51,6 +54,7 @@ function things(busyDesks, theme) {
  * `reading`: keys reading a letter; `theme`: "day" | "loft".
  */
 export function buildingNodes({ people = [], spots = new Map(), desks = new Map(), walking = new Map(), reading = new Set(), theme = "day" } = {}) {
+  if (!WORLD) return [];
   const busy = new Set();
   for (const p of people) {
     const s = spots.get(p.key);
