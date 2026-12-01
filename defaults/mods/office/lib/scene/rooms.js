@@ -13,6 +13,7 @@
 //   theme: "day" | "loft" | a pack's theme object ({ id, palette, floors }).
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 import * as art from "./art.js";
+import * as S from "../../art/sprites.js";
 import { WORLD, T, blockingAt, tileAt } from "./world.js";
 
 export const CHUNK = 16;
@@ -37,13 +38,21 @@ export function hash(text) {
   return (h >>> 0).toString(36);
 }
 
+/** The art's own version: a new build of the art (other atlases) makes new pictures. */
+const ART_KEY = (() => {
+  const text = JSON.stringify(S.ATLAS ?? S.SPRITES ?? {});
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+})();
+
 const themeId = (theme) => (typeof theme === "string" ? theme : theme?.id ? `${theme.id}-${hash(JSON.stringify(theme))}` : "day");
 
 /** The picture's key: what it shows and from what. */
 export function keyOf(part, name, theme = "day", variant) {
   const v = variant ? `-${hash(String(variant))}` : "";
   const world = part === "shell" ? `-${WORLD?.hash ?? "x"}` : "";
-  return `${part}-${String(name).replace(/[^a-z0-9-]/gi, "_")}-${themeId(theme)}${v}${world}-${art.ART_KEY ?? ""}`.replace(/-+$/, "");
+  return `${part}-${String(name).replace(/[^a-z0-9-]/gi, "_")}-${themeId(theme)}${v}${world}-${ART_KEY}`;
 }
 
 /** The picture's path for image(), or null while it is made. */

@@ -263,3 +263,63 @@ test("the strip: one cell per room in a row, people inside their room's cell", (
   const own = cells.filter((c) => String(c.args[0]).startsWith(`o-cell-${desk.room}`));
   assert.ok(own.some((c) => calls(c.node, "id").some((x) => String(x.args[0]).endsWith("-p-bot:cto"))), "the bot at work is in its office's cell");
 });
+
+test("the rooms' pictures are made while the app runs, from the art's masks, once per map, theme and variant", async () => {
+  resetHost();
+  const rooms = await import("../../../defaults/mods/office/lib/scene/rooms.js");
+  const art = await import("../../../defaults/mods/office/lib/scene/art.js");
+  rooms.resetRooms();
+  let ready = 0;
+  const stop = rooms.onReady(() => { ready += 1; });
+  assert.equal(rooms.picture("floor", "wood", "day"), null, "not made yet: nothing drawn, no wait");
+  await new Promise((r) => setTimeout(r, 50));
+  const path = rooms.picture("floor", "wood", "day");
+  assert.match(path, /^\/home\/me\/\.config\/quoterm\/\.office\/cache\/rooms\/floor-wood-day-.*\.svg$/);
+  assert.ok(ready >= 1, "the copies are told to draw again");
+  const svg = host.files[path];
+  assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="128" height="128"/);
+  // The patch's top-left pixel is the colour the art's floor tile puts there.
+  const tile = art.floor("wood", 0, 0, "day");
+  const top = [...(tile.layers ?? tile)].reverse().find((l) => l.x === 0 && l.y === 0);
+  assert.ok(svg.includes(`stroke="${top.c}" d="M0 0.5`), "painted as the art paints it");
+  assert.equal(rooms.picture("floor", "wood", "day"), path, "made once");
+  assert.notEqual(rooms.keyOf("floor", "wood", "loft"), rooms.keyOf("floor", "wood", "day"), "another theme, another picture");
+  assert.notEqual(rooms.keyOf("shell", "shell-0-0", "day"), (W.useMap({ ...BUILTIN_MAP, name: "Other" }), rooms.keyOf("shell", "shell-0-0", "day")), "another map, other walls");
+  W.useMap(BUILTIN_MAP);
+  // A cached one from before is used as it is.
+  rooms.resetRooms();
+  host.exec = async () => ({ code: 0, stdout: `${rooms.keyOf("wall", "navy", "day")}.svg\n`, stderr: "" });
+  rooms.picture("wall", "navy", "day");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(rooms.picture("wall", "navy", "day"));
+  assert.ok(!host.writes.some((p) => p.includes("wall-navy")), "not painted again");
+  stop();
+});
+
+test("the map is read from the person's folder, else the plugin's own; a change there reloads it", async () => {
+  resetHost();
+  const config = await import("../../../defaults/mods/office/lib/scene/config.js");
+  const garage = readFileSync(new URL("../../../tools/office-art/src/maps/garage.json", import.meta.url), "utf8");
+  host.files["/home/me/.config/quoterm/office/map.json"] = garage;
+  const r = await W.load();
+  assert.deepEqual(r.errors, []);
+  assert.equal(W.WORLD.name, JSON.parse(garage).name);
+  delete host.files["/home/me/.config/quoterm/office/map.json"];
+  await W.load();
+  assert.equal(W.WORLD.source, "/home/me/.config/quoterm/mods/office/packs/map.json");
+  // One watch for all; a change bumps the version and tells everyone.
+  config.resetConfig();
+  const seen = [];
+  config.onReload((v) => seen.push(v));
+  const cx = fakeCx();
+  config.watch(cx);
+  config.watch(cx);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(host.watches.length, 1, "one watch");
+  assert.equal(host.watches[0].path, "/home/me/.config/quoterm/office");
+  host.watches[0].fire(["/home/me/.config/quoterm/office/map.json"]);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(seen, [1]);
+  assert.equal(config.version(), 1);
+  W.useMap(BUILTIN_MAP);
+});
