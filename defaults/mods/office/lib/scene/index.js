@@ -130,6 +130,7 @@ export class Scene {
     // Extensions answer clicks, hovers and what can be clicked first; main.js after.
     const mine = on;
     on = {
+      ...mine,
       clickable: (n) => ask(frame, this.exts, "clickable", n, frame) ?? mine.clickable?.(n) ?? false,
       click: (n, c) => (ask(frame, this.exts, "click", n, frame, c) === true ? undefined : mine.click?.(n, c)),
       tooltip: (n) => ask(frame, this.exts, "tooltip", n, frame) ?? mine.tooltip?.(n) ?? null,
