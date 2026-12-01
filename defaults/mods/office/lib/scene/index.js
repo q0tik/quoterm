@@ -128,8 +128,12 @@ export class Scene {
     }
     const frame = this.frame({ people, office, theme, live, now });
     frame.pins = pins;
-    // Steps first, so what they move shows in this very frame.
-    if (live) stepAll(frame, this.exts.filter((e) => this.due(e, now)));
+    // The first frame on screen steps once; later steps run in the timer below,
+    // off the render (a wave's paths take longer than a render's budget).
+    if (live && !this.stepped) {
+      this.stepped = true;
+      stepAll(frame, this.exts.filter((e) => this.due(e, now)));
+    }
     this.placeEveryone(frame);
     frame.desks = this.desks;
     const nodes = this.nodes(frame, { reading });
@@ -235,6 +239,13 @@ export class Scene {
     this.timer = at;
     cx.timer.after(ms, (next) => {
       this.timer = null;
+      // The extensions step here, then the office draws what they moved.
+      const last = this.frameState?.frame;
+      if (last?.live) {
+        const now = Date.now();
+        const d = new Date(now);
+        stepAll({ ...last, now, hour: d.getHours() + d.getMinutes() / 60 }, this.exts.filter((e) => this.due(e, now)));
+      }
       next.notify();
     });
   }
