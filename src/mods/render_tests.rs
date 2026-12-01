@@ -240,6 +240,12 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "readTextFile" if first == "/fixture/.claude.json" => Some(Value::Null),
                 // QUOTERM: the New menu and Settings read the accounts registry; none added.
                 "readTextFile" if first == "/fixture/app/accounts.json" => Some(Value::Null),
+                // QUOTERM: the office reads its map and packs (the person's folder, then the plugin's own): none here.
+                "readTextFile"
+                    if first.as_str().is_some_and(|p| p.starts_with("/fixture/app/office/") || p.starts_with("/fixture/app/mods/office/packs/")) =>
+                {
+                    Some(Value::Null)
+                }
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
