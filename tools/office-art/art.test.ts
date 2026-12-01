@@ -119,6 +119,52 @@ describe('figures', async () => {
     expect(still).toBeGreaterThan(nulls)
   })
 
+  test('from a pack\'s JSON while the mod runs: every character and accessory, as the plugin draws them', async () => {
+    const accPack = (await import('./src/skins/accessories.json')).default
+    const accRaw = new Map(accPack.accessories.map((a: { id: string }) => [a.id, a]))
+    let n = 0
+    for (const pack of ['robots', 'furries', 'costumes', 'creatures', 'fantasy', 'professions']) {
+      const raw = (await import(`./src/skins/${pack}.json`)).default
+      for (const c of raw.characters) c.coats.forEach((coat: { id: string }, ci: number) => {
+        const id = `${pack}:${c.id}`
+        const key = `rig-${id}-${ci}`
+        const acc = wears[(n + ci) % wears.length]
+        // Objects: drawn the pack way (rows), not from the atlases.
+        const look = { ...Looks.defaultLook(key), character: { ...c, id }, coat: coat.id, accessory: acc === 'none' ? 'none' : accRaw.get(acc) }
+        for (const k of KEYS) {
+          const want = plugin(key, { ...look, character: id, accessory: acc } as never, k)
+          const got = draw(Looks.figure(look as never, k.pose, k.facing, k.frame) as Layer[], k.pose === 'mini' ? 10 : 16, k.pose === 'mini' ? 16 : 26)
+          if (!same(got, want)) throw new Error(`pack way: ${id}/${coat.id}/${acc} ${k.key} differs`)
+        }
+        n += 1
+      })
+    }
+    // People with a pack's accessory.
+    for (let i = 0; i < 70; i += 1) {
+      const key = `rp-${i}`
+      const acc = wears[1 + (i % (wears.length - 1))]
+      const look = { ...Looks.defaultLook(key), hairStyle: i % 5, accessory: accRaw.get(acc) }
+      for (const k of KEYS) {
+        const want = plugin(key, { ...look, accessory: acc } as never, k)
+        const got = draw(Looks.figure(look as never, k.pose, k.facing, k.frame) as Layer[], k.pose === 'mini' ? 10 : 16, k.pose === 'mini' ? 16 : 26)
+        if (!same(got, want)) throw new Error(`pack way: person ${look.hairStyle} ${acc} ${k.key} differs`)
+      }
+    }
+    expect(n).toBe(137)
+  })
+
+  test('addPack: a pack that leaves a built-in character as it is keeps the atlases; one that changes it is drawn from the pack', async () => {
+    const raw = (await import('./src/skins/furries.json')).default
+    Looks.addPack('furries', raw)
+    const fox = { ...Looks.defaultLook('x'), character: 'furries:fox', coat: 'red' }
+    const atlasLayers = Looks.figure(fox, 'stand').length
+    const changed = { ...raw, characters: raw.characters.map((c: { id: string; head: { front: string[] } }) => (c.id === 'fox' ? { ...c, head: { ...c.head, front: c.head.front.map(() => '............') } } : c)) }
+    Looks.addPack('furries', changed)
+    expect(Looks.figure(fox, 'stand').length).not.toBe(atlasLayers)
+    Looks.addPack('furries', raw)
+    expect(Looks.figure(fox, 'stand').length).toBe(atlasLayers)
+  })
+
   test('a bot\'s default look is the plugin\'s', () => {
     for (let i = 0; i < 200; i += 1) {
       const key = `k${i}`
@@ -250,6 +296,8 @@ describe('animals', () => {
           if (c) p(facing === 'left' ? sp.w - 1 - x : x, y, 1, 1, c)
         })), sp.w, sp.h)
         if (!same(draw(got.layers as Layer[], sp.w, sp.h), want.px)) throw new Error(`${species} ${coat.id} ${pose} ${f} ${facing} differs`)
+        const fromJson = Animals.animal(sp, coat.id, pose, f, facing)!
+        if (!same(draw(fromJson.layers as Layer[], sp.w, sp.h), want.px)) throw new Error(`species object ${species} ${coat.id} ${pose} ${f} ${facing} differs`)
       }
     }
   })
