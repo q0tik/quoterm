@@ -14,7 +14,7 @@
 # Installs nothing. Uses the toolchain and Zig versions pinned in ci.yml when
 # they are already on the machine (PATH, rustup, ~/.local/opt). Tests run with
 # a scratch HOME and no QUOTERM_HOME / HERDR_APP_HOME / XDG_* dirs, so they
-# never see the real ~/.config/quoterm, ~/.config/herdr-core, ~/.claude ...
+# never see the real ~/.config/quoterm, ~/.config/quoterm-core, ~/.claude ...
 set -uo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD

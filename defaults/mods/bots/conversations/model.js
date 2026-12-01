@@ -1,6 +1,6 @@
 // A bot's conversations as the card shows them. Pure functions over the
-// core's JSON (docs/plans/bots.md §11.3 in quoterm-core): `hc bots show`,
-// `hc mail ls --conversation`, `hc mail digest`. Tests call them without a
+// core's JSON (docs/plans/bots.md §11.3 in quoterm-core): `qc bots show`,
+// `qc mail ls --conversation`, `qc mail digest`. Tests call them without a
 // window or a core.
 
 export const OWNER = "owner";
@@ -18,7 +18,7 @@ const recent = (a, b) => (b.owed > 0) - (a.owed > 0) || (b.unread > 0) - (a.unre
 /** Kinds of conversation, in the order the tab lists them (§3.1). */
 export const KINDS = [
   { kind: "direct", title: "Direct", empty: "No direct conversation yet: your first letter below opens it, or Open above starts its terminal." },
-  { kind: "task", title: "Tasks", empty: "No tasks. A task is its own conversation: hc item add from the bot, or New task." },
+  { kind: "task", title: "Tasks", empty: "No tasks. A task is its own conversation: qc item add from the bot, or New task." },
   { kind: "routine", title: "Routines", empty: "No routine has run yet." },
   { kind: "ask", title: "Asks", empty: "No asks from other bots." },
 ];
@@ -156,11 +156,12 @@ export const unanswered = (list) => list.filter((l) => l.toBot && (l.forgotten |
  *  answer needed (ack for the conversation's mailbox), and on a task, routine
  *  or ask, restart its agent. Never on direct: there a restart archives the
  *  thread, and the letter would stay forgotten where no one sees it; a fresh
- *  direct conversation is Start fresh, asked for on its own. */
-export function forgottenActions(letter, conversation) {
+ *  direct conversation is Start fresh, asked for on its own. `cli`: the
+ *  core's command as people type it (core.js `cli()`: `qc`, `hc` for an older core). */
+export function forgottenActions(letter, conversation, cli = "qc") {
   const out = [
-    { key: "nudge", label: "Remind again", tip: `Types the letter to the bot once more (hc mail nudge ${letter.id})` },
-    { key: "ack", label: "No answer needed", tip: `Marks it done without an answer (hc mail ack ${letter.id} --for ${conversation.address})` },
+    { key: "nudge", label: "Remind again", tip: `Types the letter to the bot once more (${cli} mail nudge ${letter.id})` },
+    { key: "ack", label: "No answer needed", tip: `Marks it done without an answer (${cli} mail ack ${letter.id} --for ${conversation.address})` },
   ];
   if (conversation.kind !== "direct") {
     out.push({ key: "restart", label: "Restart its agent", tip: "Ends this conversation's agent and starts a fresh one without its context; the conversation and its letters stay, and the new agent reads them from mail" });
@@ -173,7 +174,7 @@ export const longDirect = (c) => Boolean(c && c.kind === "direct" && (c.turns ??
 
 /**
  * The owner's summary for this bot ("waiting for you over a day", §3.6,
- * `hc mail digest`): counts, or null when nothing waits.
+ * `qc mail digest`): counts, or null when nothing waits.
  */
 export function waiting(digest, bot) {
   const d = (digest?.bots ?? []).find((b) => b.bot === bot);

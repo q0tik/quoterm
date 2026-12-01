@@ -1,6 +1,6 @@
 // Add a machine: the hosts in ~/.ssh/config to pick from (or type one),
-// each added with one click (`hc machine add`). When the machine needs
-// something first (herdr-core installed there, a password, a new host
+// each added with one click (`qc machine add`). When the machine needs
+// something first (the core installed there, a password, a new host
 // key), the picker explains what to run in a terminal. Machines that need
 // no answers are added quietly. Opened as a dialog
 // (`mod.open machine-add`); the sidebars' Add machine and the welcome
@@ -8,7 +8,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { hc, exec, home, readTextFile, theme, props, closeOverlay } from "herdr";
+import { qc, exec, home, readTextFile, theme, props, closeOverlay } from "herdr";
 
 const I = (name) => `mods/workspace-chrome/${name}.svg`;
 const shellArg = (target) => /^[a-z0-9_@%+=:,./-]+$/i.test(target) ? target : "'" + target.replace(/'/g, "'\\''") + "'";
@@ -56,8 +56,15 @@ async function parseConfig(text, hosts = [], depth = 0) {
   return hosts;
 }
 
+// The core's command as people type it, in one place for this file: `qc`, or
+// `hc` for a core from before the rename (its `--version` says `hc …`). Calls
+// go through the app's `qc()`, which runs whichever core the app found.
+let cli = "qc";
+const learnCli = () => qc(["--version"]).then((r) => { if (r?.code === 0) cli = /^hc\s/.test(`${r.stdout ?? ""}`.trim()) ? "hc" : "qc"; }, () => {});
+
 export default class MachineAdd extends View {
   init(_props, cx) {
+    learnCli();
     this.hosts = null;
     this.added = [];
     this.state = {}; // target -> "adding" | error text
@@ -95,7 +102,7 @@ export default class MachineAdd extends View {
   }
 
   async refresh() {
-    const r = await hc(["machine", "ls", "--json"]).catch(() => null);
+    const r = await qc(["machine", "ls", "--json"]).catch(() => null);
     try {
       this.added = r?.code === 0 ? (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary) : [];
     } catch {
@@ -124,7 +131,7 @@ export default class MachineAdd extends View {
     this.state[target] = "adding";
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await hc(["machine", "add", target, "--json"]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
+      const r = await qc(["machine", "add", target, "--json"]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
       let why = null;
       try {
         why = r.code === 0 ? null : (JSON.parse(r.stdout || r.stderr).error ?? { message: (r.stderr || r.stdout).trim() });
@@ -137,10 +144,11 @@ export default class MachineAdd extends View {
         this.typed = "";
         await this.refresh();
         await this.checkMac(target);
-      } else if (["hc_missing", "incompatible", "login_needed", "auth_failed", "host_key"].includes(why.kind) || /password|passphrase|host key|permission denied|login/i.test(why.message ?? "")) {
+      // `qc_missing`: no core there (`hc_missing` from a core before the rename).
+      } else if (["qc_missing", "hc_missing", "incompatible", "login_needed", "auth_failed", "host_key"].includes(why.kind) || /password|passphrase|host key|permission denied|login/i.test(why.message ?? "")) {
         const quoted = shellArg(target);
         this.pending.add(target);
-        this.state[target] = `Couldn't add ${target} here: it needs you to answer something (a password, a new host key, or installing herdr-core there). Run \`hc machine add ${quoted}\` in a terminal. \`hc machine --help\` shows the options.`;
+        this.state[target] = `Couldn't add ${target} here: it needs you to answer something (a password, a new host key, or installing the core there). Run \`${cli} machine add ${quoted}\` in a terminal. \`${cli} machine --help\` shows the options.`;
       } else this.state[target] = why.message || "it didn't work";
       await this.refresh();
       cx.notify();
@@ -153,9 +161,10 @@ export default class MachineAdd extends View {
   async checkMac(target) {
     const m = this.added.find((x) => x.target === target || x.name === target);
     if (!m) return;
-    const r = await exec("sh", ["-c", 'uname; command -v herdr-core || echo "$HOME/.local/bin/herdr-core"'], { on: m.name }).catch(() => null);
+    // Quoterm's core is `qc`; one from before the rename is `herdr-core`.
+    const r = await exec("sh", ["-c", 'uname; command -v qc || command -v herdr-core || echo "$HOME/.local/bin/qc"'], { on: m.name }).catch(() => null);
     const [os, core] = (r?.stdout ?? "").trim().split("\n");
-    if (os === "Darwin") this.macs[target] = { name: m.name, core: core ?? "~/.local/bin/herdr-core" };
+    if (os === "Darwin") this.macs[target] = { name: m.name, core: core ?? "~/.local/bin/qc" };
   }
 
   logoutCard(t, m) {
@@ -191,7 +200,7 @@ export default class MachineAdd extends View {
           .text_size(12.5)
           .line_height("18px")
           .text_color(t.muted)
-          .child("macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give herdr-core Full Disk Access there and it never asks again: in the list, press + and pick this file:"),
+          .child("macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give the core Full Disk Access there and it never asks again: in the list, press + and pick this file:"),
       )
       .child(div().px(8).py(4).rounded(6).bg(t.background).border_1().border_color(t.border).text_size(12).text_color(t.foreground).child(mac.core))
       .child(
@@ -233,7 +242,7 @@ export default class MachineAdd extends View {
 
   message(t, target) {
     const text = String(this.state[target]).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const command = `hc machine add ${shellArg(target)}`;
+    const command = `${cli} machine add ${shellArg(target)}`;
     return v_flex().gap(5)
       .child(div().text_size(12).text_color(t.blocked).child(TextView.html(`ma-message-${target}`, `<span>${text}</span>`).selectable(true)))
       .when(this.pending.has(target), (el) => el.child(h_flex().child(div()

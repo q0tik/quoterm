@@ -104,3 +104,16 @@ test("the feed describes each kind of event", () => {
   assert.equal(describe({ kind: "answer", data: { answers: [{ question: "q1", pick: [2], text: "after Monday" }] } }, item).body, 'q1 Merge? → 2. Wait — "after Monday"');
   assert.deepEqual(describe({ kind: "ask", data: { context: "Reviewer is out.", questions: ["q1"] } }, item).questions.map((q) => q.id), ["q1"]);
 });
+
+test("the command is qc; a core from before the rename (`--version` says hc …) is named hc", async () => {
+  const core = await import("../../../defaults/mods/items/lib/core.js");
+  assert.equal(core.cliOf("qc 0.1.22-qt.7\n"), "qc");
+  assert.equal(core.cliOf("hc 0.1.22-qt.6\n"), "hc");
+  core.forgetCli();
+  assert.equal(await core.learnCli(async () => ({ code: 0, stdout: "hc 0.1.22-qt.6\n" })), "hc");
+  assert.equal(core.parseResult({ code: 1, stdout: "", stderr: "" }).error, "hc item failed (exit 1)");
+  core.forgetCli();
+  assert.equal(await core.learnCli(async () => ({ code: 0, stdout: "qc 0.1.22-qt.7\n" })), "qc");
+  assert.equal(core.parseResult({ code: 1, stdout: "", stderr: "" }).error, "qc item failed (exit 1)");
+  core.forgetCli();
+});

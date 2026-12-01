@@ -230,7 +230,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     module = module.async_function("pickFiles", |_| Ok(async { Ok(HostValue::Null) }));
     module = module.async_function("nextCommand", |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     module = module.cancellable_async_function("watchFolder", HostValue::Array(vec![]), |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
-    for name in ["exec", "hc", "readTextFile", "writeTextFile", "sendFeedback"] {
+    for name in ["exec", "qc", "hc", "readTextFile", "writeTextFile", "sendFeedback"] {
         let calls = calls.clone();
         module = module.async_function(name, move |a| {
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
@@ -246,18 +246,20 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                     .and_then(|p| p.strip_suffix(".json"))
                     .filter(|n| crate::window::shipped_layouts().contains(n))
                     .map(|_| json!("{}")),
-                "hc" if first == json!(["machine", "ls", "--json"]) => {
+                // QUOTERM: mods ask the core's name once (`qc …`; an older core says `hc …`).
+                "qc" | "hc" if first == json!(["--version"]) => Some(json!({"code":0,"stdout":"qc 0.1.22-qt.7\n","stderr":""})),
+                "qc" | "hc" if first == json!(["machine", "ls", "--json"]) => {
                     Some(json!({"code":0,"stdout":"{\"machines\":[{\"name\":\"remote\",\"state\":\"online\"}]}","stderr":""}))
                 }
-                "hc" if first == json!(["machine", "add", "host", "--json"]) => {
+                "qc" | "hc" if first == json!(["machine", "add", "host", "--json"]) => {
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
                 }
                 // QUOTERM: the mail mod reads the owner's mailbox: one agent's question waits.
-                "hc" if first == json!(["mail", "ls", "--mailbox", "owner", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
+                "qc" | "hc" if first == json!(["mail", "ls", "--mailbox", "owner", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
                     "{\"messages\":[{\"id\":\"m1\",\"thread\":\"th1\",\"from\":\"t1\",\"to\":\"owner\",\"text\":\"Ready to tag?\",\"state\":\"delivered\",\"attempts\":0,\"created_ms\":1700000000000}],\"threads\":[{\"id\":\"th1\",\"labels\":{\"card\":\"12\"},\"created_ms\":1700000000000}]}"})),
-                "hc" if first.get(0) == Some(&json!("mail")) && first.get(1) == Some(&json!("ack")) => Some(json!({"code":0,"stdout":"{\"messages\":[]}","stderr":""})),
+                "qc" | "hc" if first.get(0) == Some(&json!("mail")) && first.get(1) == Some(&json!("ack")) => Some(json!({"code":0,"stdout":"{\"messages\":[]}","stderr":""})),
                 // QUOTERM: the items mod lists the owner's items: one agent's question waits.
-                "hc" if first == json!(["item", "ls", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
+                "qc" | "hc" if first == json!(["item", "ls", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
                     "{\"items\":[{\"id\":\"i1\",\"title\":\"Release 1.4\",\"status\":\"needs-you\",\"note\":null,\"agent\":{\"address\":\"t1\",\"name\":\"release\",\"live\":true,\"bot\":null},\"version\":3,\"open_questions\":1,\"links\":0,\"returned\":false,\"created_ms\":1700000000000,\"updated_ms\":1700000000000,\"closed_ms\":null,\"last_event\":{\"id\":\"e2\",\"kind\":\"ask\",\"by\":\"t1\",\"at_ms\":1700000000000,\"text\":\"Merge without the review?\"}}]}"})),
                 // The files panel lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
@@ -292,7 +294,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                     Some(json!({"code":0,"stdout":"","stderr":""}))
                 }
                 // QUOTERM: and reads which program the focused terminal runs (none known here).
-                "exec" if first == "hc" && a.get(1).map(from_host).and_then(|v| v.get(0).cloned()) == Some(json!("get")) => {
+                "exec" if (first == "qc" || first == "hc") && a.get(1).map(from_host).and_then(|v| v.get(0).cloned()) == Some(json!("get")) => {
                     Some(json!({"code":0,"stdout":"{}","stderr":""}))
                 }
                 "exec"
@@ -1325,7 +1327,7 @@ fn machine_add_needing_input_keeps_the_picker_and_shows_instructions(cx: &mut Te
         let tree = session.describe(window, cx).unwrap();
         assert!(tree.contains("machine-add"), "{tree}");
         assert!(tree.contains("ma-message-host"), "{tree}");
-        assert!(tree.contains("hc machine add host"), "{tree}");
+        assert!(tree.contains("qc machine add host"), "{tree}");
         window.remove_window();
     }).unwrap();
     let calls = calls.borrow();

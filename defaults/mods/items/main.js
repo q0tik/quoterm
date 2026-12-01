@@ -1,8 +1,8 @@
-// Agents' items for the person (herdr-core's `hc item`, ITEMS.md): work an
+// Agents' items for the person (the core's `qc item`, ITEMS.md): work an
 // agent shows the owner, with its questions. Two copies: one in the status bar
 // counts what needs the person and announces each new question; one in a
 // window lists the items by status and opens one: its feed, its questions
-// with their options, a comment, Done and Cancel. Both look with `hc item ls`.
+// with their options, a comment, Done and Cancel. Both look with `qc item ls`.
 import { View } from "gpui-kit";
 import { InputState, ScrollHandle, TextareaState } from "gpui-base";
 import { checking, closeOverlay, exec, nextCommand, notify, props, run, setShared, shared, theme, window as appWindow } from "herdr";
@@ -38,7 +38,7 @@ export function showItems(id) {
   run("mod.open", { name: MOD });
 }
 
-export const AS_TERMINAL = "Quoterm was started inside a terminal of the core (HC_TERMINAL_ID is set), so the core takes it for that terminal's agent. Start Quoterm from the Dock or your launcher to answer as yourself.";
+export const AS_TERMINAL = "Quoterm was started inside a terminal of the core (QC_TERMINAL_ID, or HC_TERMINAL_ID from an older core, is set), so the core takes it for that terminal's agent. Start Quoterm from the Dock or your launcher to answer as yourself.";
 /** Said when a Done or Cancel met a newer version than the one shown. */
 export const CHANGED = "Item changed while you were looking: read it again, then decide.";
 
@@ -52,6 +52,9 @@ export function refusal(r) {
 }
 
 export default class Items extends View {
+  /** The core's command as people type it here (`qc`, or `hc` for an older core). */
+  get cli() { return core.cli(); }
+
   init(_props, cx) {
     const p = props() ?? {};
     this.inWindow = Boolean(p.overlay);
@@ -75,7 +78,6 @@ export default class Items extends View {
   }
 
   initWindow(p, cx) {
-    this.cli = core.CLI;
     this.sendKey = appWindow()?.platform === "macos" ? "⌘↩" : "Ctrl+Enter";
     const show = shared(KEY_SHOW);
     const id = p.item ?? (show && !show.taken ? show.item : null);

@@ -11,17 +11,24 @@ test("a bot's avatar goes in its folder under the core's config (bots plan §11.
   assert.equal(config, "/home/pat/.config");
   assert.equal(configHome("/xdg/", "/home/pat"), "/xdg");
   assert.equal(configHome("relative", "/home/pat"), "/home/pat/.config");
-  assert.equal(botsRoot(config), "/home/pat/.config/herdr-core/bots");
+  assert.equal(botsRoot(config), "/home/pat/.config/quoterm-core/bots");
   const folder = botFolder({ config, id: "cto" });
-  assert.equal(folder, "/home/pat/.config/herdr-core/bots/cto");
-  assert.equal(avatarFile(folder), "/home/pat/.config/herdr-core/bots/cto/avatar.png");
-  assert.equal(variantsDir(folder), "/home/pat/.config/herdr-core/bots/cto/avatars");
-  assert.equal(variantFile(folder, 3), "/home/pat/.config/herdr-core/bots/cto/avatars/3.png");
+  assert.equal(folder, "/home/pat/.config/quoterm-core/bots/cto");
+  assert.equal(avatarFile(folder), "/home/pat/.config/quoterm-core/bots/cto/avatar.png");
+  assert.equal(variantsDir(folder), "/home/pat/.config/quoterm-core/bots/cto/avatars");
+  assert.equal(variantFile(folder, 3), "/home/pat/.config/quoterm-core/bots/cto/avatars/3.png");
+});
+
+test("a core from before the rename (`hc …`) keeps its bots in herdr-core; the renamed one (`qc …`) in quoterm-core", () => {
+  assert.equal(botsRoot("/c", "hc 0.1.22-qt.6\n"), "/c/herdr-core/bots");
+  assert.equal(botsRoot("/c", "qc 0.1.22-qt.7"), "/c/quoterm-core/bots");
+  assert.equal(botsRoot("/c", ""), "/c/quoterm-core/bots", "unknown: the renamed core's");
+  assert.equal(botFolder({ config: "/c", id: "cto", version: "hc 0.1.22" }), "/c/herdr-core/bots/cto");
 });
 
 test("a folder handed over wins: the bot folder can move without touching the rest", () => {
   assert.equal(botFolder({ folder: "/x/bots/cto/", config: "/c", id: "cto" }), "/x/bots/cto");
-  assert.equal(botFolder({ folder: "relative/cto", config: "/c", id: "cto" }), "/c/herdr-core/bots/cto");
+  assert.equal(botFolder({ folder: "relative/cto", config: "/c", id: "cto" }), "/c/quoterm-core/bots/cto");
 });
 
 test("only a plan id names a folder: nothing outside the bots root", () => {

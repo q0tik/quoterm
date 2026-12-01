@@ -4,6 +4,7 @@ const NODE = Symbol("node");
 const fresh = () => ({
   props: null, shared: {}, agents: [], terminals: [], window: { platform: "linux", visible: true, active: true },
   hc: async () => ({ code: 0, stdout: '{"messages":[],"threads":[]}', stderr: "" }),
+  coreVersion: "qc 0.1.22-qt.7",
   hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
 });
 export const host = fresh();
@@ -87,7 +88,14 @@ export function draw(view, cx) {
   try { return view.render(cx); } finally { host.rendering = false; }
 }
 export const run = (name, args) => { host.runs.push([name, args]); return null; };
-export const hc = (args) => { host.hcs.push(args); return host.hc(args); };
+// The app's `qc()` runs the core; `--version` (the mods ask it once for the core's
+// name) answers from `host.coreVersion` and isn't recorded. `hc` is its old name.
+export const qc = (args) => {
+  if (args.length === 1 && args[0] === "--version") return Promise.resolve({ code: 0, stdout: `${host.coreVersion}\n`, stderr: "" });
+  host.hcs.push(args);
+  return host.hc(args);
+};
+export const hc = qc;
 
 export function fakeCx() {
   const cx = { pending: [], notified: 0, timers: [], stopped: 0 };

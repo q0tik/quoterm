@@ -1,11 +1,13 @@
-//! Finding herdr-core (`hc`) on this machine. The app doesn't carry one: it
-//! uses the core people installed, or installs the core's own release.
+//! Finding the core on this machine: Quoterm's own (`qc`, q0tik/quoterm-core)
+//! or one from before its rename, `hc` (Quoterm core qt.6 and older, Herdr's
+//! herdr-core). The app doesn't carry one: it uses the core people installed,
+//! or installs the core's own release.
 //!
 //! Where it looks, in order: `core` in settings.json; this process's PATH;
 //! the person's login shell's PATH (an app opened from the Dock or a
-//! launcher doesn't get it); then the usual install places. A candidate
-//! counts only if `--version` says `hc …`: some window managers ship an
-//! unrelated `hc`.
+//! launcher doesn't get it); then the usual install places. In each folder
+//! `qc` comes first, then the old names. A candidate counts only if
+//! `--version` says `qc …` or `hc …`: some window managers ship an unrelated `hc`.
 
 use std::path::{Path, PathBuf};
 #[cfg(any(target_os = "macos", all(test, unix)))]
@@ -18,11 +20,13 @@ use std::time::Duration;
 mod cli_link;
 
 static BIN: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// What the core in [`BIN`] said to `--version` (`qc …` or `hc …`), once asked.
+static NAME: Mutex<Option<String>> = Mutex::new(None);
 
 /// Where Quoterm gets its core: the release list of q0tik/quoterm-core
 /// (`core/latest.json`, `core/<v>/manifest.json`, `core/install.sh`; the
 /// archives are its GitHub releases). Quoterm's core has the same address
-/// built in, so `hc update` and installs on other machines use it too.
+/// built in, so `qc update` and installs on other machines use it too.
 /// A macro so the setup screen can spell the install command at compile time.
 macro_rules! core_feed {
     () => {
@@ -31,9 +35,47 @@ macro_rules! core_feed {
 }
 pub(crate) use core_feed;
 
-/// The core's releases: `HERDR_RELEASES_URL` (tests, the prerelease channel), else [`core_feed`].
+/// The core's releases: `QC_RELEASES_URL`, else `HERDR_RELEASES_URL` (its name before
+/// the rename; tests, the prerelease channel), else [`core_feed`].
 pub fn releases() -> String {
-    releases_from(std::env::var("HERDR_RELEASES_URL").ok())
+    releases_from(std::env::var("QC_RELEASES_URL").ok().filter(|u| !u.trim().is_empty()).or_else(|| std::env::var("HERDR_RELEASES_URL").ok()))
+}
+
+/// Sets an environment variable for a core command under its name and under its name
+/// before the rename: a core or installer from before it reads only `HC_*` (and
+/// `HERDR_RELEASES_URL`), Quoterm's renamed one `QC_*` first.
+fn core_env(cmd: &mut std::process::Command, name: &str, value: impl AsRef<std::ffi::OsStr>) {
+    let old = if name == "RELEASES_URL" { "HERDR_RELEASES_URL".to_owned() } else { format!("HC_{name}") };
+    cmd.env(format!("QC_{name}"), value.as_ref()).env(old, value.as_ref());
+}
+
+/// The core's version without the name it gives (`qc 0.1.22-qt.7` → `0.1.22-qt.7`;
+/// `hc …` from a core before the rename).
+pub fn bare(version: &str) -> &str {
+    let v = version.trim();
+    v.strip_prefix("qc ").or_else(|| v.strip_prefix("hc ")).unwrap_or(v)
+}
+
+/// The core's command as people and agents type it: `qc`. Cores from before
+/// the rename (`--version` says `hc …`) only answer to `hc`.
+pub const CLI: &str = "qc";
+/// The command's name before the rename.
+pub const OLD_CLI: &str = "hc";
+
+/// What a core that says `version` (its `--version`) is typed as: `hc` for a core from
+/// before the rename, `qc` for every other (and when unknown: a new install is `qc`).
+pub fn cli_of(version: Option<&str>) -> &'static str {
+    if version.is_some_and(|v| v.trim().starts_with("hc ")) { OLD_CLI } else { CLI }
+}
+
+/// The core's command for the core the app runs, for texts people copy into a terminal.
+pub fn cli() -> &'static str {
+    cli_of(NAME.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_deref())
+}
+
+/// Whether `command` (a mod's `exec`, the app's own runs) means the core: `qc`, or `hc`.
+pub fn is_core_command(command: &str) -> bool {
+    command == CLI || command == OLD_CLI
 }
 
 fn releases_from(env: Option<String>) -> String {
@@ -43,8 +85,7 @@ fn releases_from(env: Option<String>) -> String {
 /// Quoterm's own core releases are `X.Y.Z-qt.N`, N from 1 (the core takes
 /// no `qt.0` either); anything else (Herdr's) is not.
 pub fn is_quoterm_core(version: &str) -> bool {
-    version
-        .trim_start_matches("hc ")
+    bare(version)
         .split_once("-qt.")
         .is_some_and(|(_, n)| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -55,7 +96,7 @@ pub fn core_name(version: &str) -> &'static str {
     if is_quoterm_core(version) { "Quoterm core" } else { "herdr-core" }
 }
 
-/// `hc update` for Quoterm's own core: `--version X` is at least X, and the
+/// `qc update` for Quoterm's own core: `--version X` is at least X, and the
 /// core itself checks the release's generation and that it isn't older.
 fn update_args(target: Option<&str>) -> Vec<String> {
     let mut args = vec!["update".to_owned(), "--json".to_owned()];
@@ -94,7 +135,7 @@ fn check_move(have: &str, manifest: &serde_json::Value, want: Option<&str>, gene
     if speaks != generation {
         return Err(format!("Quoterm core {version} speaks protocol generation {speaks}; this Quoterm speaks {generation}"));
     }
-    let have = have.trim_start_matches("hc ");
+    let have = bare(have);
     let numbers = crate::update::release_numbers;
     if numbers(version) < numbers(have) {
         return Err(format!("Quoterm core {version} is older than this herdr-core {have}; it stays"));
@@ -151,14 +192,16 @@ pub fn install_cli_link() {
     }
 }
 
-/// The core the app runs (`hc` until one is found).
+/// The core the app runs (`qc` until one is found).
 pub fn path() -> PathBuf {
-    BIN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_else(|| PathBuf::from("hc"))
+    BIN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_else(|| PathBuf::from(CLI))
 }
 
 /// Uses this core from now on, and puts its folder on PATH ahead of any
-/// other `hc`, so mods' `hc()` and anything the app runs find the same one.
+/// other `qc` or `hc`, so mods' `qc()` and anything the app runs find the same one.
 pub fn use_core(bin: PathBuf) {
+    let (bin, said) = prefer_qc(bin);
+    *NAME.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = said;
     let path = std::env::var_os("PATH").unwrap_or_default();
     if let Some(joined) = path_for_core(&path, &bin, &hc_names()) {
         // SAFETY: set once at start, before other threads read the environment.
@@ -167,14 +210,33 @@ pub fn use_core(bin: PathBuf) {
     *BIN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bin);
 }
 
-/// PATH where `hc` finds `bin`, or None if it already does. The folder goes
-/// just before the first entry that may hold another `hc`, so NixOS keeps
+/// The renamed core answers to its old names too (`herdr-core` and `hc` are
+/// links to `qc`, and say `hc …` for old updaters), so a core found by an old
+/// name (settings.json, or the file `hc update` replaced) is used through the
+/// `qc` beside it when that says the same version. With what the one used says.
+fn prefer_qc(bin: PathBuf) -> (PathBuf, Option<String>) {
+    let said = version(&bin);
+    let exe = std::env::consts::EXE_SUFFIX;
+    if bin.file_name().is_some_and(|n| n == format!("{CLI}{exe}").as_str()) {
+        return (bin, said);
+    }
+    let Some(old) = said.as_deref().filter(|v| v.starts_with("hc ")) else { return (bin, said) };
+    if let Some(qc) = bin.parent().map(|d| d.join(format!("{CLI}{exe}")))
+        && let Some(new) = version(&qc).filter(|v| v.starts_with("qc ") && bare(v) == bare(old))
+    {
+        return (qc, Some(new));
+    }
+    (bin, said)
+}
+
+/// PATH where `qc` and `hc` find `bin`, or None if they already do. The folder goes
+/// just before the first entry that may hold another `qc` or `hc`, so NixOS keeps
 /// /run/wrappers/bin ahead of it.
 fn path_for_core(path: &std::ffi::OsStr, bin: &Path, hc_names: &[String]) -> Option<std::ffi::OsString> {
     let dir = bin.parent()?;
     let dirs: Vec<PathBuf> = if path.is_empty() { Vec::new() } else { std::env::split_paths(path).collect() };
     // Relative entries (``, `.`) are another folder in each pane: assume an `hc` there.
-    // Shells pick different names, so another folder is ours only if every `hc` in it is the core.
+    // Shells pick different names, so another folder is ours only if every `qc` and `hc` in it is the core.
     let hcs_in = |d: &Path| hc_names.iter().map(|name| d.join(name)).filter(|hc| hc.is_file()).collect::<Vec<_>>();
     let stop = dirs.iter().position(|d| d.is_relative() || !hcs_in(d).is_empty());
     if let Some(d) = stop.map(|i| &dirs[i])
@@ -189,17 +251,17 @@ fn path_for_core(path: &std::ffi::OsStr, bin: &Path, hc_names: &[String]) -> Opt
     std::env::join_paths(dirs).ok()
 }
 
-/// The file names a shell runs for `hc`.
+/// The file names a shell runs for `qc` and for `hc` (the core's name before the rename).
 fn hc_names() -> Vec<String> {
-    if cfg!(windows) { pathext_names(&std::env::var("PATHEXT").unwrap_or_default()) } else { vec!["hc".into()] }
+    if cfg!(windows) { pathext_names(&std::env::var("PATHEXT").unwrap_or_default()) } else { vec![CLI.into(), OLD_CLI.into()] }
 }
 
 /// Windows shells try each PATHEXT extension, and PowerShell also runs
-/// `.ps1` scripts, so an earlier `hc.cmd` or `hc.ps1` wins over our `hc.exe`.
+/// `.ps1` scripts, so an earlier `qc.cmd` or `hc.ps1` wins over our `qc.exe`.
 fn pathext_names(pathext: &str) -> Vec<String> {
     let pathext = if pathext.trim().is_empty() { ".COM;.EXE;.BAT;.CMD" } else { pathext };
-    let exts = pathext.split(';').map(str::trim).filter(|ext| !ext.is_empty());
-    exts.chain([".ps1"]).map(|ext| format!("hc{}", ext.to_ascii_lowercase())).collect()
+    let exts: Vec<String> = pathext.split(';').map(str::trim).filter(|ext| !ext.is_empty()).chain([".ps1"]).map(str::to_ascii_lowercase).collect();
+    [CLI, OLD_CLI].iter().flat_map(|name| exts.iter().map(move |ext| format!("{name}{ext}"))).collect()
 }
 
 /// Finder and Dock launches don't inherit the person's shell PATH.
@@ -226,22 +288,22 @@ fn merged_path(login: Option<&std::ffi::OsStr>, usual: &[PathBuf], current: &std
     std::env::join_paths(dirs).ok()
 }
 
-/// `hc X.Y.Z` if this binary is herdr-core and runs.
+/// `qc X.Y.Z` (or `hc X.Y.Z` from a core before the rename) if this binary is the core and runs.
 pub fn version(bin: &Path) -> Option<String> {
     let out = crate::spawn::command(bin).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    (out.status.success() && text.starts_with("hc ")).then_some(text)
+    (out.status.success() && (text.starts_with("qc ") || text.starts_with("hc "))).then_some(text)
 }
 
-/// The first herdr-core found, or None.
+/// The first core found, or None.
 pub fn find(configured: Option<&str>) -> Option<PathBuf> {
     let home = crate::mods::home();
     let pick = |candidates: Vec<PathBuf>| candidates.into_iter().filter(|c| c.is_file()).find(|c| version(c).is_some());
     if let Some(found) = pick(configured.map(|c| vec![expand(c, &home)]).unwrap_or_default()) {
         return Some(found);
     }
-    // Tests: HERDR_CORE_DIRS replaces every place Herdr would look.
-    if let Some(dirs) = std::env::var_os("HERDR_CORE_DIRS") {
+    // Tests: QC_CORE_DIRS (HERDR_CORE_DIRS before the rename) replaces every place the app would look.
+    if let Some(dirs) = std::env::var_os("QC_CORE_DIRS").or_else(|| std::env::var_os("HERDR_CORE_DIRS")) {
         return pick(std::env::split_paths(&dirs).flat_map(|d| names(&d)).collect());
     }
     // The quick places first; the login shell (slow) only if they have none.
@@ -257,21 +319,23 @@ fn expand(p: &str, home: &Path) -> PathBuf {
     }
 }
 
-fn names(dir: &Path) -> [PathBuf; 2] {
+/// The core's files in a folder, Quoterm's renamed core first: `qc`, then the
+/// names from before the rename (`herdr-core`, its `hc` link).
+fn names(dir: &Path) -> [PathBuf; 3] {
     let exe = std::env::consts::EXE_SUFFIX;
-    [dir.join(format!("herdr-core{exe}")), dir.join(format!("hc{exe}"))]
+    [dir.join(format!("qc{exe}")), dir.join(format!("herdr-core{exe}")), dir.join(format!("hc{exe}"))]
 }
 
 fn dirs_on(path: &std::ffi::OsStr) -> impl Iterator<Item = PathBuf> + '_ {
     std::env::split_paths(path)
 }
 
-/// Where herdr-core gets installed: its own installer and Herdr 1.x's
+/// Where the core gets installed: its own installer and Herdr 1.x's
 /// (~/.local/bin), Homebrew, mise, Nix, cargo.
 fn usual_dirs(home: &Path) -> Vec<PathBuf> {
     if cfg!(windows) {
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData/Local"));
-        return vec![local.join("Programs/herdr-core"), home.join(".cargo/bin")];
+        return vec![local.join("Programs/quoterm-core"), local.join("Programs/herdr-core"), home.join(".cargo/bin")];
     }
     let mut dirs = vec![
         home.join(".local/bin"),
@@ -283,6 +347,8 @@ fn usual_dirs(home: &Path) -> Vec<PathBuf> {
         home.join(".cargo/bin"),
     ];
     if cfg!(target_os = "macos") {
+        // Quoterm's core bundle (Quoterm Core.app), then the places from before the rename.
+        dirs.push(home.join(".local/share/quoterm-core/current/Contents/MacOS"));
         dirs.push(home.join(".local/share/herdr-core/current/Contents/MacOS"));
         // Older installers placed the bundle directly in herdr-core.
         dirs.push(home.join(".local/share/herdr-core/Herdr Core.app/Contents/MacOS"));
@@ -329,7 +395,7 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
 }
 
 /// Installs the core's latest release with its own installer (into
-/// ~/.local/bin, or HC_INSTALL_DIR), then finds it. Err: what went wrong.
+/// ~/.local/bin, or QC_INSTALL_DIR / HC_INSTALL_DIR), then finds it. Err: what went wrong.
 pub fn install() -> Result<PathBuf, String> {
     let releases = releases();
     let mut cmd = if cfg!(windows) {
@@ -347,25 +413,43 @@ pub fn install() -> Result<PathBuf, String> {
         return Err(if err.is_empty() { "the installer failed".into() } else { err });
     }
     let home = crate::mods::home();
-    let dir = std::env::var_os("HC_INSTALL_DIR").map(PathBuf::from).unwrap_or_else(|| {
+    let dir = std::env::var_os("QC_INSTALL_DIR").or_else(|| std::env::var_os("HC_INSTALL_DIR")).map(PathBuf::from).unwrap_or_else(|| {
         if cfg!(windows) {
             usual_dirs(&home).remove(0)
         } else {
             home.join(".local/bin")
         }
     });
-    let bin = dir.join(format!("herdr-core{}", std::env::consts::EXE_SUFFIX));
-    version(&bin).map(|_| bin).ok_or_else(|| "installed, but herdr-core doesn't run".into())
+    installed_in(&dir).ok_or_else(|| "installed, but the core doesn't run".into())
 }
 
-/// Updates the core to its latest release (`hc update`: same generation only,
+/// The core an installer just put in `dir`: `qc`, or `herdr-core` from an installer before the rename.
+fn installed_in(dir: &Path) -> Option<PathBuf> {
+    names(dir).into_iter().find(|bin| version(bin).is_some())
+}
+
+/// After an update the core may live under its new name only: a core before
+/// the rename updated to Quoterm's renamed one keeps `herdr-core` and `hc`
+/// as links to `qc`, but if they're gone, the app finds the core again
+/// (`qc` beside the old file first). The version it says now, if any.
+pub fn refind() -> Option<String> {
+    let bin = path();
+    let found = if version(&bin).is_some() { bin } else { bin.parent().filter(|d| d.is_absolute()).and_then(installed_in).or_else(|| find(None))? };
+    // PATH stays: other threads read the environment by now, and `qc` is beside the old file.
+    let (found, said) = prefer_qc(found);
+    *NAME.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = said.clone();
+    *BIN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(found);
+    said
+}
+
+/// Updates the core to its latest release (`qc update`: same generation only,
 /// terminals kept). Ok: the version it runs now. Err: what it said, e.g.
 /// "belongs to Homebrew: brew upgrade herdr-core".
 pub fn update() -> Result<String, String> {
     update_to(None)
 }
 
-/// `hc update --version X`: at least X (a newer core stays). Cores before 0.1.5 lack it.
+/// `qc update --version X`: at least X (a newer core stays). Cores before 0.1.5 lack it.
 pub fn update_to(at_least: Option<&str>) -> Result<String, String> {
     let have = version(&path());
     update_from(have.as_deref(), at_least)
@@ -375,7 +459,9 @@ pub fn update_to(at_least: Option<&str>) -> Result<String, String> {
 /// Quoterm's releases, whoever built the running core: Herdr's own core
 /// moves to Quoterm's this way, the planned swap that keeps terminals.
 pub fn update_from(have: Option<&str>, target: Option<&str>) -> Result<String, String> {
-    update_core_at(&path(), &releases(), have, target, &std::env::temp_dir())
+    let now = update_core_at(&path(), &releases(), have, target, &std::env::temp_dir())?;
+    // A core before the rename that became Quoterm's `qc` is run as `qc` from now on.
+    Ok(refind().unwrap_or(now))
 }
 
 /// The first Quoterm core that knows Quoterm's own signing certificate (it
@@ -406,7 +492,7 @@ fn plan(have: &str, target: &str, signed: bool) -> Vec<Step> {
     let newer = crate::update::newer;
     let needs_pin = signed && newer(target, BRIDGE);
     if is_quoterm_core(have) {
-        if needs_pin && newer(FIRST_PINNED, have.trim_start_matches("hc ")) {
+        if needs_pin && newer(FIRST_PINNED, bare(have)) {
             return vec![Step::Install(target.into())];
         }
         return vec![Step::Update(Some(target.into()))];
@@ -429,7 +515,7 @@ fn update_core_with(
 ) -> Result<String, String> {
     let Some(have) = have else { return run_update(hc, releases, &update_args(target)) };
     // Quoterm's own core that knows the pin checks releases itself.
-    if is_quoterm_core(have) && !(signed && crate::update::newer(FIRST_PINNED, have.trim_start_matches("hc "))) {
+    if is_quoterm_core(have) && !(signed && crate::update::newer(FIRST_PINNED, bare(have))) {
         return run_update(hc, releases, &update_args(target));
     }
     let (version, text) = checked_release(releases, have, target)?;
@@ -445,7 +531,7 @@ fn update_core_with(
             Step::Install(v) => install_release(hc, releases, &now, &v)?,
         };
     }
-    if now.trim_start_matches("hc ") != version {
+    if bare(&now) != version {
         return Err(format!("expected Quoterm core {version}, the core now says {now}"));
     }
     Ok(now)
@@ -458,7 +544,7 @@ fn checked_release(releases: &str, have: &str, want: Option<&str>) -> Result<(St
     let text = crate::update::curl_text(&list)?;
     let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
     let version = check_move(have, &manifest, want, crate::hc::GENERATION, &crate::update::target())?;
-    if crate::update::newer(have.trim_start_matches("hc "), &version) {
+    if crate::update::newer(bare(have), &version) {
         return Err(format!("Quoterm core {version} is older than this core {have}; it stays"));
     }
     Ok((version, text))
@@ -476,27 +562,29 @@ fn move_to_quoterm(hc: &Path, text: &str, version: &str, scratch: &Path) -> Resu
         .and_then(|()| run_update(hc, &file_url(&pin), &["update".into(), "--json".into(), "--force".into()]));
     let _ = std::fs::remove_dir_all(&pin);
     let now = result?;
-    if now.trim_start_matches("hc ") != version {
+    if bare(&now) != version {
         return Err(format!("expected Quoterm core {version}, the core now says {now}"));
     }
     Ok(now)
 }
 
 /// A core that can't check Quoterm's signature (before [`FIRST_PINNED`]) gets
-/// `version` from Quoterm's installer: `HC_VERSION` pins the release list,
+/// `version` from Quoterm's installer: `QC_VERSION` (`HC_VERSION`) pins the release list,
 /// install.sh checks the archive's sha256, the new binary checks its own
 /// signature and swaps it in the planned way (terminals kept).
 fn install_release(hc: &Path, releases: &str, have: &str, version: &str) -> Result<String, String> {
     let mut cmd = crate::spawn::command("sh");
     cmd.args(["-c", "curl -fsSL \"$1/core/install.sh\" | sh", "sh", releases]);
-    cmd.env("HC_VERSION", version).env("HERDR_RELEASES_URL", releases);
+    core_env(&mut cmd, "VERSION", version);
+    core_env(&mut cmd, "RELEASES_URL", releases);
     // Where this core is: the installer updates it there.
     if let Some(dir) = hc.parent().filter(|d| d.is_absolute()) {
-        cmd.env("HC_INSTALL_DIR", dir);
+        core_env(&mut cmd, "INSTALL_DIR", dir);
     }
     let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run Quoterm's installer: {e}"))?;
-    let installed = self::version(hc);
-    if !out.status.success() || installed.as_deref().map(|v| v.trim_start_matches("hc ")) != Some(version) {
+    // The renamed core's installer puts `qc` beside the old file; the old name stays a link.
+    let installed = self::version(hc).or_else(|| hc.parent().and_then(installed_in).and_then(|bin| self::version(&bin)));
+    if !out.status.success() || installed.as_deref().map(bare) != Some(version) {
         let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
         return Err(format!(
             "this core ({have}) can't check Quoterm core {version}'s signature, and Quoterm's installer couldn't install it either{}",
@@ -509,8 +597,8 @@ fn install_release(hc: &Path, releases: &str, have: &str, version: &str) -> Resu
 fn run_update(hc: &Path, releases: &str, args: &[String]) -> Result<String, String> {
     let mut cmd = crate::spawn::command(hc);
     cmd.args(args);
-    cmd.env("HERDR_RELEASES_URL", releases);
-    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run hc update: {e}"))?;
+    core_env(&mut cmd, "RELEASES_URL", releases);
+    let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot run {} update: {e}", cli()))?;
     let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
     if out.status.success() {
         let now = reply.get("now").and_then(|v| v.as_str()).unwrap_or("the latest").to_owned();
@@ -525,12 +613,13 @@ fn run_update(hc: &Path, releases: &str, args: &[String]) -> Result<String, Stri
 }
 
 #[cfg(any(target_os = "macos", all(test, unix)))]
-const BUNDLE_INSTALL_SCRIPT: &str = "installer=$(curl -fsSL \"$1/core/install.sh\") && case \"$installer\" in *HC_BUNDLE_ONLY*) printf '%s\\n' \"$installer\" | sh ;; *) exit 0 ;; esac";
+const BUNDLE_INSTALL_SCRIPT: &str = "installer=$(curl -fsSL \"$1/core/install.sh\") && case \"$installer\" in *QC_BUNDLE_ONLY*|*HC_BUNDLE_ONLY*) printf '%s\\n' \"$installer\" | sh ;; *) exit 0 ;; esac";
 
 #[cfg(any(target_os = "macos", all(test, unix)))]
 fn bundle_completion_path(bin: &Path, home: &Path) -> bool {
     bin.starts_with(home)
         && !bin.ends_with("Contents/MacOS/herdr-core")
+        && !bin.ends_with("Contents/MacOS/qc")
         && !["/Cellar/", "/nix/store/", "/mise/installs/"]
             .iter().any(|marker| bin.to_string_lossy().contains(marker))
 }
@@ -566,14 +655,14 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
         "sh",
         &releases,
     ]);
-    cmd.env("HC_BUNDLE_ONLY", "1");
-    if let Some(v) = version.strip_prefix("hc ") {
-        cmd.env("HC_VERSION", v);
+    core_env(&mut cmd, "BUNDLE_ONLY", "1");
+    if version.starts_with("qc ") || version.starts_with("hc ") {
+        core_env(&mut cmd, "VERSION", bare(version));
     }
     if resolved.is_absolute()
         && let Some(dir) = resolved.parent()
     {
-        cmd.env("HC_INSTALL_DIR", dir);
+        core_env(&mut cmd, "INSTALL_DIR", dir);
     }
     let out = crate::spawn::own_output(&mut cmd).map_err(|e| format!("cannot finish core bundle installation: {e}"))?;
     if out.status.success() {
@@ -609,6 +698,33 @@ mod tests {
         assert_eq!(core_name("0.1.22-qt.2"), "Quoterm core");
         assert_eq!(core_name("0.1.22"), "herdr-core");
         assert_eq!(core_name(""), "herdr-core");
+    }
+
+    #[test]
+    fn the_renamed_core_says_qc_and_one_from_before_says_hc() {
+        assert_eq!(bare("qc 0.1.22-qt.7"), "0.1.22-qt.7");
+        assert_eq!(bare("hc 0.1.22-qt.6\n"), "0.1.22-qt.6");
+        assert_eq!(bare("0.1.22"), "0.1.22");
+        assert!(is_quoterm_core("qc 0.1.22-qt.7"));
+        assert_eq!(cli_of(Some("qc 0.1.22-qt.7")), "qc");
+        assert_eq!(cli_of(Some("hc 0.1.22-qt.6")), "hc", "Quoterm core qt.6 and older only answer to hc");
+        assert_eq!(cli_of(Some("hc 0.1.22")), "hc", "Herdr's own core");
+        assert_eq!(cli_of(None), "qc", "nothing found yet: the core the app installs is qc");
+        assert!(is_core_command("qc") && is_core_command("hc") && !is_core_command("herdr-core"));
+    }
+
+    /// The renamed core's installer and updater read `QC_*`; one from before the
+    /// rename reads `HC_*` and `HERDR_RELEASES_URL`: the app sets both.
+    #[test]
+    fn core_commands_get_both_names_of_each_variable() {
+        let mut cmd = std::process::Command::new("true");
+        core_env(&mut cmd, "VERSION", "0.1.22-qt.7");
+        core_env(&mut cmd, "RELEASES_URL", "file:///r");
+        let envs: std::collections::BTreeMap<String, String> =
+            cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.unwrap().to_string_lossy().into_owned())).collect();
+        let want = [("HC_VERSION", "0.1.22-qt.7"), ("HERDR_RELEASES_URL", "file:///r"), ("QC_RELEASES_URL", "file:///r"), ("QC_VERSION", "0.1.22-qt.7")];
+        assert_eq!(envs, want.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        assert_eq!(releases_from(Some("file:///q/".into())), "file:///q");
     }
 
     #[test]
@@ -894,11 +1010,14 @@ printf '{{"now":"hc %s"}}
     #[test]
     fn the_independent_core_bundle_is_a_discovery_fallback() {
         let home = Path::new("/Users/test");
+        // Quoterm Core.app (its `qc`), then the bundle places from before the rename.
+        let ours = home.join(".local/share/quoterm-core/current/Contents/MacOS");
         let dir = home.join(".local/share/herdr-core/current/Contents/MacOS");
         let legacy = home.join(".local/share/herdr-core/Herdr Core.app/Contents/MacOS");
         let dirs = usual_dirs(home);
-        assert_eq!(&dirs[dirs.len() - 2..], &[dir.clone(), legacy]);
-        assert_eq!(names(&dir)[0], dir.join("herdr-core"));
+        assert_eq!(&dirs[dirs.len() - 3..], &[ours.clone(), dir.clone(), legacy]);
+        assert_eq!(names(&ours)[0], ours.join("qc"));
+        assert_eq!(names(&dir), [dir.join("qc"), dir.join("herdr-core"), dir.join("hc")]);
     }
 
     #[cfg(unix)]
@@ -931,6 +1050,75 @@ printf '{{"now":"hc %s"}}
             assert_eq!(core.hello["selected"], replacement);
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Writes an executable that answers `--version` with `says` (nothing else).
+    #[cfg(unix)]
+    fn says(path: &Path, says: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, format!("#!/bin/sh\n[ \"$1\" = --version ] && echo '{says}'\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// In one folder the renamed core's `qc` wins over the names from before the
+    /// rename; a folder with only an old core still counts.
+    #[cfg(unix)]
+    #[test]
+    fn qc_comes_first_and_an_old_core_is_still_found() {
+        let root = std::env::temp_dir().join(format!("herdr-app-core-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (new, old) = (root.join("new"), root.join("old"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::create_dir_all(&old).unwrap();
+        says(&new.join("herdr-core"), "hc 0.1.22-qt.7");
+        says(&new.join("hc"), "hc 0.1.22-qt.7");
+        says(&new.join("qc"), "qc 0.1.22-qt.7");
+        says(&old.join("herdr-core"), "hc 0.1.22-qt.6");
+        assert_eq!(installed_in(&new), Some(new.join("qc")));
+        assert_eq!(installed_in(&old), Some(old.join("herdr-core")));
+        assert_eq!(version(&new.join("qc")).as_deref(), Some("qc 0.1.22-qt.7"));
+        // Found by an old name (settings.json, or the file `hc update` replaced): used through `qc` beside it.
+        assert_eq!(prefer_qc(new.join("herdr-core")), (new.join("qc"), Some("qc 0.1.22-qt.7".into())));
+        assert_eq!(prefer_qc(old.join("herdr-core")), (old.join("herdr-core"), Some("hc 0.1.22-qt.6".into())));
+        // A `qc` beside that runs another release isn't taken for the same core.
+        says(&old.join("qc"), "qc 0.1.22-qt.9");
+        assert_eq!(prefer_qc(old.join("herdr-core")).0, old.join("herdr-core"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Updating a core from before the rename to the renamed one (`hc update`
+    /// replaces the old file; `qc` appears beside it): the app runs `qc` from then
+    /// on, and names the command `qc`. Its own process: the core in use is global.
+    #[cfg(unix)]
+    #[test]
+    fn after_the_update_to_the_renamed_core_the_app_runs_qc() {
+        const CHILD: &str = "HERDR_TEST_REFIND_QC";
+        if std::env::var_os(CHILD).is_none() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "core_bin::tests::after_the_update_to_the_renamed_core_the_app_runs_qc", "--nocapture"])
+                .env(CHILD, "1").output().unwrap();
+            assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("herdr-app-core-refind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("herdr-core");
+        says(&old, "hc 0.1.22-qt.6");
+        use_core(old.clone());
+        assert_eq!((path(), cli()), (old.clone(), "hc"));
+        // The update: the old file now runs the renamed core (and says `hc …`), `qc` is beside it.
+        says(&old, "hc 0.1.22-qt.7");
+        says(&dir.join("qc"), "qc 0.1.22-qt.7");
+        assert_eq!(refind().as_deref(), Some("qc 0.1.22-qt.7"));
+        assert_eq!((path(), cli()), (dir.join("qc"), "qc"));
+        // The old name gone altogether: the core is found again.
+        let qc = dir.join("qc");
+        use_core(old.clone());
+        std::fs::remove_file(&old).unwrap();
+        assert_eq!(refind().as_deref(), Some("qc 0.1.22-qt.7"));
+        assert_eq!(path(), qc);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1036,10 +1224,22 @@ printf '{{"now":"hc %s"}}
         assert_eq!(path, Some(path_of(&root, &["wrappers", "core", "wm"])));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn path_moves_the_core_just_ahead_of_another_qc() {
+        let root = bin_dirs("shadow-qc", &[("other", &["qc"]), ("core", &["qc", "hc", "herdr-core"])]);
+        let core = root.join("core/qc");
+        let path = path_for_core(&path_of(&root, &["other", "core"]), &core, &hc_names());
+        assert_eq!(path, Some(path_of(&root, &["core", "other"])));
+    }
+
     #[test]
     fn windows_counts_every_pathext_hc_and_powershell_scripts() {
-        assert_eq!(pathext_names(".COM;.EXE;.BAT;.CMD;.PY"), ["hc.com", "hc.exe", "hc.bat", "hc.cmd", "hc.py", "hc.ps1"]);
-        assert_eq!(pathext_names(""), ["hc.com", "hc.exe", "hc.bat", "hc.cmd", "hc.ps1"]);
+        assert_eq!(
+            pathext_names(".COM;.EXE;.BAT;.CMD;.PY"),
+            ["qc.com", "qc.exe", "qc.bat", "qc.cmd", "qc.py", "qc.ps1", "hc.com", "hc.exe", "hc.bat", "hc.cmd", "hc.py", "hc.ps1"]
+        );
+        assert_eq!(pathext_names(""), ["qc.com", "qc.exe", "qc.bat", "qc.cmd", "qc.ps1", "hc.com", "hc.exe", "hc.bat", "hc.cmd", "hc.ps1"]);
     }
 
     #[test]

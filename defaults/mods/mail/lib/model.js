@@ -1,5 +1,5 @@
 // The owner's mail as the window shows it: conversations, marks, who to
-// answer. Pure functions over `hc mail ls --mailbox owner --json`.
+// answer. Pure functions over `qc mail ls --mailbox owner --json`.
 
 export const OWNER = "owner";
 /** Notices from the core itself (a message bounced). */
@@ -159,7 +159,7 @@ export function remember(known, messages, agents) {
 
 /** Who has a mailbox now: every terminal on this computer (mail stays here)
  *  whose agent reports status, as the core sees them, in or out of a space
- *  (`hc run --bg` agents too). Agents the window shows come first, in its order. */
+ *  (`qc run --bg` agents too). Agents the window shows come first, in its order. */
 export function recipients(terminals, agents) {
   const shown = (agents ?? []).map((a) => a.address);
   const rank = (address) => (shown.includes(address) ? shown.indexOf(address) : shown.length);

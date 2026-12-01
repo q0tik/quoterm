@@ -19,10 +19,10 @@
 // `bot` is what the card read (see card.js `load`): `{ id, dir, root, text, fields,
 // order, body, error, soul, memory, settings, live, listing, asset }` (`asset`: the
 // avatar as an image() path, or null). `ctx` is
-// `{ t, state, cx, reload, setNote, open, close, run, hc, shared, setShared }`: `t` the theme,
+// `{ t, state, cx, reload, setNote, open, close, run, qc, shared, setShared }`: `t` the theme,
 // `state` this tab's own object (kept while the card shows this bot), `reload()`
 // rereads the bot's files and redraws, `setNote(text, level)` shows a line
-// under the header, `open(tabId)` switches tabs; `run`, `hc`, `shared`, `setShared`
+// under the header, `open(tabId)` switches tabs; `run`, `qc`, `shared`, `setShared`
 // are herdr's. There is no stored `cx`: init only fills `ctx.state`; work
 // that waits goes in handlers (their own `cx`) or in `tick`. Handlers get their own `cx`
 // (call `cx.notify()` after changing `ctx.state`). Give elements ids starting

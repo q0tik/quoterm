@@ -21,12 +21,15 @@ from the same parts you have.
 ## Two programs
 
 - **`herdr-app`**, the window: spaces, tabs, layouts, panels.
-- **herdr-core (`hc`)**, which runs every terminal and agent. They keep
-  running when the window closes or updates. You can use `hc` yourself:
+- **Quoterm's core (`qc`)**, which runs every terminal and agent. They keep
+  running when the window closes or updates. You can use `qc` yourself:
   start a terminal, read its screen, send it text, wait for an agent
-  (`hc --help`). The Quoterm app is one client of it.
+  (`qc --help`). The Quoterm app is one client of it.
 
-`herdr-app` controls this app; `hc` controls herdr-core.
+`herdr-app` controls this app; `qc` controls the core. A core from before
+the rename (Quoterm core `0.1.22-qt.6` and older, Herdr's herdr-core) answers
+only to `hc`, and its variables are `HC_*` (`HC_TERMINAL_ID`); the renamed core
+still answers to `hc` (with a warning) and sets both `QC_*` and `HC_*` for a while.
 
 ## What you can and can't do
 
@@ -121,7 +124,7 @@ In the expanded Spaces sidebar, drag a space to reorder it within its machine;
 the highlighted line shows where it will land.
 
 - A **space** is a place to work, on one machine: this one, or another
-  from `hc machine ls` (`spaces()[i].machine`). Quoterm leaves out machines
+  from `qc machine ls` (`spaces()[i].machine`). Quoterm leaves out machines
   added with `--temp` (an agent's short-lived sandbox): no spaces, not in
   `machines()`, and mods listing machines skip `temporary`. Names work as in Quoterm:
   a space nobody named is called after where its first terminal is now
@@ -158,7 +161,7 @@ the highlighted line shows where it will land.
 - Every terminal is a core terminal. Quoterm labels the ones it starts with
   `herdr.space=<id>` and `herdr.tab=<id>`. **A terminal with those
   labels shows up there**, even one you start yourself:
-  `hc run --keep --label herdr.space=<id> --label herdr.tab=<id> -- claude`.
+  `qc run --keep --label herdr.space=<id> --label herdr.tab=<id> -- claude`.
   Labels use ids local to that machine; remote ids shown by the app have a
   `<machine>/` prefix (strip it when writing labels on that machine). Adoption
   also enables core keep; `terminal.park` removes the pane and disables keep.
@@ -173,7 +176,7 @@ the highlighted line shows where it will land.
   `working`, `blocked`, `idle`, or `done` = finished while the user wasn't
   looking (it becomes `idle` once they look). A space's and a tab's
   status is the most urgent of its agents: blocked > done > working > idle.
-- **Sub-agents** are terminals an agent started with `hc run`: the core
+- **Sub-agents** are terminals an agent started with `qc run`: the core
   records the starter as `parent` (see `terminals()`). Parent addresses use
   the app's machine names, or a bare ID for this computer, when they can be
   mapped; otherwise they stay as the core reported them. They belong to their
@@ -526,7 +529,7 @@ folder on GitHub):
 
 1. Read the recipe and every file before writing anything. Before adding,
    tell the person if a mod reaches the network, runs programs (`exec`,
-   `hc`) or reads files outside its own folder.
+   `qc`) or reads files outside its own folder.
 2. Copy the layout file to `layouts/` and each mod folder to `mods/`. Leave
    the recipe and preview out. Never overwrite: if a name is taken (yours
    or Quoterm's), rename the new one: its file or folder, the `mod` names in
@@ -633,7 +636,7 @@ types are rejected before a current-target default applies; null means omitted.
 The main ones:
 
 - Spaces: `space.new {name?, folder?, tab?, argv?, task?, machine?, focus?}`
-  (machine: another machine from `hc machine ls`; omitted: the focused space's
+  (machine: another machine from `qc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.
   The space lives there, its tabs and splits stay there, and `spaces()` gives
   each space's `machine`, null here. Without folder, its terminals start in
@@ -749,12 +752,12 @@ The main ones:
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
   (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`, `bots`;
   Bots (Quoterm) turns the bots panel off or moves it, see Bots below; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings, and adds more Claude and Codex accounts (see Accounts below); settings edit the same files you do).
-  `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;
+  `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer core of this generation, terminals kept;
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
   `app.update` (restart into a downloaded update).
   Add machine lists all named ssh-config hosts in a scrollable list. Machines
-  that need a password, a new host key or herdr-core installed show what to run
+  that need a password, a new host key or the core installed show what to run
   in your own terminal; the picker updates once it is added. Other machines are
   added quietly. Update remote cores older than 0.1.13 from Settings → Machines so children started there end with their parent by default.
   If a Linux server reports that programs stop at logout, its
@@ -763,7 +766,7 @@ The main ones:
   Settings > Machines and the sidebar opens that card; it clears automatically
   after the administrator enables lingering. Older cores show no warning.
   Login guidance includes Copy. A machine that needs a login shows
-  `hc machine login <name>` with Copy in Settings > Machines, its sidebar group,
+  `qc machine login <name>` with Copy in Settings > Machines, its sidebar group,
   the welcome screen and the failed New space toast. If a remote machine was rebuilt
   or replaced and a different core answers there, its sidebar offers Connect:
   explicitly forget the old identity and pair again with the same name and target.
@@ -804,9 +807,12 @@ What's about the user, never a look:
   goes there when clicked. `done` / `blocked` replace the bundled MP3s
   (path absolute or relative to `~/.config/quoterm`). Changes apply live,
   including the Play buttons in Settings > Alerts.
-- `core`: the herdr-core binary to use, when it isn't where Quoterm looks
+- `core`: the core binary to use, when it isn't where Quoterm looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
-  cargo). Read at start.
+  cargo, and on macOS `~/.local/share/quoterm-core/current`, Quoterm Core.app).
+  In each place `qc` comes first, then `herdr-core` and `hc` (a core from
+  before the rename). A core found by an old name is run as the `qc` beside
+  it when that is the same release. Read at start.
 - `worktrees`: `{ "directory": "~/Developer/worktrees" }` sets where the shipped
   New worktree dialog creates checkouts: `<directory>/<repo>/<branch>` (branch
   slashes become dashes). Default: `~/.herdr/worktrees`. Use an absolute path or
@@ -833,15 +839,16 @@ What's about the user, never a look:
   with a light and a dark theme shows the matching one.
 - Updates: Quoterm has no release feed of its own yet, so the app does not
   update itself: a newer Quoterm is installed by hand, and Settings → Updates
-  says so (`updates().app.manual`). herdr-core still updates as below.
-  Quoterm's core is Quoterm's build of herdr-core (q0tik/quoterm-core,
-  versions like `0.1.22-qt.1`): installs, updates and installs on other
-  machines come from its releases. `app.update_core` also moves Herdr's own
-  herdr-core to Quoterm's, the same update that keeps terminals running. With a
+  says so (`updates().app.manual`). The core still updates as below.
+  Quoterm's core (`qc`, q0tik/quoterm-core, a fork of Herdr's herdr-core,
+  versions like `0.1.22-qt.7`) comes from its releases: installs, updates and
+  installs on other machines. `app.update_core` also moves Herdr's own
+  herdr-core, and Quoterm's cores from before the rename (`hc`), to it: the
+  same update that keeps terminals running; after it the app runs `qc`. With a
   feed, an installed app downloads updates by itself and offers Restart and
   What changed. If the app crashes or is killed with a verified newer update
   waiting, the next launch installs it before opening a window. The first
-  start after an app update also updates herdr-core
+  start after an app update also updates the core
   to the latest release of the same generation, keeping terminals running.
   Package-managed cores stay with their package manager; Settings shows available releases.
   A core update error can be dismissed with its × or `overlay.close {id:"core-update-error"}`
@@ -1047,8 +1054,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (on opening and on Refresh only). Account emails stay on that page, never
   in shared state.
 
-- `mail` (Quoterm): the person's mail with their agents (`hc mail`, see
-  `hc mail --help` and herdr-core's MAIL.md). In the `main` layout it sits at
+- `mail` (Quoterm): the person's mail with their agents (`qc mail`, see
+  `qc mail --help` and the core's MAIL.md). In the `main` layout it sits at
   the right of the status bar (block `mail` in the `status` row): an envelope
   with the unread count, the same count on the Dock icon (`setBadge`), and a
   notification for each conversation with new mail; clicking it opens that
@@ -1059,13 +1066,13 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `card=` label; an open one shows the person's letters with ✓ (typed into
   the agent) and ✓✓ (read or answered), "returned" with why when the agent
   was gone, and what each answer answers. Mail to the person is marked read
-  (`hc mail ack`) only while its conversation is open and the window is
-  visible and active. The answer field sends `hc mail reply <the agent's last
-  letter>`; once that is answered, `hc mail send <agent> --in <thread>`. Each
+  (`qc mail ack`) only while its conversation is open and the window is
+  visible and active. The answer field sends `qc mail reply <the agent's last
+  letter>`; once that is answered, `qc mail send <agent> --in <thread>`. Each
   conversation and the new letter keep their own draft. + writes a new letter
   to any agent on this computer that reports status, in a space or not
-  (`hc run --bg` ones too); nobody is chosen until the person picks one. It
-  reads the owner's mailbox with `hc mail ls --mailbox owner` every few
+  (`qc run --bg` ones too); nobody is chosen until the person picks one. It
+  reads the owner's mailbox with `qc mail ls --mailbox owner` every few
   seconds (faster while the window is open) and keeps only agents' names, in
   shared `"quoterm.mail.names"`, so a conversation with an agent that has gone
   still says who it was (`"quoterm.mail.window"` and `"quoterm.mail.show"`
@@ -1076,11 +1083,11 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   own layout: add `{ "id": "mail", "type": "block", "size": { "px": 52 },
   "content": { "mod": "mail" } }` beside your status bar. A core without mail
   shows nothing. A Quoterm started inside a core terminal (with
-  `HC_TERMINAL_ID` set) is taken for that terminal and refused; the window
+  `QC_TERMINAL_ID`, or `HC_TERMINAL_ID` from an older core, set) is taken for that terminal and refused; the window
   says so.
 
-- `items` (Quoterm): agents' items for the person (`hc item`, see `hc item
-  --help` and herdr-core's ITEMS.md): work an agent shows the person, with a
+- `items` (Quoterm): agents' items for the person (`qc item`, see `qc item
+  --help` and the core's ITEMS.md): work an agent shows the person, with a
   status (needs you, in progress, waiting, planned, done, cancelled), a feed
   and questions with options. In the `main` layout it sits left of `mail` in
   the status bar (block `items`): a checklist with how many items need the
@@ -1093,23 +1100,23 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   status, Needs you first, with a filter by agent. An open item shows its
   description, links (a url opens in the browser), its feed with the
   person's writes marked waiting, ✓ (typed into the agent), ✓✓ (the agent
-  ran `hc mail ack`), returned or not sent; its open questions with their
+  ran `qc mail ack`), returned or not sent; its open questions with their
   options (the recommended one framed): with one question a click answers
   at once, with several the picks go together with Send answers; Own
   answer… adds words (a question without options shows its field).
   The comment field (Cmd/Ctrl-Enter), Done… (an optional note) and Cancel…
-  (a reason) write `hc item comment|done|cancel` with
+  (a reason) write `qc item comment|done|cancel` with
   `--expected-version` of what it shows; `answer` goes without it. When
   the item changed meanwhile, a comment goes again on the new version and
   Done or Cancel say so; a write whose answer was lost is found in the feed,
   not written twice. An agent that has gone can't be answered: its buttons
-  are off. It looks with `hc item ls --json` every few seconds (faster while
+  are off. It looks with `qc item ls --json` every few seconds (faster while
   the window is open; a hidden or minimized window doesn't look) and keeps, in shared `"quoterm.items.seen"`, the last
   event the person saw of each item (bold until then); `"quoterm.items.window"`
   and `"quoterm.items.show"` pass the open window and an item to show between
   its copies. A bot's card (the `bots` mod) has a Tasks tab with that bot's
-  items from all its conversations (`hc item ls --agent bot:<id>`) and New
-  task, which gives the bot an item in a conversation of its own: `hc item
+  items from all its conversations (`qc item ls --agent bot:<id>`) and New
+  task, which gives the bot an item in a conversation of its own: `qc item
   add --bot <id> --status in-progress` (Start now) or `planned` (Plan). Your
   own layout: add `{ "id": "items", "type": "block", "size": { "px": 52 },
   "content": { "mod": "items" } }` beside your status bar, and
@@ -1117,18 +1124,18 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   nothing.
 
 - `bots` (Quoterm): the person's bots, as Orca lists its bots above the
-  projects. With a herdr-core that lists its bots (`hc bots`), the bots are
+  projects. With a core that lists its bots (`qc bots`), the bots are
   that list, each with the terminals the core labels `bot=<id>` (headed by
   the one labelled `kind=direct`, else the oldest). With an older core, a bot
-  is a bot folder, an agent on this computer with a name (`hc run --name
-  cto claude`, or one a template started: `hc run reviewer "..."`), or a
+  is a bot folder, an agent on this computer with a name (`qc run --name
+  cto claude`, or one a template started: `qc run reviewer "..."`), or a
   labelled terminal as above; unnamed agents stay in the Agents list, and a
   named agent another agent started is that agent's helper.
   Each row: the program's icon, the name, its space, an envelope with its
   unread mail and its status (as the Agents list draws it; "Needs you" when
   blocked). Under it, folding with its chevron: its latest conversations
   with the person and its helpers. A click on a bot focuses its pane, or
-  peeks at it when it runs outside every space (`hc run --bg`); a
+  peeks at it when it runs outside every space (`qc run --bg`); a
   conversation or the envelope opens it in the Mail window. Its mail comes
   from the `mail` mod's bar (shared `"quoterm.mail.peers"`: each
   conversation's agent, unread count, time, first line and labels), so the
@@ -1147,25 +1154,25 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `panel-body`'s children. A layout without them shows no bots, and Settings
   → Bots says what's missing. `layout.toggle {id: "bots"}` on a key hides
   and shows the left block until the next start.
-  A bot's card, tab Conversations (with herdr-core's bots, `hc bots`): its
+  A bot's card, tab Conversations (with the core's bots, `qc bots`): its
   direct conversation with you, its tasks, routines and asks from other bots,
   each with where its agent is (live and its status, asleep, waking, waiting
   for one of the bot's 4 places, paused), turns, unread and owed letters. The
   direct one has Terminal (the live conversation; answers there aren't
   tracked) and Mail (its letters with ✓ typed, ✓✓ read or answered, and a box
-  that sends `hc mail send bot:<id> --in <thread>`); after 60 turns it offers
+  that sends `qc mail send bot:<id> --in <thread>`); after 60 turns it offers
   Start fresh, which asks again and first says how many letters still wait
-  for an answer (`hc bots restart <id> <thread>`: the old one is archived
+  for an answer (`qc bots restart <id> <thread>`: the old one is archived
   with them).
-  Another conversation's row opens its history (`hc mail ls --conversation
+  Another conversation's row opens its history (`qc mail ls --conversation
   bot:<id>#<thread>`, items' letters marked) and shows its terminal or wakes
-  it (`hc bots wake <id> <thread>`). A letter the bot ended its turn without
-  answering shows under No answer with Remind again (`hc mail nudge <m>`), No
-  answer needed (`hc mail ack <m> --for bot:<id>#<thread>`) and, on a task,
-  routine or ask (never direct), Restart its agent (`hc bots restart`: a fresh
+  it (`qc bots wake <id> <thread>`). A letter the bot ended its turn without
+  answering shows under No answer with Remind again (`qc mail nudge <m>`), No
+  answer needed (`qc mail ack <m> --for bot:<id>#<thread>`) and, on a task,
+  routine or ask (never direct), Restart its agent (`qc bots restart`: a fresh
   agent without the old context, the conversation and its letters stay). A
   letter is owed until read, answered or returned, also while it waits to be
-  typed again. A line says what has waited for you over a day (`hc mail
+  typed again. A line says what has waited for you over a day (`qc mail
   digest`). Tab Routines: each `routines/<name>.md` of the bot's folder with
   its schedule in words (or `on: forgotten`), next run, last run's mark, who
   added it and when (the commit that added the file when the bot's folder is
@@ -1174,15 +1181,16 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `on:`, both `every:` and `once:`, a closed choice with another word, an
   empty text); schedules and dates are the core's to judge, and its error
   shows on the routine. A last run that could not start shows "Failed to
-  start" with the core's reason, apart from a skip. Header keys keep their case. Run now (`hc routines run <id>/<name>`), Edit (schedule
+  start" with the core's reason, apart from a skip. Header keys keep their case. Run now (`qc routines run <id>/<name>`), Edit (schedule
   with examples or `once:`, fresh or continue, notify, missed runs, the text;
   other header fields such as `on:` are kept), History (the routine's whole
   conversation: runs with their answers, and the core's skips and failures),
-  New routine and Delete. The card reads `hc bots
+  New routine and Delete. The card reads `qc bots
   show <id>` every 4 s, only while one of these tabs shows.
 
-  **Bot folders.** A bot also lives as a folder, herdr-core's
-  `$XDG_CONFIG_HOME/herdr-core/bots/<id>/` (default `~/.config/herdr-core/bots/<id>/`;
+  **Bot folders.** A bot also lives as a folder, the core's
+  `$XDG_CONFIG_HOME/quoterm-core/bots/<id>/` (default `~/.config/quoterm-core/bots/<id>/`;
+  `herdr-core/bots/` with a core from before the rename, which the renamed core moves and links;
   `id`: 1-32 of a-z 0-9 -, never changes): `bot.md` (a template's line header
   plus the opening of each conversation as its body), `SOUL.md`, `MEMORY.md`,
   `memory/`, `.agents/skills/<name>/`, `.agents/mcp.json`, `routines/<name>.md`,
@@ -1216,8 +1224,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   its card. The card is a window:
   `openOverlay({ mod: "bots", kind: "window", key: "bot-card", props: { bot:
   "cto", tab: "settings" } })`. Its header: avatar, name, purpose, running or
-  not, and **Open**: the bot's direct conversation. Until herdr-core runs
-  bots itself, Open starts it with `hc run --bg --keep --no-parent --name <id>
+  not, and **Open**: the bot's direct conversation. Until the core runs
+  bots itself, Open starts it with `qc run --bg --keep --no-parent --name <id>
   --label bot=<id> --label kind=direct --label conv=direct --cwd <cwd> -- sh -c
   '<command> "$@"' sh -- "<bot.md's body>"` (the body as the agent's first
   prompt, after `--`; an agent that takes none gets it typed in once ready)
@@ -1241,7 +1249,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   in `.codex/config.toml`), or, without the harness, a built-in generator
   writes the same bytes and modes (0600, `.gitignore` lines when a server has
   headers or env). **Pause**: `paused: yes` (Open refuses a paused bot until
-  herdr-core runs bots). A bot's own notifications come when the core has them.
+  the core runs bots). A bot's own notifications come when the core has them.
   The ↓ in the panel's header opens **Import from Orca**: Orca's bots in
   `~/.orca/bots/` (read only), each copied into a new bot folder. Only what is
   known: SOUL.md, MEMORY.md, `avatar.png`, Markdown and pictures (png, jpg,
@@ -1277,7 +1285,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `bot`: `{ id, dir, fields, body, error, soul, memory, settings, live,
   listing, asset }` (`live`: its running direct terminal or null; `error`: why
   the core would refuse bot.md). `ctx`: `{ t, state, reload, setNote, open,
-  close, run, hc, shared, setShared }`; `state` is the tab's own, `reload()`
+  close, run, qc, shared, setShared }`; `state` is the tab's own, `reload()`
   rereads the files. `lib/botfiles.js` reads and writes the folder
   (`botsRoot`, `listFolders`, `readBot`, `parseBotMd`, `updateBotMd`,
   `saveBotMd`, `buildCommand`).
@@ -1291,7 +1299,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   the description as its subject and a "pixel art" chip on by default. Only
   Generate / Another variant runs an agent, one picture per press (it spends
   the subscription's limit). The picture is cropped square and saved as a
-  512×512 PNG in the bot's folder (`$XDG_CONFIG_HOME/herdr-core/bots/<id>/`):
+  512×512 PNG in the bot's folder (`$XDG_CONFIG_HOME/quoterm-core/bots/<id>/`):
   `avatar.png` + `avatar.txt` (its description), every picture made as
   `avatars/<n>.png` + `<n>.txt` (20 kept); any can be chosen, and Undo puts the
   earlier avatar back. "Description from Orca" reads the description an Orca
@@ -1409,7 +1417,7 @@ nonzero with the exact error. Run it after every change.
 `init()` runs for real during a check. Import `checking` from `"herdr"` and
 use `if (checking()) return;` before starting helpers or writing files.
 `checking()` is true throughout a check and false in a live window.
-`exec`, `hc` and `writeTextFile` still run during checks and warn when called.
+`exec`, `qc` and `writeTextFile` still run during checks and warn when called.
 
 ### A mod
 
@@ -1470,7 +1478,7 @@ Rules:
   call when its pane, tab, layout-owned slot or overlay goes, and on app quit.
   It is not called for a hidden copy or an inactive tab. Start cleanup inside
   `close()`; don't await work started earlier. Await cleanup directly,
-  for example `async close(cx) { await exec("hc", ["kill", this.browser]); }`.
+  for example `async close(cx) { await qc(["kill", this.browser]); }`.
   Closing stays responsive: cleanup has at most 250 ms (shared across copies
   on quit), then unfinished tasks are cancelled. On quit, use `exec(...)` and
   `run("terminal.kill", { terminal: address })`: those go out before the event
@@ -1641,7 +1649,10 @@ All of it is in `herdr.d.ts`. In short:
   not `process.run`; `on: space.machine` runs there, omitted means local).
   `timeout` is milliseconds, defaults to 30,000 and is capped at 600,000 (10 minutes),
   locally and remotely. It rejects on timeout, if the program cannot start or the machine cannot be reached.
-  `hc(args)` (`hc read <t>` gives a terminal's text),
+  `qc(args)` runs the core the app found (`qc read <t>` gives a terminal's text;
+  `exec("qc", …)` is the same; `hc(args)` is its old name, still there). A mod
+  that shows a command to type keeps the name in one place and asks
+  `qc(["--version"])` once: `hc …` means a core from before the rename, so show `hc`.
   `home()`, `appHome()`, `playSound("done" | "blocked" | file)`.
   `knownAgents({ on })`: the agents people can start (programs.json's
   `run`), most picked first, each `installed` or not there (asked of the
@@ -1683,26 +1694,27 @@ Mods are trusted code: commands and network access (including `fetch`) are unres
 Other built-ins: `localStorage` (shared by mod and props), `console.log`, `fetch`,
 `import * as fs from "fs/promises"` (read in home, write under `~/.config/quoterm`).
 
-## herdr-core (`hc`)
+## The core (`qc`)
 
 `herdr-app --skill` prints the manual for driving this window;
-`hc --skill` prints the manual for running and coordinating programs and agents,
-including a small herdr-core skill you can install with the user's permission.
+`qc --skill` prints the manual for running and coordinating programs and agents,
+including a small skill for the core you can install with the user's permission.
+With a core from before the rename, type `hc` for `qc` below.
 `herdr-app commands` lists app commands and arguments without needing an open window.
 
-- `hc ls --json`, `hc read t3 --lines 50`, `hc run --json --cwd <dir> --label k=v -- <cmd>`,
-  `hc label t3 k=v`, `hc send t3 "text"`, `hc wait t3`. `hc --help` for all.
-- Mail (`hc mail send|reply|ack|ls|label`): letters that wait until the agent
-  reads them. Mail to you arrives tagged `<hc mail="m42" ... reply="hc mail reply m42">`:
-  answer with exactly that command, never a new `hc mail send owner` or `hc send`.
+- `qc ls --json`, `qc read t3 --lines 50`, `qc run --json --cwd <dir> --label k=v -- <cmd>`,
+  `qc label t3 k=v`, `qc send t3 "text"`, `qc wait t3`. `qc --help` for all.
+- Mail (`qc mail send|reply|ack|ls|label`): letters that wait until the agent
+  reads them. Mail to you arrives tagged `<qc mail="m42" ... reply="qc mail reply m42">`:
+  answer with exactly that command, never a new `qc mail send owner` or `qc send`.
   The person reads theirs in the `mail` mod.
-- Items (`hc item add|ls|show|set|comment|ask|link|done|cancel`): work you
-  show the person. Ask them with `hc item ask <id> --ask "…" --option "…"`,
+- Items (`qc item add|ls|show|set|comment|ask|link|done|cancel`): work you
+  show the person. Ask them with `qc item ask <id> --ask "…" --option "…"`,
   never as text on the screen; their answer comes as mail tagged
-  `item="i12"`: read it with `hc item show i12`, act, then `hc mail ack`.
+  `item="i12"`: read it with `qc item show i12`, act, then `qc mail ack`.
   The person sees them in the `items` mod.
-- Other machines: `hc machine ls`; `hc run --on <machine> ...` starts a
-  terminal there (`vps/t7`), `hc exec --on <machine> git status` runs one
+- Other machines: `qc machine ls`; `qc run --on <machine> ...` starts a
+  terminal there (`vps/t7`), `qc exec --on <machine> git status` runs one
   command there and prints exactly its output.
 
 ## Keep in mind

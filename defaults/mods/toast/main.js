@@ -12,8 +12,9 @@ export default class Toast extends View {
   render(cx) {
     const t = theme();
     const p = props() ?? {};
-    const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(p.body ?? "");
-    const command = login ? `hc machine login ${login[1]}` : null;
+    // The app names the core's command as it runs here: `qc`, or `hc` for a core from before the rename.
+    const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run (qc|hc) machine login \1$/.exec(p.body ?? "");
+    const command = login ? `${login[2]} machine login ${login[1]}` : null;
     const text = (value) => p.fitHeight
       ? div().child(value)
       : div().truncate().child(typeof value === "string" ? value.split("\n", 1)[0] : value);

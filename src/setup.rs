@@ -2,7 +2,7 @@
 //! that can serve this app runs:
 //! - none found (core_bin.rs): install it for me (the core's own installer),
 //!   or point at one;
-//! - too old (or missing a method the app calls): update it (`hc update`,
+//! - too old (or missing a method the app calls): update it (`qc update`,
 //!   terminals kept);
 //! - a newer generation than this app speaks: update the app.
 //! Then the main window opens.
@@ -22,7 +22,7 @@ const APP_INSTALL: &str = "install a newer Quoterm build by hand (scripts/instal
 const CORE_INSTALL: &str = concat!("curl -fsSL ", crate::core_bin::core_feed!(), "/core/install.sh | sh");
 #[cfg(windows)]
 const CORE_INSTALL: &str = concat!("powershell -c \"irm ", crate::core_bin::core_feed!(), "/core/install.ps1 | iex\"");
-const CORE_PLACE: &str = if cfg!(windows) { r"%LOCALAPPDATA%\Programs\herdr-core" } else { "~/.local/bin" };
+const CORE_PLACE: &str = if cfg!(windows) { r"%LOCALAPPDATA%\Programs\quoterm-core" } else { "~/.local/bin" };
 
 /// What's missing before the main window can open.
 pub enum Need {
@@ -140,13 +140,13 @@ impl Setup {
     }
 
     fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use this herdr-core".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use this core".into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(bin) = paths.into_iter().next() else { return };
             let _ = this.update_in(cx, |this, window, cx| {
                 if crate::core_bin::version(&bin).is_none() {
-                    this.state = State::Failed(format!("{} isn't herdr-core (it should answer `--version` with `hc …`)", bin.display()));
+                    this.state = State::Failed(format!("{} isn't the core (it should answer `--version` with `qc …`, or `hc …` from before the rename)", bin.display()));
                     cx.notify();
                     return;
                 }
@@ -167,7 +167,7 @@ impl Setup {
             Need::Install => (
                 "Quoterm needs its core".into(),
                 "The core runs your terminals and agents, and keeps them alive when this window closes. Quoterm couldn't find one on this computer; Install it for me installs Quoterm's.".into(),
-                format!("Install it for me puts it in {CORE_PLACE} (with hc), like its own installer: {CORE_INSTALL}"),
+                format!("Install it for me puts it in {CORE_PLACE} (as qc), like its own installer: {CORE_INSTALL}"),
             ),
             Need::Connect(error) => (
                 "Quoterm can't connect to its core".into(),
@@ -177,12 +177,12 @@ impl Setup {
             Need::Fix(Mismatch::TooOld { have, need }) => (
                 "Quoterm needs a newer core".into(),
                 format!("Yours is {have}; this Quoterm needs {need} or newer. Updating keeps your terminals running."),
-                "Or update it yourself: hc update".into(),
+                format!("Or update it yourself: {} update", crate::core_bin::cli()),
             ),
             Need::Fix(Mismatch::Missing(methods)) => (
                 "Quoterm needs a newer core".into(),
                 format!("Your core can't do everything this Quoterm needs ({}). Updating keeps your terminals running.", methods.join(", ")),
-                "Or update it yourself: hc update".into(),
+                format!("Or update it yourself: {} update", crate::core_bin::cli()),
             ),
             Need::Fix(Mismatch::Newer { generation }) => (
                 "This Quoterm is older than your core".into(),

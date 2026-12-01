@@ -1,5 +1,6 @@
-// A bot's folder, as herdr-core's bots plan freezes it (quoterm-core
-// docs/plans/bots.md §11.1): `<config>/herdr-core/bots/<id>/` with bot.md
+// A bot's folder, as the core's bots plan freezes it (quoterm-core
+// docs/plans/bots.md §11.1): `<config>/quoterm-core/bots/<id>/` (`herdr-core`
+// for a core from before the rename, see conversations/core.js) with bot.md
 // (a template's line header plus the conversation's opening as its body),
 // SOUL.md, MEMORY.md, memory/, .agents/skills/, .agents/mcp.json, routines/,
 // avatar.png + avatar.txt and avatars/. The app writes AGENTS.md (the body and
@@ -10,7 +11,7 @@
 // so the settings, the importer, "Open" and the panel share one reader.
 import { appHome, exec, home, readTextFile, writeTextFile, window as appWindow } from "herdr";
 import { argvAs, accountsOf, parseRegistry } from "./registry.js";
-import { call } from "../conversations/core.js";
+import { call, configName, named } from "../conversations/core.js";
 
 /** A bot's id: its folder's name, never changed. */
 export const ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -28,7 +29,7 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
  * template format: `---`, `key: value` lines (the value is the literal text
  * after the first colon, trimmed), `---`. Unknown fields are kept. `error`
  * says why the core would refuse it (no header, no name, no command), as
- * `hc bots` reports it: such a bot shows but doesn't start.
+ * `qc bots` reports it: such a bot shows but doesn't start.
  */
 export function parseBotMd(text) {
   const src = String(text ?? "").replace(/^﻿/, "").replace(/\r\n/g, "\n");
@@ -188,7 +189,8 @@ const sep = () => (isWindows() ? "\\" : "/");
 export const join = (...parts) => parts.join(sep());
 
 let rootCache = null;
-/** `<config>/herdr-core/bots`: $XDG_CONFIG_HOME (else ~/.config), %APPDATA% on Windows; as the core finds it. */
+/** `<config>/quoterm-core/bots` (`herdr-core/bots` for an older core): $XDG_CONFIG_HOME
+ *  (else ~/.config), %APPDATA% on Windows; as the core finds it. */
 export async function botsRoot() {
   if (rootCache) return rootCache;
   const r = isWindows()
@@ -200,7 +202,8 @@ export async function botsRoot() {
     const [xdg, appdata] = out.split("|");
     base = xdg && !xdg.includes("%") ? xdg : appdata;
   } else base = out || `${home()}/.config`;
-  rootCache = join(base, "herdr-core", "bots");
+  await named();
+  rootCache = join(base, configName(), "bots");
   return rootCache;
 }
 /** For tests: forget the cached root. */
@@ -245,13 +248,13 @@ for d in */; do d=\${d%/}; [ -f "$d/bot.md" ] || continue
 done`;
 
 /**
- * The bots as the core lists them (`hc bots --json`, §11.3): its array, or
+ * The bots as the core lists them (`qc bots --json`, §11.3): its array, or
  * null when this core has no list to give (an older core: no such command or
  * method; or no core at all). Null means: find the bots the old way, by their
  * folders and terminals (`listBots` without `core`).
  */
-export async function coreBots(hc) {
-  const r = await call(["bots"], [], hc ?? undefined);
+export async function coreBots(qc) {
+  const r = await call(["bots"], [], qc ?? undefined);
   return r.ok && Array.isArray(r.json?.bots) ? r.json.bots : null;
 }
 

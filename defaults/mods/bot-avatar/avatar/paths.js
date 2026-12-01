@@ -1,12 +1,15 @@
 // QUOTERM: where a bot's avatar lives. Pure.
 //
 // The bots plan's frozen folder (quoterm-core docs/plans/bots.md §11.1):
-// `$XDG_CONFIG_HOME/herdr-core/bots/<id>/`, with `avatar.png` + `avatar.txt`
+// `$XDG_CONFIG_HOME/quoterm-core/bots/<id>/`, with `avatar.png` + `avatar.txt`
 // (the picture and the description it was made from) and `avatars/<n>.png`
 // + `<n>.txt`. The card hands over the folder (`bot.dir`, from the settings'
 // lib/botfiles.js); the root and id here are only for a caller without one.
 
-export const BOTS_DIR = "herdr-core/bots";
+export const BOTS_DIR = "quoterm-core/bots";
+/** Where a core from before the rename keeps them (`--version` says `hc …`);
+ *  the renamed core moves that folder to BOTS_DIR and leaves a link. */
+export const OLD_BOTS_DIR = "herdr-core/bots";
 export const AVATAR = "avatar.png";
 export const VARIANTS = "avatars";
 /** Pictures kept per bot, as Orca keeps a session's (generated-avatar-descriptions.ts). */
@@ -22,12 +25,14 @@ export function configHome(xdgConfigHome, home) {
   return xdg.startsWith("/") ? xdg.replace(/\/+$/, "") : `${home}/.config`;
 }
 
-export const botsRoot = (config) => `${config}/${BOTS_DIR}`;
+/** The bots folder under `config`, for a core whose `--version` said `version` (unknown: the renamed one's). */
+export const botsDir = (version = "") => (/^hc\s/.test(String(version ?? "").trim()) ? OLD_BOTS_DIR : BOTS_DIR);
+export const botsRoot = (config, version = "") => `${config}/${botsDir(version)}`;
 
 /** A bot's folder: the one given, else under the bots root; null for a bad id. */
-export function botFolder({ folder, config, id }) {
+export function botFolder({ folder, config, id, version = "" }) {
   if (typeof folder === "string" && folder.startsWith("/")) return folder.replace(/\/+$/, "");
-  return isBotId(id) && config ? `${botsRoot(config)}/${id}` : null;
+  return isBotId(id) && config ? `${botsRoot(config, version)}/${id}` : null;
 }
 
 export const avatarFile = (folder) => `${folder}/${AVATAR}`;

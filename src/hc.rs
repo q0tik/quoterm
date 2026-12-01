@@ -1,4 +1,4 @@
-//! One framed connection to herdr-core through `hc connect`: JSON-RPC on
+//! One framed connection to the core through `qc connect`: JSON-RPC on
 //! channel 0, terminal byte streams on their own channels.
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -273,7 +273,7 @@ pub fn core_min() -> &'static str {
 }
 
 fn semver(v: &str) -> (u64, u64, u64) {
-    let mut p = v.trim().trim_start_matches("hc ").split(['.', '-']).map(|n| n.parse::<u64>().unwrap_or(0));
+    let mut p = crate::core_bin::bare(v).split(['.', '-']).map(|n| n.parse::<u64>().unwrap_or(0));
     (p.next().unwrap_or(0), p.next().unwrap_or(0), p.next().unwrap_or(0))
 }
 
@@ -281,7 +281,7 @@ fn semver(v: &str) -> (u64, u64, u64) {
 /// that needs `0.1.22-qt.3` (a method only Quoterm's core has) takes neither
 /// Herdr's 0.1.22 nor Quoterm's qt.2, and Herdr's 0.1.23 is newer still.
 fn too_old(have: &str, need: &str) -> bool {
-    crate::update::newer(need.trim().trim_start_matches("hc "), have.trim().trim_start_matches("hc "))
+    crate::update::newer(crate::core_bin::bare(need), crate::core_bin::bare(have))
 }
 
 pub fn legacy_child_lifetime(version: &Value) -> bool {
@@ -373,7 +373,7 @@ impl Core {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .context("cannot run `hc connect`: is herdr-core installed?")?;
+            .context("cannot run `qc connect`: is the core installed?")?;
         let mut stderr = child.stderr.take().unwrap();
         let (error_tx, errors) = mpsc::channel();
         std::thread::Builder::new().name("hc-stderr".into()).spawn(move || {
@@ -506,7 +506,7 @@ impl Core {
     }
 
     /// Starts a program in a new core terminal and returns its address (`tN`).
-    /// Starts a terminal, here or on another machine (`on`: its name in `hc machine ls`).
+    /// Starts a terminal, here or on another machine (`on`: its name in `qc machine ls`).
     pub fn run(&self, argv: Vec<String>, cwd: Option<String>, labels: Value, on: Option<&str>, size: Option<(u16, u16)>, display: Value) -> Result<String> {
         let env = json!({"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"});
         let mut params = json!({"argv": argv, "cwd": cwd, "env": env, "labels": labels, "on": on, "keep": true, "display": display});

@@ -7,13 +7,13 @@ Quoterm is a fork of [Herdr](https://github.com/herdrdev/herdr-app) and, like it
 ## Install
 
 Quoterm has no release feed yet, so there is no download or one-line installer: [build it from source](#build-from-source) and run `just install`.
-The app does not update itself until Quoterm publishes its own releases; herdr-core still updates as before.
+The app does not update itself until Quoterm publishes its own releases; its core still updates as before.
 
 On macOS the app lives in `~/Applications/Quoterm.app` (Apple Silicon; Intel Macs build from source the same way).
 On Linux `just install` adds Quoterm to your apps and links `herdr-app` in `~/.local/bin`; Linux needs a desktop session and a working Vulkan driver.
 On Windows it installs to `%LOCALAPPDATA%\Programs\Quoterm`, adds that folder to your user PATH, and puts Quoterm in the Start menu.
 
-Quoterm needs [herdr-core](https://github.com/herdrdev/herdr-core). The app can help install or update a core it cannot use.
+Quoterm needs its core, `qc` ([quoterm-core](https://github.com/q0tik/quoterm-core), a fork of Herdr's [herdr-core](https://github.com/herdrdev/herdr-core)). It still runs a core from before the rename (`hc`), and can help install or update a core it cannot use.
 
 ## Find your work
 
@@ -69,7 +69,7 @@ Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys
 
 ## Updates and privacy
 
-Quoterm updates are installed by hand for now: the app never downloads an update of itself (Herdr's release feed would replace it with Herdr). herdr-core, a separate program, is still checked hourly and updated in place; your terminals keep running through it.
+Quoterm updates are installed by hand for now: the app never downloads an update of itself (Herdr's release feed would replace it with Herdr). The core, a separate program, is still checked hourly and updated in place; your terminals keep running through it.
 Settings → Updates shows both. What's New opens after an update; you can open it again from the command palette.
 
 Usage telemetry is on by default in releases. Turn it off in Settings → Privacy.
@@ -81,8 +81,8 @@ Mods are trusted code, not sandboxed extensions. Read [security and privacy](doc
 herdr-app --skill
 ```
 
-This prints the agent guide for driving the window. The herdr-core skill points agents here.
-Use herdr-core for running and coordinating programs; use the app to change what you see.
+This prints the agent guide for driving the window. The core's skill (`qc --skill`) points agents here.
+Use the core (`qc`) for running and coordinating programs; use the app to change what you see.
 
 ```sh
 herdr-app ls
@@ -121,6 +121,6 @@ To compare drawing changes on Windows, Linux or macOS, run the same fixed worklo
 python scripts/bench.py --bin <app executable> --set spinners --seconds 20
 ```
 
-The runner requires `hc` on PATH and uses the Python executable running the script. It prints a unique artifact folder with the run settings, counters and results, then stops its private app, terminals and core. Every set uses Python fixture programs; the default set’s TUI workload replaces historical `btop` measurements. `--only spinners` measures just the quiet native spinner scenario. `--set titles` runs eight agents whose titles spin after a prefix (`π ⠹ task`) on the main layout. Keep the window visible and the display awake, and compare the same window activity and display settings; inactive windows may draw at a lower rate. Windows records visibility, foreground activity and display Hz at each measurement boundary; other platforms mark these observations unavailable. Visibility does not establish occlusion. Draws are window render calls. Render-to-paint elapsed time stops before scene finalization, backend drawing, uploads and presentation; it is separate from OS process CPU time. Neither measures physical presentation or the FPS HUD’s derived MAX FPS.
+The runner requires `qc` (or `hc`, a core from before the rename) on PATH and uses the Python executable running the script. It prints a unique artifact folder with the run settings, counters and results, then stops its private app, terminals and core. Every set uses Python fixture programs; the default set’s TUI workload replaces historical `btop` measurements. `--only spinners` measures just the quiet native spinner scenario. `--set titles` runs eight agents whose titles spin after a prefix (`π ⠹ task`) on the main layout. Keep the window visible and the display awake, and compare the same window activity and display settings; inactive windows may draw at a lower rate. Windows records visibility, foreground activity and display Hz at each measurement boundary; other platforms mark these observations unavailable. Visibility does not establish occlusion. Draws are window render calls. Render-to-paint elapsed time stops before scene finalization, backend drawing, uploads and presentation; it is separate from OS process CPU time. Neither measures physical presentation or the FPS HUD’s derived MAX FPS.
 
 `python scripts/bench_compare.py ghostty --root <artifact folder>` reuses a run’s fake agent for the macOS comparison. Benchmark checks: `python -m unittest discover -s scripts -p test_bench.py`.

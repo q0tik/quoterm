@@ -2,7 +2,7 @@
 // projects. Each shows its status and unread mail; under it, its conversations
 // and helpers. Settings → Bots turns the panel off or moves it: on the left
 // above the projects (block `bots`) or as a tab at the top right (`bots-panel`).
-// Bots also live as folders (herdr-core's `bots/<id>/`): those show even when
+// Bots also live as folders (the core's `bots/<id>/`): those show even when
 // not running; a click opens the bot's card (card/card.js), whose tabs come
 // from card/tabs.js. The same mod draws the card (props {bot, tab}) and the
 // Import from Orca window (props {import: true}).
@@ -75,7 +75,7 @@ export default class Bots extends View {
     }
     this.screen = null;
     this.folders = [];
-    // `hc bots --json`'s list, or null for a core without it (lib/model.js listBots).
+    // `qc bots --json`'s list, or null for a core without it (lib/model.js listBots).
     this.core = null;
     this.assets = new Map();
     this.place = props()?.place === "right" ? "right" : "left";
@@ -383,7 +383,7 @@ export default class Bots extends View {
           .on_click(() => run("app.settings", { section: "bots" }))
           .child(svg("mods/workspace-chrome/settings.svg").size(13)),
       );
-    // No commands here: the CLI's name is the core's business (hc today, qc later).
+    // No commands here: the CLI's name is the core's business (conversations/core.js).
     const empty = v_flex()
       .id("bots-empty")
       .px(16)

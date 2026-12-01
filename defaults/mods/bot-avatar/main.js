@@ -11,9 +11,9 @@
 // (`bot-avatar.generate`, `.undo`, `.choose-<n>`, `.provider-agy`, …).
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, home, nextCommand, props, readTextFile, theme } from "herdr";
+import { checking, closeOverlay, home, nextCommand, props, qc, readTextFile, theme } from "herdr";
 import * as avatar from "./avatar/view.js";
-import { botFolder, botsRoot, configHome, isBotId } from "./avatar/paths.js";
+import { botFolder, botsDir, botsRoot, configHome, isBotId } from "./avatar/paths.js";
 import { orcaBotsDir } from "./avatar/orca.js";
 import { files, xdgConfigHome } from "./avatar/run.js";
 
@@ -39,6 +39,8 @@ export default class BotAvatarWindow extends View {
     if (checking()) return;
     cx.spawn(async (next) => {
       this.config = configHome(await xdgConfigHome(), home());
+      // The core's name picks its folder: `qc …` (quoterm-core), or `hc …` from an older core (herdr-core).
+      this.coreVersion = (await qc(["--version"]).catch(() => null))?.stdout ?? "";
       const p = props() ?? {};
       if (isBotId(p.bot) || p.folder) await this.open({ id: p.bot, dir: p.folder, orca: p.orca }, next);
       else await this.list();
@@ -59,12 +61,12 @@ export default class BotAvatarWindow extends View {
   }
 
   async list() {
-    const { lines } = await files(["bots", botsRoot(this.config), orcaBotsDir(home())]);
+    const { lines } = await files(["bots", botsRoot(this.config, this.coreVersion), orcaBotsDir(home())]);
     this.bots = lines.filter((b) => isBotId(b.id));
   }
 
   async open({ id, dir, orca }, cx) {
-    const folder = botFolder({ folder: dir, config: this.config, id });
+    const folder = botFolder({ folder: dir, config: this.config, id, version: this.coreVersion });
     if (!folder) return;
     const fields = header(await readTextFile(`${folder}/bot.md`).catch(() => null));
     const p = props() ?? {};
@@ -82,7 +84,7 @@ export default class BotAvatarWindow extends View {
 
   botList(t) {
     if (this.bots == null) return div().text_color(t.muted).child("Looking for bots…");
-    if (this.bots.length === 0) return div().text_color(t.muted).child("No bots yet: their folders go in herdr-core/bots.");
+    if (this.bots.length === 0) return div().text_color(t.muted).child(`No bots yet: their folders go in ${botsDir(this.coreVersion)}.`);
     return v_flex().gap(4)
       .child(div().pb(4).text_color(t.dim).text_size(11.5).child("Whose avatar?"))
       .children(this.bots.map((b) => h_flex().id(`bot-avatar-pick-${b.source}-${b.id}`).h(30).px(10).gap(8).items_center().rounded(7).cursor_pointer()

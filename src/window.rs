@@ -925,7 +925,7 @@ impl AppWindow {
         std::thread::spawn(move || {
             if let Ok(s) = core.call("server.status", json!({})) {
                 let text = |k: &str| s.get(k).and_then(Value::as_str).map(str::to_owned);
-                crate::update::set_core(text("version").map(|v| v.trim_start_matches("hc ").to_owned()), text("installed_by"));
+                crate::update::set_core(text("version").map(|v| crate::core_bin::bare(&v).to_owned()), text("installed_by"));
             }
         });
     }
@@ -2048,7 +2048,7 @@ impl AppWindow {
     }
 
     /// Tells the core where each terminal lives, in words: the `where` label,
-    /// `<space> / <tab>`, which hc shows in its picker and `ls`.
+    /// `<space> / <tab>`, which qc shows in its picker and `ls`.
     /// Sub-agents get their parent's. The ids (`herdr.space`,
     /// `herdr.tab`) are what the app groups by; only this follows renames
     /// and moves. Written only when it changes.
@@ -2246,8 +2246,8 @@ impl AppWindow {
                 let Some(name) = machine["name"].as_str() else { continue };
                 let state = machine["state"].as_str().unwrap_or("unavailable");
                 let reason = (state != "connected").then(|| machine["why"].as_str().map(str::to_owned).unwrap_or_else(|| match state {
-                    "needs_update" => format!("{name} needs a core update; run hc machine update {name}"),
-                    "needs_login" => format!("{name} needs login; run hc machine login {name}"),
+                    "needs_update" => format!("{name} needs a core update; run {} machine update {name}", crate::core_bin::cli()),
+                    "needs_login" => format!("{name} needs login; run {} machine login {name}", crate::core_bin::cli()),
                     _ => format!("{name} is {state}"),
                 }));
                 let slot = self.documents.entry(name.to_owned()).or_default();
@@ -2606,7 +2606,7 @@ impl AppWindow {
             let id = o.id.clone();
             return self.close_overlay(&id, window, cx);
         }
-        // How its stream ended, for `reconcile` (`hc run --rm` leaves no record).
+        // How its stream ended, for `reconcile` (`qc run --rm` leaves no record).
         if let Some(t) = self.terms.get(block)
             && let Some(why) = t.view.read(cx).ended.clone()
         {
@@ -2662,7 +2662,7 @@ impl AppWindow {
             Some(slot) if slot.available => Ok(()),
             Some(slot) => Err(slot.error.clone().unwrap_or_else(|| "This machine's layout is unavailable. Try again when it reconnects.".into())),
             None => Err(match machine {
-                Some(m) => format!("Quoterm has no machine called {m}. See hc machine ls; machines added with --temp stay out of Quoterm."),
+                Some(m) => format!("Quoterm has no machine called {m}. See {} machine ls; machines added with --temp stay out of Quoterm.", crate::core_bin::cli()),
                 None => "This machine's layout is unavailable. Try again when it reconnects.".into(),
             }),
         }
@@ -2722,7 +2722,7 @@ impl AppWindow {
     }
 
     /// A space with its first tab and terminal, shown at once unless focus is false.
-    /// `machine`: another machine (`hc machine ls`). Without `folder`, it starts in the
+    /// `machine`: another machine (`qc machine ls`). Without `folder`, it starts in the
     /// focused pane's folder when that pane is on the same machine, else in that machine's home.
     fn new_space(&mut self, name: &str, folder: Option<String>, ctx_name: Option<&str>, argv: Option<Vec<String>>, task: Option<&str>, machine: Option<String>, focus: bool, window: &Window) -> Result<Value, String> {
         let follow = folder.is_none();

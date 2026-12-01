@@ -30,7 +30,7 @@ const AGY_NOT_INSTALLED = { "agy-limits.sh": missing };
 function answering(helpers, terminal = null) {
   const known = { ...AGY_NOT_INSTALLED, ...helpers };
   return async (bin, args) => {
-    if (bin === "hc") return ok(JSON.stringify(terminal));
+    if (bin === "qc") return ok(JSON.stringify(terminal));
     const name = args[0].split("/").pop();
     const answer = known[name];
     if (!answer) return failed();

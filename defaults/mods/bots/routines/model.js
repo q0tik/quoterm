@@ -1,6 +1,6 @@
 // A bot's routines as the card shows and edits them. Pure functions over the
 // files `routines/<name>.md` (docs/plans/bots.md §6.1, §11.1 in quoterm-core)
-// and `hc routines --json` (§11.3); tests call them without a window or a core.
+// and `qc routines --json` (§11.3); tests call them without a window or a core.
 
 /** A routine's name: the file's name without .md, the same rule as a bot's id. */
 export const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -100,7 +100,7 @@ export function writeRoutine(text, changes, body) {
 export const newRoutine = (body = "") => writeRoutine(null, { every: "daily 09:00", ...DEFAULTS }, body || "Describe what to do on each run. Answer this letter with the result.");
 
 /**
- * The mark of the last run (`last` from `hc routines`), or "Never ran". A run
+ * The mark of the last run (`last` from `qc routines`), or "Never ran". A run
  * that could not start (`last.failed`, its reason) is a failure, not a skip
  * and not a letter: `message` is then the core's unread notice, whose state
  * says nothing of the run.

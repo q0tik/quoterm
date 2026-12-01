@@ -1,4 +1,4 @@
-# Installs the Quoterm app on Windows, and herdr-core if there's none yet:
+# Installs the Quoterm app on Windows, and its core (`qc`) if there's none yet:
 #
 #   powershell -c "irm <feed>/app/install.ps1 | iex"
 #
@@ -94,13 +94,16 @@ try {
 
     # The core: installed only if there's none yet. One that's already there
     # is left alone; the app updates it.
-    $core = Join-Path $env:LOCALAPPDATA "Programs\herdr-core\herdr-core.exe"
-    if (-not (Test-Path $core) -and -not (Get-Command herdr-core -ErrorAction SilentlyContinue)) {
+    # `qc` in Programs\quoterm-core; a core from before the rename is Programs\herdr-core\herdr-core.exe.
+    $core = Join-Path $env:LOCALAPPDATA "Programs\quoterm-core\qc.exe"
+    $old = Join-Path $env:LOCALAPPDATA "Programs\herdr-core\herdr-core.exe"
+    if (-not (Test-Path $core) -and -not (Test-Path $old) -and -not (Get-Command qc -ErrorAction SilentlyContinue) -and -not (Get-Command herdr-core -ErrorAction SilentlyContinue)) {
         try {
+            $env:QC_RELEASES_URL = $releases
             $env:HERDR_RELEASES_URL = $releases
             Invoke-RestMethod "$releases/core/install.ps1" | Invoke-Expression
         } catch {
-            Write-Host "herdr-core didn't install; Quoterm will offer it when it opens."
+            Write-Host "The core didn't install; Quoterm will offer it when it opens."
         }
     }
 

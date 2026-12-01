@@ -44,7 +44,7 @@ beforeEach(() => {
   fakeHc.calls = [];
   core.forget();
   coreWith();
-  ctx = { t: herdr.theme(), state: {}, hc: herdr.hc, run: herdr.run, shared: herdr.shared, setShared: herdr.setShared, setNote() {}, reload() {}, open() {}, close() {} };
+  ctx = { t: herdr.theme(), state: {}, qc: herdr.qc, run: herdr.run, shared: herdr.shared, setShared: herdr.setShared, setNote() {}, reload() {}, open() {}, close() {} };
   view.init({ id: "cto" }, ctx);
 });
 
@@ -357,7 +357,7 @@ test("a core without bots: the tab says so and nothing breaks", async () => {
   coreWith({ "bots show": { code: 2, stdout: "", stderr: "error: unrecognized subcommand 'bots'\n" } });
   await tick();
   const words = texts(tree());
-  assert.ok(words.some((w) => w.startsWith("Conversations come with herdr-core's bots")), words.join("|"));
+  assert.ok(words.some((w) => w.startsWith("Conversations come with the core's bots")), words.join("|"));
   assert.equal(calls().filter((c) => c.startsWith("mail ls")).length, 0);
 });
 
@@ -366,4 +366,9 @@ test("render neither notifies nor changes shared state", async () => {
   host.rendering = true;
   try { view.render(bot, ctx, NOW); } finally { host.rendering = false; }
   assert.deepEqual(host.sets, []);
+});
+
+test("the commands a person reads name qc, or hc for a core from before the rename", () => {
+  assert.match(model.forgottenActions({ id: "m5" }, CTO.conversations[0])[0].tip, /\(qc mail nudge m5\)/);
+  assert.match(model.forgottenActions({ id: "m5" }, CTO.conversations[0], "hc")[1].tip, /\(hc mail ack m5 --for /);
 });

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the Quoterm app, and herdr-core if there's none yet:
+# Installs the Quoterm app, and its core (`qc`) if there's none yet:
 #
 #   curl -fsSL <feed>/app/install.sh | sh
 #
@@ -9,8 +9,9 @@
 # Linux: the app into ~/.local/share/quoterm, `herdr-app` in ~/.local/bin,
 # a launcher entry and icon. macOS: Quoterm.app into ~/Applications, keeping
 # its release signature intact (ad hoc for unsigned/dev builds). The core, with its
-# own installer, into ~/.local/bin/herdr-core (and `hc`) only if none is
-# there yet; the app
+# own installer, into ~/.local/bin/qc (with `hc` and `herdr-core` links
+# while the old names last) only if none is there yet (`qc`, or a core from
+# before the rename, `herdr-core`); the app
 # keeps it current after that. Running it again updates the app.
 set -eu
 
@@ -148,12 +149,13 @@ fi
 
 # The core: installed only if there's none yet. One that's already there
 # (yours, or from a package manager) is left alone; the app updates it.
-if [ ! -e "$bin/herdr-core" ] && ! command -v herdr-core >/dev/null 2>&1; then
-  curl -fsSL "$releases/core/install.sh" | HC_INSTALL_DIR="$bin" HERDR_RELEASES_URL="$releases" sh || say "herdr-core didn't install; Quoterm will offer it when it opens."
+# Both names of each variable: the renamed core's installer reads QC_*, an older one HC_*.
+if [ ! -e "$bin/qc" ] && [ ! -e "$bin/herdr-core" ] && ! command -v qc >/dev/null 2>&1 && ! command -v herdr-core >/dev/null 2>&1; then
+  curl -fsSL "$releases/core/install.sh" | QC_INSTALL_DIR="$bin" HC_INSTALL_DIR="$bin" QC_RELEASES_URL="$releases" HERDR_RELEASES_URL="$releases" sh || say "The core didn't install; Quoterm will offer it when it opens."
 fi
 
 say "Quoterm is installed. Open it from your apps, or run: herdr-app"
 case ":$PATH:" in
   *":$bin:"*) ;;
-  *) say "Add $bin to your PATH to use herdr-app and hc from a terminal." ;;
+  *) say "Add $bin to your PATH to use herdr-app and qc from a terminal." ;;
 esac

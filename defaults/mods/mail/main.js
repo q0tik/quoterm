@@ -1,7 +1,7 @@
-// Mail between the person and their agents (herdr-core's `hc mail`), from the
+// Mail between the person and their agents (the core's `qc mail`), from the
 // owner's side. Two copies: one in the status bar keeps an eye on the owner's
 // mailbox (count, Dock badge, a notification that opens the conversation);
-// one in a window reads and answers. See MAIL.md in herdr-core.
+// one in a window reads and answers. See MAIL.md in quoterm-core.
 import { View } from "gpui-kit";
 import { ScrollHandle, TextareaState } from "gpui-base";
 import { agents, checking, closeOverlay, nextCommand, notify, props, run, setBadge, setShared, shared, terminals, theme, window as appWindow } from "herdr";
@@ -41,7 +41,7 @@ export function showMail(thread) {
 }
 
 /** Why the core refuses the owner's mail from this app, in words. */
-export const AS_TERMINAL = "Quoterm was started inside a terminal of the core (HC_TERMINAL_ID is set), so the core takes its mail for that terminal's. Start Quoterm from the Dock or your launcher to write as yourself.";
+export const AS_TERMINAL = "Quoterm was started inside a terminal of the core (QC_TERMINAL_ID, or HC_TERMINAL_ID from an older core, is set), so the core takes its mail for that terminal's. Start Quoterm from the Dock or your launcher to write as yourself.";
 
 /** Kinds that say the core couldn't answer now (`unavailable`: it is starting,
  *  restarting or stopped; `busy`; a machine `unreachable`; `io`): it will again. */
@@ -59,6 +59,9 @@ export function refusal(r) {
 }
 
 export default class Mail extends View {
+  /** The core's command as people type it here (`qc`, or `hc` for an older core). */
+  get cli() { return core.cli(); }
+
   init(_props, cx) {
     const p = props() ?? {};
     this.inWindow = Boolean(p.overlay);
@@ -85,7 +88,6 @@ export default class Mail extends View {
   }
 
   initWindow(p, cx) {
-    this.cli = core.CLI;
     this.sendKey = appWindow()?.platform === "macos" ? "⌘↩" : "Ctrl+Enter";
     const show = shared(KEY_SHOW);
     const thread = p.thread ?? (show && !show.taken ? show.thread : null);
