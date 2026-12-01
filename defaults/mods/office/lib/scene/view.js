@@ -14,6 +14,10 @@ import { frameIndex } from "./layers.js";
 import * as art from "./art.js";
 import * as rooms from "./rooms.js";
 
+/** A screen position to half a px: at the camera's zooms (halves, camera.js) that is where an art
+ *  px lands, a whole pixel of a Retina screen. Sizes are edge minus edge, so neighbours meet. */
+export const px = (v) => Math.round(v * 2) / 2;
+
 const hits = (n, r) => n.x < r.x + r.w && n.x + n.w > r.x && n.y < r.y + r.h && n.y + n.h > r.y;
 
 /**
@@ -26,7 +30,7 @@ export function drawFrame(nodes, mode, { now = Date.now(), live = true, on = {} 
     const o = origin(mode.camera, mode.view);
     const r = visibleRect(mode.camera, mode.view);
     const s = mode.camera.zoom;
-    return nodes.filter((n) => !n.hidden && hits(n.clip ?? n, r)).map((n) => element(n, { ox: o.x, oy: o.y, s, prefix: "o", now, live, on })).filter(Boolean);
+    return nodes.filter((n) => !n.hidden && hits(n.clip ?? n, r)).map((n) => element(n, { ox: o.x, oy: o.y, s, prefix: "o", now, live, on, vis: r })).filter(Boolean);
   }
   return mode.layout.cells.map((c) => {
     const inside = nodes.filter((n) => !n.hidden && hits(n.clip ?? n, c.src));
@@ -37,24 +41,29 @@ export function drawFrame(nodes, mode, { now = Date.now(), live = true, on = {} 
   });
 }
 
-/** One node at screen (ox + x·s, oy + y·s). */
-export function element(n, { ox, oy, s, prefix, now, live, on }) {
-  const at = (el, b = n) => el.absolute().left(Math.round(ox + b.x * s)).top(Math.round(oy + b.y * s)).w(Math.round(b.w * s)).h(Math.round(b.h * s));
+/** One node at screen (ox + x·s, oy + y·s); `vis`: the part of the building on screen (art px, the camera's). */
+export function element(n, { ox, oy, s, prefix, now, live, on, vis = null }) {
+  const at = (el, b = n) => {
+    const left = px(ox + b.x * s);
+    const top = px(oy + b.y * s);
+    return el.absolute().left(left).top(top).w(px(ox + (b.x + b.w) * s) - left).h(px(oy + (b.y + b.h) * s) - top);
+  };
+  const seen = (b) => (vis ? { x: vis.x - b.x, y: vis.y - b.y, w: vis.w, h: vis.h } : null);
   const id = `${prefix}-${n.id}`;
   const click = (el) => {
     const tip = on.tooltip?.(n);
     if (tip) el = el.tooltip(tip);
     return on.click && on.clickable?.(n) ? el.cursor_pointer().on_click((_e, cx) => on.click(n, cx)) : el;
   };
-  if (n.kind === "floor") return click(floor(n, id, at, s));
+  if (n.kind === "floor") return click(floor(n, id, at, s, seen(n.clip)));
   if (n.kind === "wall") {
-    if (n.wall !== n.base || n.variant || (n.theme && n.theme !== "day")) return click(wallFaces(n, id, at, s));
+    if (n.wall !== n.base || n.variant || (n.theme && n.theme !== "day")) return click(wallFaces(n, id, at, s, seen(n.clip)));
     // The map's own walls are in the shell: only something to click, when there is.
     return on.clickable?.(n) ? click(at(div().id(id), n.clip)) : null;
   }
   if (n.kind === "shell") {
     const shell = n.picture ?? rooms.picture("shell", n.name, n.theme ?? "day");
-    return shell ? at(div().id(id)).child(image(shell).size_full()) : null;
+    return shell ? at(div().id(id)).overflow_hidden().children(picture(shell, 0, 0, n.w, n.h, s, seen(n))) : null;
   }
   let el = at(div().id(id));
   // A lamp's light, cut to its room: its glow may hang past the node's box.
@@ -86,7 +95,7 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
   if (live && n.fade) el = el.transition("opacity", { duration: n.fade });
   if (live && n.glide && n.from) {
     // Comes in once from `from` (art px) as it first appears: a car past the window.
-    el = el.transition("left", { duration: n.glide, easing: "linear", from: Math.round(ox + n.from.x * s) }).transition("top", { duration: n.glide, easing: "linear", from: Math.round(oy + n.from.y * s) });
+    el = el.transition("left", { duration: n.glide, easing: "linear", from: px(ox + n.from.x * s) }).transition("top", { duration: n.glide, easing: "linear", from: px(oy + n.from.y * s) });
   } else if (live && n.glide) el = el.transition("left", { duration: n.glide, easing: "linear" }).transition("top", { duration: n.glide, easing: "linear" });
   // The card over someone: main.js opens it when the pointer rests (on.hover), by the pointer (on.move).
   if (on.hover && (n.kind === "person" || n.kind === "kid")) el = el.on_mouse_move((e) => on.move?.(n, e)).on_hover((h, cx) => on.hover(n, h, cx));
@@ -109,8 +118,37 @@ function layers(list, s) {
 }
 
 
-/** A room's floor: its kind's patch, repeated on the building's grid, cut to the room. */
-function floor(n, id, at, s) {
+/**
+ * A room's picture (`pic`, w × h art px) at (x, y) art px of its box, as image()s. Up to a zoom
+ * of 1 the picture itself: image() rasterizes it at twice its size, sharp enough. Closer, it
+ * would be stretched smoothly (a blur, and seams at its edges): the pieces of it on screen
+ * (`vis`, art px of the box) instead, each made at the zoom (rooms.piece), and the picture
+ * itself under them while one is being made, so nothing is ever missing.
+ */
+export function picture(pic, x, y, w, h, s, vis) {
+  const whole = () => image(pic).absolute().left(px(x * s)).top(px(y * s)).w(px((x + w) * s) - px(x * s)).h(px((y + h) * s) - px(y * s));
+  if (s <= 1 || !vis) return [whole()];
+  const q = Math.max(T, Math.floor(rooms.MAX_SIDE / s / T) * T);
+  const out = [];
+  let missing = false;
+  for (let py = 0; py < h; py += q) {
+    for (let qx = 0; qx < w; qx += q) {
+      const pw = Math.min(q, w - qx);
+      const ph = Math.min(q, h - py);
+      if (!hits({ x: x + qx, y: y + py, w: pw, h: ph }, vis)) continue;
+      const path = rooms.piece(pic, s, qx, py, pw, ph);
+      if (!path) {
+        missing = true;
+        continue;
+      }
+      out.push(image(path).absolute().left(px((x + qx) * s)).top(px((y + py) * s)).w(px((x + qx + pw) * s) - px((x + qx) * s)).h(px((y + py + ph) * s) - px((y + py) * s)));
+    }
+  }
+  return missing ? [whole(), ...out] : out;
+}
+
+/** A room's floor: its kind's patch, repeated on the building's grid, cut to the room (what is on screen of it). */
+function floor(n, id, at, s, vis) {
   const P = n.patch;
   // The patch for this floor, theme and decor variant (rooms.js makes it while the app runs).
   const pic = n.picture ?? rooms.picture("floor", n.floor, n.theme ?? "day", n.variant);
@@ -119,19 +157,21 @@ function floor(n, id, at, s) {
   for (let y = Math.floor(c.y / P) * P; y < c.y + c.h; y += P) {
     for (let x = Math.floor(c.x / P) * P; x < c.x + c.w; x += P) {
       if (!pic) break;
-      tiles.push(image(pic).absolute().left(Math.round((x - c.x) * s)).top(Math.round((y - c.y) * s)).w(Math.round(P * s)).h(Math.round(P * s)));
+      const box = { x: x - c.x, y: y - c.y, w: P, h: P };
+      if (vis && !hits(box, vis)) continue;
+      tiles.push(...picture(pic, box.x, box.y, P, P, s, vis));
     }
   }
   return at(div().id(id), c).overflow_hidden().children(tiles);
 }
 
 /** A room's top wall in another style: a row of faces, cut to the room's wall. */
-function wallFaces(n, id, at, s) {
+function wallFaces(n, id, at, s, vis) {
   const c = n.clip;
   const row = 16 * T;
   const parts = [];
   const pic = n.picture ?? rooms.picture("wall", n.wall, n.theme ?? "day", n.variant);
-  if (pic) for (let x = 0; x < c.w; x += row) parts.push(image(pic).absolute().left(Math.round(x * s)).top(0).w(Math.round(row * s)).h(Math.round(T * s)));
+  if (pic) for (let x = 0; x < c.w; x += row) parts.push(...picture(pic, x, 0, row, T, s, vis));
   return at(div().id(id), c).overflow_hidden().children(parts);
 }
 

@@ -52,7 +52,7 @@ test("walks: a desk's chair is reachable from the owner's door; walls and furnit
 test("camera: fits the building, zooms at the pointer, pans within the margin", () => {
   const view = { width: 900, height: 600 };
   const fit = C.fitCamera(view, W.SIZE);
-  assert.equal(fit.zoom, 0.75);
+  assert.equal(fit.zoom, 0.5);
   assert.deepEqual([fit.x, fit.y], [W.SIZE.width / 2, W.SIZE.height / 2]);
   const z = C.zoomAt(fit, 2, 300, 200, view, W.SIZE);
   const before = C.screenToWorld(fit, view, 300, 200);
@@ -63,7 +63,7 @@ test("camera: fits the building, zooms at the pointer, pans within the margin", 
   const r = C.visibleRect(far, view);
   assert.ok(r.x + r.w <= W.SIZE.width + C.MARGIN + 1, "no further than the margin");
   assert.equal(C.clampZoom(100), 8);
-  assert.equal(C.stepZoom(1, -1), 0.75);
+  assert.equal(C.stepZoom(1, -1), 0.5);
 });
 
 test("camera input: wheel notches zoom, Shift pans, a drag pans and isn't a click, F fits", () => {
@@ -72,7 +72,7 @@ test("camera input: wheel notches zoom, Shift pans, a drag pans and isn't a clic
   const cam = { x: 400, y: 300, zoom: 2 };
   // GPUI's delta: positive is the wheel turned up (away), which brings the building closer.
   assert.equal(input.wheel(cam, { delta: { x: 0, y: 20 }, local_position: { x: 450, y: 300 } }, view, W.SIZE), null, "a small touchpad move is not a step yet");
-  assert.equal(input.wheel(cam, { delta: { x: 0, y: 50 }, local_position: { x: 450, y: 300 } }, view, W.SIZE).zoom, 3);
+  assert.equal(input.wheel(cam, { delta: { x: 0, y: 50 }, local_position: { x: 450, y: 300 } }, view, W.SIZE).zoom, 2.5);
   assert.equal(input.wheel(cam, { delta: { x: 0, y: -70 }, local_position: { x: 450, y: 300 } }, view, W.SIZE).zoom, 1.5);
   const panned = input.wheel(cam, { delta: { x: 0, y: 40 }, modifiers: { shift: true }, local_position: { x: 0, y: 0 } }, view, W.SIZE);
   assert.equal(panned.zoom, 2);
@@ -84,6 +84,98 @@ test("camera input: wheel notches zoom, Shift pans, a drag pans and isn't a clic
   assert.equal(input.up(), true);
   assert.deepEqual(input.key(cam, "f", view, W.SIZE), C.fitCamera(view, W.SIZE));
   assert.equal(input.key(cam, "q", view, W.SIZE), null);
+});
+
+const V = await import("../../../defaults/mods/office/lib/scene/view.js");
+const callOf = (node, name) => node.calls.find(([k]) => k === name)?.[1]?.[0];
+const edges = (el) => {
+  const n = nodeOf(el);
+  const left = callOf(n, "left");
+  const top = callOf(n, "top");
+  return { left, top, right: left + callOf(n, "w"), bottom: top + callOf(n, "h"), path: n.args[0] };
+};
+
+test("zoom: every step is a half, so an art px is a whole number of a Retina screen's pixels; F and an old camera land on one", () => {
+  for (const z of C.ZOOMS) assert.ok(Number.isInteger(z * 2) || z === 0.25, `${z}: halves (0.25, the farthest, four art px a device px pair)`);
+  assert.ok(C.ZOOMS.includes(1) && C.ZOOMS.includes(2) && C.ZOOMS.at(-1) === 8);
+  for (const view of [{ width: 900, height: 600 }, { width: 1250, height: 780 }, { width: 2400, height: 1500 }, { width: 380, height: 700 }]) {
+    assert.ok(C.ZOOMS.includes(C.fitCamera(view, W.SIZE).zoom), `fit ${view.width}×${view.height}`);
+  }
+  // A camera saved by an earlier version (0.75, 1.25, 0.6) comes back on a step.
+  for (const old of [0.33, 0.4, 0.6, 0.75, 1.25]) assert.ok(C.ZOOMS.includes(C.clampCamera({ x: 100, y: 100, zoom: old }, { width: 900, height: 600 }, W.SIZE).zoom), `${old}`);
+});
+
+test("zoom at the pointer: a series of steps keeps what was pointed at, by the building's edge too", () => {
+  const view = { width: 900, height: 600 };
+  const input = new C.CameraInput();
+  let cam = C.fitCamera(view, W.SIZE);
+  // By the building's right edge: the first steps are held by the bounds (the camera can't go further).
+  const o = C.origin(cam, view);
+  const at = { x: o.x + (W.SIZE.width - 40) * cam.zoom, y: 300 };
+  const pointed = C.screenToWorld(cam, view, at.x, at.y);
+  for (let i = 0; i < 6; i += 1) cam = input.wheel(cam, { delta: { x: 0, y: 60 }, local_position: at }, view, W.SIZE) ?? cam;
+  assert.ok(cam.zoom >= 4, `closer: ${cam.zoom}`);
+  const now = C.screenToWorld(cam, view, at.x, at.y);
+  assert.ok(Math.abs(now.x - pointed.x) < 1 && Math.abs(now.y - pointed.y) < 1, `the point pointed at is under the pointer again: ${JSON.stringify([pointed, now])}`);
+  // The pointer moved: a new series reads the point under it.
+  const other = { x: 450, y: 300 };
+  const under = C.screenToWorld(cam, view, other.x, other.y);
+  const next = input.wheel(cam, { delta: { x: 0, y: 60 }, local_position: other }, view, W.SIZE);
+  const after = C.screenToWorld(next, view, other.x, other.y);
+  assert.ok(Math.abs(after.x - under.x) < 1 && Math.abs(after.y - under.y) < 1, "a new series: from the new point");
+});
+
+test("edges: neighbours meet at every zoom, on half a px, never a pixel apart or over each other", () => {
+  for (const s of [...C.ZOOMS, 1.37]) {
+    for (const ox of [0, 7, -13]) {
+      const opts = { ox, oy: ox, s, prefix: "t", now: 0, live: false, on: {} };
+      const a = edges(V.element({ id: "a", kind: "thing", x: 1, y: 3, w: 1, h: 5, fill: "#000" }, opts));
+      const b = edges(V.element({ id: "b", kind: "thing", x: 2, y: 8, w: 3, h: 1, fill: "#000" }, opts));
+      assert.equal(a.right, b.left, `zoom ${s}: side by side`);
+      assert.equal(a.bottom, b.top, `zoom ${s}: one under the other`);
+      for (const v of [a.left, a.top, a.right, b.right]) assert.ok(Number.isInteger(v * 2), `on half a px: ${v}`);
+      if (Number.isInteger(s * 2)) assert.equal(a.left, ox + 1 * s, "exactly where its art px lands");
+    }
+  }
+});
+
+test("zoom: closer up a room's picture is drawn in pieces made at the zoom, not stretched; the picture under one still being made", async () => {
+  resetHost();
+  const rooms = await import("../../../defaults/mods/office/lib/scene/rooms.js");
+  rooms.resetRooms();
+  const cx = fakeCx();
+  let pic = rooms.picture("floor", "wood", "day");
+  for (let i = 0; i < 50 && !pic; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+    pic = rooms.picture("floor", "wood", "day");
+  }
+  assert.ok(pic, "the patch is made");
+  const P = rooms.PATCH * W.T;
+  // At a zoom of 1 or less: the picture itself (image() rasterizes it at twice its size).
+  const far = V.picture(pic, 0, 0, P, P, 1, { x: 0, y: 0, w: 1000, h: 1000 }).map(edges);
+  assert.deepEqual(far.map((e) => e.path), [pic]);
+  // At 8: the pieces on screen, none bigger than MAX_SIDE; the picture under them while they are made.
+  const vis = { x: 10, y: 10, w: 60, h: 40 };
+  const first = V.picture(pic, 0, 0, P, P, 8, vis).map(edges);
+  assert.equal(first[0].path, pic, "nothing missing while the pieces are made");
+  for (let i = 0; i < 50; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+    if (V.picture(pic, 0, 0, P, P, 8, vis).every((el) => nodeOf(el).args[0] !== pic)) break;
+  }
+  const close = V.picture(pic, 0, 0, P, P, 8, vis).map(edges);
+  assert.ok(close.length >= 1 && close.every((e) => e.path !== pic && /@8x-/.test(e.path)), JSON.stringify(close.map((e) => e.path)));
+  for (const e of close) {
+    const file = host.files[`/home/me/.config/quoterm/${e.path}`];
+    assert.ok(file, `written: ${e.path}`);
+    const w = Number(/width="(\d+)"/.exec(file)[1]);
+    const box = /viewBox="0 0 (\d+) (\d+)"/.exec(file);
+    assert.equal(w, Number(box[1]) * 8, "made at the zoom: its own size is what is drawn");
+    assert.equal(e.right - e.left, w, "drawn at its own size, never stretched");
+    assert.ok(w <= rooms.MAX_SIDE);
+    assert.ok(e.left < (vis.x + vis.w) * 8 && e.right > vis.x * 8, "on screen");
+  }
+  assert.ok(close.length < 4, "only the pieces on screen");
+  await settle(cx);
 });
 
 test("the strip: rooms side by side in map.json's order, tall ones cut into bands, empty bands left out", () => {
@@ -199,7 +291,7 @@ test("the window's camera: draws only what it shows; the wheel zooms, a drag pan
   const cx = fakeCx();
   const tree = nodeOf(renderReady(scene, { ...frameArgs(), cx }));
   const fitAll = calls(tree, "id").length;
-  assert.equal(scene.camera.zoom, 0.75);
+  assert.equal(scene.camera.zoom, 0.5);
   assert.equal(cx.afters.length, 0, "nothing animated, no extension: no timer");
   scene.move(C.zoomAt(scene.camera, 4, 100, 100, scene.view, W.SIZE), cx);
   const close = nodeOf(renderReady(scene, { ...frameArgs(), cx }));
