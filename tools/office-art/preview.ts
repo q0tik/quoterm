@@ -7,7 +7,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
 import { layout, figures } from '../../defaults/mods/office/lib/scene.js'
-import { people, seat } from '../../defaults/mods/office/lib/model.js'
+import { people } from '../../defaults/mods/office/lib/model.js'
+import { plan } from '../../defaults/mods/office/lib/seating.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const SPRITES = join(here, '..', '..', 'defaults', 'mods', 'office', 'sprites')
@@ -49,7 +50,7 @@ const agents = [
 const bots = [{ id: 'cto', name: '[CTO] Kolyamba' }, { id: 'qa', name: '[QA] Vera' }, { id: 'writer', name: 'Writer' }, { id: 'sleepy', name: 'Sleepy' }]
 const items = [{ id: 'i1', status: 'needs-you', agent: { address: 't5' } }]
 const everyone = people({ terminals, agents, activeSpace: 's1', bots, items, prefs: {} })
-const seats = seat(new Map(), everyone)
+const seats = plan(everyone, new Map(), {})
 
 const args = process.argv.slice(2)
 const out = args[0] ?? 'office.png'
