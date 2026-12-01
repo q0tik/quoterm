@@ -127,9 +127,9 @@ test("counts for the folded bar", () => {
 
 test("settings defaults and bad values", () => {
   assert.equal(PREF, "quoterm.office");
-  assert.deepEqual(pref(null), { enabled: true, place: "right", scale: 2, spaces: "current", who: "all", view: "building" }, "the owner's default: the building in the Office tab");
-  assert.deepEqual(pref({ enabled: false, place: "bottom", scale: 3, spaces: "all", who: "bots", view: "band" }), { enabled: false, place: "bottom", scale: 3, spaces: "all", who: "bots", view: "band" }, "a choice saved before keeps what it says");
-  assert.deepEqual(pref({ place: "left", scale: 7, spaces: 1, who: "x", view: "x" }), { enabled: true, place: "right", scale: 2, spaces: "current", who: "all", view: "building" });
+  assert.deepEqual(pref(null), { enabled: true, place: "right", scale: 2, spaces: "current", who: "all", view: "building", life: true, animals: true }, "the owner's default: the building in the Office tab");
+  assert.deepEqual(pref({ enabled: false, place: "bottom", scale: 3, spaces: "all", who: "bots", view: "band", life: true, animals: true }), { enabled: false, place: "bottom", scale: 3, spaces: "all", who: "bots", view: "band", life: true, animals: true }, "a choice saved before keeps what it says");
+  assert.deepEqual(pref({ place: "left", scale: 7, spaces: 1, who: "x", view: "x" }), { enabled: true, place: "right", scale: 2, spaces: "current", who: "all", view: "building", life: true, animals: true });
 });
 
 const LAYOUT = (o = {}) => ({ id: "root", children: [

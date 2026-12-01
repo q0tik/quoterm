@@ -29,6 +29,8 @@ export function pref(value) {
     spaces: v.spaces === "all" ? "all" : "current",
     who: v.who === "bots" ? "bots" : "all",
     view: v.view === "band" ? "band" : "building",
+    life: v.life !== false,
+    animals: v.animals !== false,
   };
 }
 

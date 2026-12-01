@@ -1188,7 +1188,20 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   "all", "who": "all" | "bots" }` (the defaults: on, the building, in the
   tab, 2×, the shown space, everyone; a choice saved before keeps what it
   says); a change
-  applies at once and stays. Agents of other spaces show only with `"spaces":
+  applies at once and stays. In the building, `"life": true` has whoever
+  rests stroll about the shared rooms or rest in their own office and chat
+  in clouds, and whoever waits pace the reception with their sign;
+  `"animals": true` lets the office's animals about: Pixel Office's own
+  species files (`animals/index.json` and one JSON a species, the plugin's
+  format; the built-in cat, dog and parrot), your office folder's over the
+  built-in ones, read again when they change. Each one is switched and
+  recoloured in shared `"quoterm.office.animals"`, as the plugin keeps it:
+  `{ "dog-bobik": { "off": true }, "cat-murka": { "coat": "black" } }`
+  (`<species>-<animal>` ids, coats from the species file); decor mode's
+  panel does it with a click. Both on by default. Walks leave together in a
+  short wave every 40 s and glide corner to corner, a short chat follows;
+  between waves nothing moves and the office looks again at most every 2 s.
+  Agents of other spaces show only with `"spaces":
   "all"`; a bot outside every space always shows. It asks the core
   (`qc bots --json`, `qc item ls --json`) every 5 s, once for every copy on
   screen, and moves only while the window is visible and it is on screen (not

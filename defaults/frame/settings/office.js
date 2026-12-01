@@ -93,6 +93,28 @@ export function officeSection(view, t, _cx) {
     .child(view.row(t, "Size", "How many screen pixels each pixel of the art takes.", picker(t, "scale", p, "scale", SCALES)))
     .child(view.row(t, "Spaces", "Agents of the space you're in, or of every space. Bots running outside any space are always there.", picker(t, "spaces", p, "spaces", SPACES)))
     .child(view.row(t, "Who", "Everyone who reports a status, or only your bots.", picker(t, "who", p, "who", WHO)))
+    .child(
+      view.row(
+        t,
+        "Life",
+        "In the building: whoever rests strolls about (the coffee machine, the cooler, a window, the sofas) or rests in their own office, and chats with those nearby; whoever waits for you paces the reception with their sign. Only animation: no tokens, and nothing moves while the office is hidden.",
+        view.toggle(t, "st-office-life", p.life, (_e, cx) => {
+          choose({ ...p, life: !p.life });
+          cx.notify();
+        }),
+      ),
+    )
+    .child(
+      view.row(
+        t,
+        "Animals",
+        "In the building: the office's animals (two cats, a dog and a parrot, or those of your office folder's animals/) wander, sit and sleep about. In decor mode a click on one switches it off or changes its coat.",
+        view.toggle(t, "st-office-animals", p.animals, (_e, cx) => {
+          choose({ ...p, animals: !p.animals });
+          cx.notify();
+        }),
+      ),
+    )
     .when(missing, (el) =>
       el.child(
         h_flex()
