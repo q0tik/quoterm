@@ -57,6 +57,13 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
   else if (pic?.sprite) el = el.child(image(art.path(pic.sprite)).size_full());
   else if (pic?.sprites) el = el.children(pic.sprites.map((name) => image(art.path(name)).absolute().size_full()));
   else if (pic?.layers) el = el.children(layers(pic.layers, s));
+  // Typing hands: each pixel drawn in every step it shows, taking turns with
+  // `.frames` (a block glyph or nothing): a redraw per step of these few, not of the office.
+  if (n.hands && live) {
+    el = el.children(n.hands.steps.flatMap((step, i) => step.map(([x, y, w, h]) => div().absolute().left(x * s).top(y * s).w(w * s).h(h * s).overflow_hidden()
+      .font_family("JetBrains Mono").text_size(Math.max(1, (h + 3) * s)).line_height(`${Math.max(1, h * s)}px`).text_color(n.hands.color)
+      .frames(n.hands.steps.map((_st, j) => (j === i ? "\u2588\u2588\u2588" : "")), n.hands.ms))));
+  } else if (n.hands) el = el.children(n.hands.steps[0].map(([x, y, w, h]) => div().absolute().left(x * s).top(y * s).w(w * s).h(h * s).bg(n.hands.color)));
   if (n.fill) el = el.bg(n.fill);
   if (n.text != null) el = el.text_size(Math.max(9, Math.round(3.6 * s))).line_height(`${Math.round(n.h * s)}px`).truncate().text_color(n.color ?? (n.dim ? "#8a7f70" : "#f3ead8")).font_semibold().child(String(n.text));
   if (n.opacity != null) el = el.opacity(n.opacity);

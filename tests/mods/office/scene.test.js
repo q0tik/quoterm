@@ -168,9 +168,11 @@ test("the building's nodes: floors, shell, furniture; a busy desk's screen is on
   assert.equal(nodes.filter((n) => n.kind === "floor").length, W.WORLD.rooms.length);
   assert.equal(nodes.filter((n) => n.kind === "shell").length, W.WORLD.shell.length);
   const mine = nodes.find((n) => n.kind === "thing" && n.item.id === desks.get("bot:cto"));
-  assert.equal(mine.sprite, "desk-on");
-  const other = nodes.find((n) => n.kind === "thing" && n.item.type === "desk" && n.item.id !== desks.get("bot:cto"));
-  assert.equal(other.sprite, "desk-off");
+  assert.equal(mine.state.screenOn, true);
+  const other = nodes.find((n) => n.kind === "thing" && n.item.type === "desk" && n.item.id !== desks.get("bot:cto") && n.item.w === mine.item.w && n.item.facing === mine.item.facing);
+  assert.equal(other.state.screenOn, false);
+  assert.ok(mine.sprite || mine.layers, "the art draws a desk");
+  assert.notEqual(JSON.stringify(mine.sprite ?? mine.layers), JSON.stringify(other.sprite ?? other.layers), "a screen on looks other than off");
   assert.ok(nodes.some((n) => n.id === "sign-t1" && n.sprite === "bubble-blocked"));
   assert.ok(nodes.some((n) => n.kind === "kid" && n.kid.address === "k1"));
   assert.ok(nodes.some((n) => n.kind === "face" && n.key === "bot:cto"));

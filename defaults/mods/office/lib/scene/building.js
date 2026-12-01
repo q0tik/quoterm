@@ -73,10 +73,16 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
     const dir = walking.get(p.key);
     const pose = dir ? "walk" : reading.has(p.key) && s.zone !== "desk" ? "read" : s.pose;
     const facing = dir ?? s.facing;
-    const frames = art.poseFrames(pose);
-    const pic = (f) => art.figure(p.look, pose, facing, f);
+    const look = p.lookChoice ?? p.look;
+    const pic = (f) => art.figure(look, pose, facing, f);
     const node = { id: `p-${p.key}`, kind: "person", key: p.key, x: s.x, y: s.y, w: s.w, h: s.h, z: depth(s.y + s.h) - (s.zone === "desk" && s.facing === "down" ? T : 0), glide: s.glide ?? null, pose, facing, doing: s.doing ?? null };
-    if (frames > 1) node.frames = { list: Array.from({ length: frames }, (_, f) => pic(f)), ms: art.POSE_MS };
+    // Typing: the picture without hands and the hands taking turns natively
+    // (view.js `hands`): no redraw of the office every step. Without that
+    // from the art, the first frame stands still.
+    const hands = pose === "type" ? art.typeHands?.(look, facing) ?? null : null;
+    const frames = pose === "type" || pose === "walk" ? 1 : art.poseFrames(pose);
+    if (hands) Object.assign(node, { layers: hands.base, hands: { steps: hands.steps, color: hands.color, ms: art.POSE_MS } });
+    else if (frames > 1) node.frames = { list: Array.from({ length: frames }, (_, f) => pic(f)), ms: art.POSE_MS };
     else Object.assign(node, pic(0));
     out.push(node);
     if (p.needs) out.push({ id: `sign-${p.key}`, kind: "sign", key: p.key, sprite: p.needs === "blocked" ? "bubble-blocked" : "bubble-ask", x: s.x + 2, y: s.y - 14, w: 13, h: 13, z: Z.sign, glide: s.glide ?? null });

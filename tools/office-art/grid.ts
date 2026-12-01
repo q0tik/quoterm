@@ -127,3 +127,52 @@ export function sheet(items: Sprite[], scale = 4, bg = '#2b2f3a', perRow = 12): 
   for (const p of parts) { out.set(p, o); o += p.length }
   return out
 }
+
+/** Sprites in rows as wide as `width` (art px), each at its own size, bottoms aligned per row: furniture of any size on one sheet. */
+export function flowSheet(items: Sprite[], scale = 3, bg = '#2b2f3a', width = 640): Uint8Array {
+  const gap = 3
+  const spots: { s: Sprite; x: number; y: number }[] = []
+  let x = gap, y = gap, row: { s: Sprite; x: number }[] = [], rowH = 0, W = 0
+  const flush = () => {
+    for (const r of row) spots.push({ s: r.s, x: r.x, y: y + rowH - r.s.h })
+    y += rowH + gap
+    row = []
+    rowH = 0
+    x = gap
+  }
+  for (const s of items) {
+    if (x + s.w > width && row.length) flush()
+    row.push({ s, x })
+    rowH = Math.max(rowH, s.h)
+    x += s.w + gap
+    W = Math.max(W, x)
+  }
+  flush()
+  const PW = W * scale
+  const PH = y * scale
+  const rgb = new Uint8Array(PW * PH * 3)
+  const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+  const b = hex(bg)
+  for (let i = 0; i < PW * PH; i += 1) rgb.set(b, i * 3)
+  for (const { s, x: sx, y: sy } of spots) for (let yy = 0; yy < s.h; yy += 1) for (let xx = 0; xx < s.w; xx += 1) {
+    const c = s.px[yy * s.w + xx]
+    if (!c || c.length < 7) continue
+    const v = hex(c)
+    for (let dy = 0; dy < scale; dy += 1) for (let dx = 0; dx < scale; dx += 1) rgb.set(v, (((sy + yy) * scale + dy) * PW + (sx + xx) * scale + dx) * 3)
+  }
+  return png(rgb, PW, PH)
+}
+
+/** An RGB picture as a PNG file. */
+export function png(rgb: Uint8Array, W: number, H: number): Uint8Array {
+  const raw = new Uint8Array(H * (W * 3 + 1))
+  for (let y = 0; y < H; y += 1) raw.set(rgb.subarray(y * W * 3, (y + 1) * W * 3), y * (W * 3 + 1) + 1)
+  const ihdr = new Uint8Array(13)
+  const v = new DataView(ihdr.buffer)
+  v.setUint32(0, W); v.setUint32(4, H); ihdr[8] = 8; ihdr[9] = 2
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array())]
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+  let o = 0
+  for (const p of parts) { out.set(p, o); o += p.length }
+  return out
+}
