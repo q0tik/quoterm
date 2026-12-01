@@ -1,0 +1,634 @@
+{
+  "format": 1,
+  "id": "accessories",
+  "name": "Аксессуары",
+  "author": "Pixel Office contributors",
+  "license": "MIT",
+  "description": "Очки, наушники, кружка, бейдж, кепка, шапка, цилиндр, корона, диадема, шарф, рюкзак, маска и плащ: слой поверх любого тела.",
+  "accessories": [
+    {
+      "id": "glasses",
+      "name": "очки",
+      "anchor": "face",
+      "legend": {
+        "k": "@ink",
+        "g": "@glass",
+        "h": "@glassHi"
+      },
+      "front": {
+        "x": 5,
+        "y": 6,
+        "rows": [
+          "kkkkkk",
+          "hg..hg",
+          "gg..gg"
+        ]
+      },
+      "side": {
+        "x": 9,
+        "y": 7,
+        "rows": [
+          "kkk",
+          ".gg"
+        ]
+      },
+      "back": {
+        "x": 3,
+        "y": 7,
+        "rows": [
+          "k........k"
+        ]
+      },
+      "mini": {
+        "x": 3,
+        "y": 3,
+        "rows": [
+          "kgkgk"
+        ]
+      }
+    },
+    {
+      "id": "headphones",
+      "name": "наушники",
+      "anchor": "head",
+      "legend": {
+        "k": "@ink",
+        "m": "@metalLo",
+        "n": "@metal"
+      },
+      "front": {
+        "x": 2,
+        "y": 1,
+        "rows": [
+          "..kkkkkkkk..",
+          ".k........k.",
+          ".k........k.",
+          ".k........k.",
+          ".k........k.",
+          "mm........mm",
+          "mm........mm",
+          "mm........mm",
+          "mm........mm"
+        ]
+      },
+      "back": {
+        "x": 2,
+        "y": 1,
+        "rows": [
+          "..kkkkkkkk..",
+          ".k........k.",
+          ".k........k.",
+          ".k........k.",
+          ".k........k.",
+          "mm........mm",
+          "mm........mm",
+          "mm........mm",
+          "mm........mm"
+        ]
+      },
+      "side": {
+        "x": 4,
+        "y": 1,
+        "rows": [
+          "kkkkkkkk",
+          "........",
+          "........",
+          "........",
+          "..mmm...",
+          "..mnm...",
+          "..mnm...",
+          "..mnm...",
+          "..mmm..."
+        ]
+      },
+      "mini": {
+        "x": 1,
+        "y": 0,
+        "rows": [
+          ".kkkkkk.",
+          "k......k",
+          "m......m",
+          "m......m",
+          "m......m"
+        ]
+      }
+    },
+    {
+      "id": "mug",
+      "name": "кружка",
+      "anchor": "hand",
+      "legend": {
+        "w": "@white",
+        "c": "@coffee"
+      },
+      "front": {
+        "x": 0,
+        "y": 15,
+        "rows": [
+          ".ccc",
+          "wwww",
+          ".www"
+        ]
+      },
+      "mini": {
+        "x": 0,
+        "y": 9,
+        "rows": [
+          "cc",
+          "ww",
+          "ww"
+        ]
+      }
+    },
+    {
+      "id": "badge",
+      "name": "бейдж",
+      "anchor": "neck",
+      "legend": {
+        "w": "@white",
+        "b": "@markerBlue"
+      },
+      "front": {
+        "x": 8,
+        "y": 12,
+        "rows": [
+          "b..b",
+          ".bb.",
+          ".ww.",
+          ".ww."
+        ]
+      },
+      "back": {
+        "x": 5,
+        "y": 12,
+        "rows": [
+          "bbbbbb"
+        ]
+      },
+      "side": {
+        "x": 9,
+        "y": 12,
+        "rows": [
+          "b.",
+          ".w",
+          ".w"
+        ]
+      },
+      "mini": {
+        "x": 5,
+        "y": 8,
+        "rows": [
+          "b",
+          "w"
+        ]
+      }
+    },
+    {
+      "id": "cap",
+      "name": "кепка",
+      "anchor": "head",
+      "legend": {
+        "r": "@markerRed",
+        "k": "@ink",
+        "w": "@white"
+      },
+      "front": {
+        "x": 3,
+        "y": 1,
+        "rows": [
+          ".rrrwwrrr.",
+          ".rrrrrrrr.",
+          ".rrrrrrrr.",
+          "kkkkkkkkkk"
+        ]
+      },
+      "back": {
+        "x": 4,
+        "y": 1,
+        "rows": [
+          "rrrwwrrr",
+          "rrrrrrrr",
+          "rrrrrrrr",
+          "rrrrrrrr"
+        ]
+      },
+      "side": {
+        "x": 5,
+        "y": 1,
+        "rows": [
+          "rrrrrrr..",
+          "rrrrrrr..",
+          "rrrrrrr..",
+          "kkkkkkrrr"
+        ]
+      },
+      "mini": {
+        "x": 1,
+        "y": 0,
+        "rows": [
+          ".rrrrrr.",
+          "kkkkkkkk"
+        ]
+      }
+    },
+    {
+      "id": "beanie",
+      "name": "шапка",
+      "anchor": "head",
+      "legend": {
+        "b": "@markerBlue",
+        "w": "@white"
+      },
+      "front": {
+        "x": 4,
+        "y": 1,
+        "rows": [
+          "...ww...",
+          "bbbbbbbb",
+          "bbbbbbbb",
+          "bbbbbbbb",
+          "wwwwwwww"
+        ]
+      },
+      "back": {
+        "x": 4,
+        "y": 1,
+        "rows": [
+          "...ww...",
+          "bbbbbbbb",
+          "bbbbbbbb",
+          "bbbbbbbb",
+          "wwwwwwww"
+        ]
+      },
+      "side": {
+        "x": 5,
+        "y": 1,
+        "rows": [
+          "...ww..",
+          "bbbbbbb",
+          "bbbbbbb",
+          "bbbbbbb",
+          "wwwwwww"
+        ]
+      },
+      "mini": {
+        "x": 2,
+        "y": 0,
+        "rows": [
+          "bbbbbb",
+          "wwwwww"
+        ]
+      }
+    },
+    {
+      "id": "tophat",
+      "name": "цилиндр",
+      "anchor": "head",
+      "legend": {
+        "k": "@ink",
+        "r": "@markerRed"
+      },
+      "front": {
+        "x": 3,
+        "y": 1,
+        "rows": [
+          "..kkkkkk..",
+          "..kkkkkk..",
+          "..rrrrrr..",
+          "kkkkkkkkkk"
+        ]
+      },
+      "back": {
+        "x": 3,
+        "y": 1,
+        "rows": [
+          "..kkkkkk..",
+          "..kkkkkk..",
+          "..rrrrrr..",
+          "kkkkkkkkkk"
+        ]
+      },
+      "side": {
+        "x": 4,
+        "y": 1,
+        "rows": [
+          "..kkkkk..",
+          "..kkkkk..",
+          "..rrrrr..",
+          "kkkkkkkkk"
+        ]
+      },
+      "mini": {
+        "x": 1,
+        "y": 0,
+        "rows": [
+          ".kkkkkk.",
+          ".rrrrrr.",
+          "kkkkkkkk"
+        ]
+      }
+    },
+    {
+      "id": "crown",
+      "name": "корона",
+      "anchor": "head",
+      "legend": {
+        "y": "@gold",
+        "d": "@goldDark",
+        "r": "@markerRed"
+      },
+      "front": {
+        "x": 5,
+        "y": 1,
+        "rows": [
+          "y.yy.y",
+          "yyrryy",
+          "dddddd"
+        ]
+      },
+      "back": {
+        "x": 5,
+        "y": 1,
+        "rows": [
+          "y.yy.y",
+          "yyyyyy",
+          "dddddd"
+        ]
+      },
+      "side": {
+        "x": 6,
+        "y": 1,
+        "rows": [
+          "y.y.y",
+          "yyyyy",
+          "ddddd"
+        ]
+      },
+      "mini": {
+        "x": 2,
+        "y": 0,
+        "rows": [
+          "y.yy.y",
+          "yyyyyy"
+        ]
+      }
+    },
+    {
+      "id": "diadem",
+      "name": "диадема",
+      "anchor": "head",
+      "legend": {
+        "s": "@steel",
+        "b": "@markerBlue"
+      },
+      "front": {
+        "x": 4,
+        "y": 2,
+        "rows": [
+          "...bb...",
+          "...ss...",
+          "ssssssss"
+        ]
+      },
+      "back": {
+        "x": 4,
+        "y": 4,
+        "rows": [
+          "ssssssss"
+        ]
+      },
+      "side": {
+        "x": 6,
+        "y": 3,
+        "rows": [
+          ".....b",
+          "ssssss"
+        ]
+      },
+      "mini": {
+        "x": 2,
+        "y": 1,
+        "rows": [
+          "..bb..",
+          "ssssss"
+        ]
+      }
+    },
+    {
+      "id": "scarf",
+      "name": "шарф",
+      "anchor": "neck",
+      "legend": {
+        "r": "@markerRed",
+        "w": "@white"
+      },
+      "front": {
+        "x": 4,
+        "y": 12,
+        "rows": [
+          "rrrrrrrr",
+          "wwwwwwww",
+          ".....rr.",
+          ".....rr.",
+          ".....ww.",
+          ".....rr."
+        ]
+      },
+      "back": {
+        "x": 4,
+        "y": 12,
+        "rows": [
+          "rrrrrrrr",
+          "wwwwwwww"
+        ]
+      },
+      "side": {
+        "x": 3,
+        "y": 12,
+        "rows": [
+          "..rrrrrr",
+          "rrrrrrrr",
+          "rr......",
+          "ww......",
+          "rr......"
+        ]
+      },
+      "mini": {
+        "x": 2,
+        "y": 7,
+        "rows": [
+          "rrrrrr",
+          "wwwwww",
+          "...rr."
+        ]
+      }
+    },
+    {
+      "id": "backpack",
+      "name": "рюкзак",
+      "anchor": "back",
+      "legend": {
+        "g": "@markerGreen",
+        "l": "@leafLo"
+      },
+      "front": {
+        "x": 5,
+        "y": 12,
+        "rows": [
+          "l....l",
+          "l....l",
+          "l....l",
+          "l....l",
+          "l....l",
+          "l....l"
+        ]
+      },
+      "back": {
+        "x": 5,
+        "y": 13,
+        "rows": [
+          "llllll",
+          "gggggg",
+          "gllllg",
+          "gllllg",
+          "gggggg",
+          "gggggg"
+        ]
+      },
+      "side": {
+        "x": 2,
+        "y": 13,
+        "rows": [
+          "llll",
+          "gggl",
+          "gggl",
+          "gggl",
+          "gggl",
+          "ggg."
+        ]
+      },
+      "mini": {
+        "x": 3,
+        "y": 7,
+        "rows": [
+          "l..l",
+          "l..l",
+          "l..l",
+          "l..l"
+        ]
+      }
+    },
+    {
+      "id": "mask",
+      "name": "маска",
+      "anchor": "face",
+      "legend": {
+        "w": "@white",
+        "p": "@paperLine",
+        "s": "@steel"
+      },
+      "front": {
+        "x": 4,
+        "y": 8,
+        "rows": [
+          "s......s",
+          "swwwwwws",
+          ".pppppp."
+        ]
+      },
+      "back": {
+        "x": 4,
+        "y": 9,
+        "rows": [
+          "ssssssss"
+        ]
+      },
+      "side": {
+        "x": 7,
+        "y": 8,
+        "rows": [
+          "ss....",
+          "..wwww",
+          "..wwww"
+        ]
+      },
+      "mini": {
+        "x": 2,
+        "y": 4,
+        "rows": [
+          "swwwws"
+        ]
+      }
+    },
+    {
+      "id": "cape",
+      "name": "плащ",
+      "anchor": "back",
+      "legend": {
+        "r": "#8e2a3c",
+        "d": "#5e1a28",
+        "y": "@gold"
+      },
+      "front": {
+        "x": 1,
+        "y": 12,
+        "rows": [
+          ".....y..y.....",
+          "r............r",
+          "r............r",
+          "r............r",
+          "r............r",
+          "r............r",
+          "r............r",
+          "r............r",
+          "d............d"
+        ]
+      },
+      "back": {
+        "x": 3,
+        "y": 12,
+        "rows": [
+          "rddddddddr",
+          "rrrrrrrrrr",
+          "rrrrrrrrrr",
+          "rrdrrrrdrr",
+          "rrdrrrrdrr",
+          "rrdrrrrdrr",
+          "rrdrrrrdrr",
+          "rrdrrrrdrr",
+          "rrdrrrrdrr",
+          "rrdrrrrdrr",
+          "dddddddddd"
+        ]
+      },
+      "side": {
+        "x": 2,
+        "y": 12,
+        "rows": [
+          ".dd",
+          ".rr",
+          ".rr",
+          "rrr",
+          "rrr",
+          "rrr",
+          "rrr",
+          "rrr",
+          "rrr",
+          "ddd"
+        ]
+      },
+      "mini": {
+        "x": 1,
+        "y": 7,
+        "rows": [
+          "r......r",
+          "r......r",
+          "r......r",
+          "r......r",
+          "d......d"
+        ]
+      }
+    }
+  ]
+}

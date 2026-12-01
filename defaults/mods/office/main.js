@@ -26,6 +26,8 @@ import { LOOKS_KEY, LOOK_OPTIONS, applyLooks, cleanLook, lookOf } from "./lib/lo
 import { figure as drawLook, typeHands } from "./art/looks.js";
 import { ATLAS } from "./art/sprites.js";
 import { anchor, figures, layout as lay } from "./lib/scene.js";
+import { Scene } from "./lib/scene/index.js";
+import { anchorOf } from "./lib/scene/building.js";
 
 /** How often the office asks the core for bots and items: the mail bar's pace, a bit slower. */
 export const POLL_MS = 5000;
@@ -88,6 +90,7 @@ export default class Office extends View {
     try { this.seats = new Map(JSON.parse(localStorage.getItem("seats") ?? "[]")); } catch { this.seats = new Map(); }
     if (checking()) return;
     if (this.place === "popup") return this.initPopup(cx);
+    this.focus = cx.focus_handle?.() ?? null;
     cx.timer.every(POLL_MS, (next) => this.tick(next));
     this.tick(cx);
     cx.spawn(async (next) => {
@@ -100,6 +103,10 @@ export default class Office extends View {
    *  `card-<bot id>`, `fold`, `unfold`. */
   command(c, cx) {
     if (c === "fold" || c === "unfold") return this.place === "bottom" && this.fold(c === "unfold");
+    // The building's extensions (decor, life…) take their own commands first.
+    if (this.house?.command(c, cx)) return;
+    // The building's camera (the tab and the window): `fit` shows it whole (F), `zoom-in`, `zoom-out`.
+    if (c === "fit" || c === "zoom-in" || c === "zoom-out") return this.house?.key({ fit: "f", "zoom-in": "+", "zoom-out": "-" }[c], cx);
     // One copy answers what opens a window: the strip, else the tab, else the window.
     if (c === "log" || c === "legend") return this.leads() && this.openPanel(c);
     if (c.startsWith("look-")) return this.leads() && this.openLook(c.slice("look-".length));
@@ -190,7 +197,13 @@ export default class Office extends View {
       } finally {
         this.polling = false;
       }
-      next.notify();
+      // A redraw only when the core said something new: what the app knows
+      // itself (terminals, agents, shared state) redraws the office on its own.
+      const said = JSON.stringify([this.bots, this.items, this.avatars]);
+      if (said !== this.said) {
+        this.said = said;
+        next.notify();
+      }
     });
   }
 
@@ -296,6 +309,7 @@ export default class Office extends View {
     if (!checking()) this.follow(p);
     const root = layout();
     if (this.place === "bottom" && folded(root)) return this.bar(t, p);
+    if (p.view === "building") return this.building(t, p, cx);
     const live = this.live();
     const zoom = settings()?.zoom ?? 1;
     const s = p.scale;
@@ -340,6 +354,7 @@ export default class Office extends View {
     return body.child(scroller)
       .child(tool("office-log", "✉", "Letters: who wrote to whom, and when", right + 22, () => this.openPanel("log")))
       .child(tool("office-legend", "?", "What the pictures mean", right, () => this.openPanel("legend")))
+      .children(this.sizeTools(tool, right + 44))
       .when(this.place === "bottom", (el) => el.child(
         div().id("office-fold").absolute().top(4).right(6).size(18).rounded(4).flex().items_center().justify_center()
           .text_size(11).text_color(t.muted).bg(t.chrome).opacity(0.85).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -349,6 +364,80 @@ export default class Office extends View {
         div().id("office-empty").absolute().left(LOUNGE_HINT * s).top(20 * s).px(8).py(3).rounded(6)
           .bg(EMPTY_CARD).text_size(12).text_color(EMPTY_INK)
           .child("Nobody is in yet: agents you start and your bots come to work here.")));
+  }
+
+  /** The building (lib/scene): one scene, the strip's rooms in a row or the
+   *  tab's and window's camera. Shared "quoterm.office".view = "building". */
+  building(t, p, cx) {
+    const live = this.live();
+    const now = Date.now();
+    const space = spaces().find((x) => x.active)?.id ?? null;
+    const everyone = this.everyone(space, p);
+    const byKey = new Map(everyone.map((x) => [x.key, x]));
+    const spaceNames = new Map(spaces().map((x) => [x.id, x.name]));
+    this.house ??= new Scene(this.place);
+    const office = shared(PREF) ?? {};
+    // Letters: the same flights as the band, landing where people are in the building.
+    const letters = shared(MAIL_LETTERS)?.letters ?? null;
+    if (letters !== this.letters) {
+      this.letters = letters;
+      const r = flights(this.seen, letters ?? [], everyone, now);
+      this.seen = r.seen;
+      for (const f of r.flights) this.flying.push({ ...f, a: anchorOf(this.house.spots, f.from), b: anchorOf(this.house.spots, f.to) });
+    }
+    this.flying = this.flying.filter((f) => now - f.at < FLIGHT_MS + READ_MS);
+    const reading = new Set(this.flying.filter((f) => f.to.kind === "person").map((f) => f.to.key));
+    const on = {
+      hover: (n, on, c) => { const who = byKey.get(n.key); if (n.kind === "person" && who) this.hover(who, on, c); },
+      move: (_n, e) => { this.hoverAt = e.position; },
+      clickable: (n) => ["person", "kid", "label", "face"].includes(n.kind) || n.item?.type === "ceo-desk",
+      click: (n, c) => {
+        if (this.house.dragged) { this.house.dragged = false; return; }
+        if (n.kind === "person") return this.openPerson(byKey.get(n.key), c);
+        if (n.kind === "kid") return this.openPerson({ pane: n.kid.pane, address: n.kid.address }, c);
+        if (n.kind === "label" || n.kind === "face") return byKey.get(n.key)?.bot && this.openCard(byKey.get(n.key).bot, c);
+        if (n.item?.type === "ceo-desk") return run("mod.open", { name: "items" });
+      },
+      tooltip: (n) => {
+        const who = n.key ? byKey.get(n.key) : null;
+        // Someone's card opens on its own when the pointer rests (hover below): no words here.
+        if (n.kind === "person" && who) return null;
+        if (n.kind === "kid") return `${n.kid.name}: ${n.kid.status ?? "running"} (a helper)`;
+        if (n.item?.type === "ceo-desk") return "Your desk: what waits for you is in Items";
+        return null;
+      },
+    };
+    const zoom = settings()?.zoom ?? 1;
+    const envelopes = live && this.place !== "bottom" && this.house.camera ? this.flying.map((f) => this.envelope(this.screen(f), this.house.camera.zoom)) : [];
+    // ✉ the letter log, ? the legend, in the corner as on the band.
+    const tool = (id, glyph, tip, x, onClick) => div().id(id).absolute().top(4).right(x).size(18).rounded(4).flex().items_center().justify_center()
+      .text_size(11).text_color(t.muted).bg(t.chrome).opacity(0.85).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .tooltip(tip).on_click((_e, c) => { c.stop_propagation(); onClick(); }).child(glyph);
+    const right = this.place === "bottom" ? 28 : 6;
+    const tools = [tool("office-log", "✉", "Letters: who wrote to whom, and when", right + 22, () => this.openPanel("log")), tool("office-legend", "?", "What the pictures mean", right, () => this.openPanel("legend")), ...this.sizeTools(tool, right + 44)];
+    const el = this.house.render({ people: everyone, office, theme: t, live, now, scale: p.scale, on, cx, reading: live ? reading : new Set(), zoom, extra: [...envelopes, ...tools], pins: cleanPins(shared(PINS)) });
+    if (this.place === "bottom" || !this.focus) return el;
+    return el.track_focus(this.focus).on_mouse_down("left", () => this.focus.focus()).on_key_down((e, c) => {
+      const key = e.key === "=" ? "+" : e.key;
+      if (!e.modifiers?.platform && !e.modifiers?.control && this.house.key(key, c)) c.stop_propagation();
+    });
+  }
+
+  /** A flight's ends on the camera's screen: envelope() draws in art px × s from 0, so shift them. */
+  screen(f) {
+    const cam = this.house.camera;
+    const v = this.house.view;
+    const ox = Math.round(v.width / 2 - cam.x * cam.zoom) / cam.zoom;
+    const oy = Math.round(v.height / 2 - cam.y * cam.zoom) / cam.zoom;
+    return { ...f, a: { x: f.a.x + ox, y: f.a.y + oy }, b: { x: f.b.x + ox, y: f.b.y + oy } };
+  }
+
+  /** ⤢ in the tab opens the office on the whole screen (the window, mod.json's
+   *  overlay); ⤡ in that window closes it. */
+  sizeTools(tool, x) {
+    if (this.place === "right") return [tool("office-expand", "⤢", "The office on the whole screen (Cmd-Shift-O)", x, () => run("mod.open", { name: "office" }))];
+    if (this.place === "window" && this.overlay) return [tool("office-shrink", "⤡", "Close the whole-screen office", x, () => closeOverlay(this.overlay))];
+    return [];
   }
 
   /** One thing, person, sign or plate, placed in px. */

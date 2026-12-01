@@ -10,7 +10,10 @@ picture there was drawn for that project; no third-party sprites or fonts.
   at commit 3d41b9b: `plugin/editor/{art,lamps,accessories,appearance,characters,palette,skins,theme,windows,daylight}.ts`,
   `plugin/engine/{catalog,lights,animals,world,path}.ts`, `plugin/office/skins/*.json`,
   `plugin/office/animals/*.json`, and its offices' maps (`plugin/office/map.json`,
-  `examples/offices/*/map.json`) as `src/maps/*.json`, for the sizes furniture comes in.
+  `examples/offices/*/map.json`) as `src/maps/*.json`, for the sizes furniture comes in,
+  and its example packs (`docs/examples/*.json`) as `src/examples/`, for
+  `decor-compat.test.ts`: the mod's skin packs and decor choices (`lib/skins.js`) read
+  every one of them as the plugin's own `src/editor/skins.ts` does.
 - `labels.ts`: the plugin paints with `P` (the palette), the look and the coat.
   The build gives every such colour a label instead (`@deskTop`, `%skin`,
   `$fur`; a fixed colour stays `#rrggbb`), so one painting says which colour
@@ -45,6 +48,12 @@ picture there was drawn for that project; no third-party sprites or fonts.
   atlas files and compares it with the plugin, pixel for pixel; checks that
   two builds give the same bytes, the same as in the repo; and that the mod
   weighs at most 3 MB.
+- `port.ts` writes Pixel Office's own engine code the mod runs
+  (`src/engine/{catalog,world,path}.ts`, types taken out) to
+  `defaults/mods/office/lib/plugin/`: the mod reads the person's map.json
+  (`~/.config/quoterm/office/map.json`, else the plugin's own in
+  `mods/office/packs/`) with the plugin's parser while the app runs, and
+  makes the rooms' pictures from the art then (`lib/scene/rooms.js`).
 - `preview.ts` lays out a made-up office as the mod's old strip does.
 
 ```sh
@@ -52,6 +61,7 @@ bun tools/office-art/build.ts                   # write the files
 bun tools/office-art/build.ts --check           # byte for byte and the 3 MB budget (just test-mods)
 bun tools/office-art/build.ts --sheet out/      # contact sheets of every picture
 bun test tools/office-art                       # the mod's art against the plugin (just test-mods)
+bun tools/office-art/port.ts                    # the plugin's engine as the mod runs it (--check in just test-mods)
 bun tools/office-art/preview.ts office.png 560 --scale 3
 ```
 

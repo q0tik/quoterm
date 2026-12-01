@@ -26,7 +26,8 @@ function world({ visible = true, layout = LAYOUT(), office = undefined } = {}) {
   resetFeed();
   host.window.visible = visible;
   host.layout = layout;
-  if (office) host.shared["quoterm.office"] = office;
+  // The band's tests: the compact strip and one floor (the defaults are the building in the tab).
+  host.shared["quoterm.office"] = { place: "bottom", view: "band", ...(office ?? {}) };
   host.spaces = [{ id: "s1", name: "demo", active: true }];
   host.terminals = [T("t1", { labels: { bot: "cto", kind: "direct" }, status: "working" }), T("t2", { status: "blocked" }), T("t3", { status: "working" }), T("t4")];
   host.agents = [A("t2", { status: "blocked" }), A("t3", { status: "working" }), A("t4")];
@@ -228,4 +229,94 @@ test("the layout follows the choice once per start and per change", async () => 
   host.shared["quoterm.office"] = { place: "bottom", scale: 3 };
   s.draw();
   assert.deepEqual(host.runs.slice(1), [["layout.show", { id: "office" }], ["layout.resize", { id: "office", px: 180 }]]);
+});
+
+test("the building view: the window draws the building through main.js; a click on someone shows their terminal", async () => {
+  world({ office: { view: "building", place: "right" } });
+  const s = await start({ overlay: "o1" });
+  s.draw();
+  // The plugin's own map.json from the mod's packs: the person has none.
+  await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
+  s.view.house.view = { width: 900, height: 600 };
+  const tree = s.draw();
+  assert.ok(byId(tree, "office-building"), "the building, not the band");
+  const someone = byId(tree, "o-p-t3");
+  assert.ok(someone, "an agent at work is drawn");
+  someone.handlers.on_click({}, s.cx);
+  assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p-t3" }]);
+});
+
+test("the building keeps what the band tells about work: ✉ and ?, the card on hover, workers' plates, a chosen look", async () => {
+  world({ office: { view: "building", place: "right" } });
+  host.terminals.push(T("t6", { parent: "t3", status: "working", name: "fixer" }));
+  host.agents.push(A("t6", { status: "working" }));
+  host.shared["quoterm.office.looks"] = { t3: { character: "furries:fox", coat: "red", accessory: "cap" } };
+  const s = await start({ overlay: "o1" });
+  s.draw();
+  await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
+  s.view.house.view = { width: 900, height: 600 };
+  const tree = s.draw();
+  assert.ok(byId(tree, "office-log") && byId(tree, "office-legend"), "the letter log and the legend");
+  assert.ok(byId(tree, "o-p-t6"), "a worker is someone of its own");
+  assert.equal(texts(byId(tree, "o-name-t6")).join(""), "demo", "its plate: its space");
+  // The chosen look is drawn from the art: a fox, not the one by name.
+  const art = await import("../../../defaults/mods/office/lib/scene/art.js");
+  const { cleanLook } = await import("../../../defaults/mods/office/lib/looks.js");
+  const look = cleanLook({ character: "furries:fox", coat: "red", accessory: "cap" }, art.defaultLook("t3"));
+  const drawn = calls(byId(tree, "o-p-t3"), "text_color").map((c) => c.args[0]);
+  const facing = s.view.house.spots.get("t3").facing;
+  const layers = art.typeHands(look, facing)?.base ?? art.figure(look, "type", facing, 0).layers;
+  for (const l of layers) assert.ok(drawn.includes(l.c), `the fox's ${l.c}, in its coat, typing`);
+  const plain = art.figure(art.defaultLook("t3"), "type", facing, 0).layers.map((l) => l.c);
+  assert.ok(plain.some((c) => !drawn.includes(c)), "not the look by name");
+  const someone = byId(tree, "o-p-t3");
+  someone.handlers.on_mouse_move({ position: { x: 10, y: 20 } });
+  someone.handlers.on_hover(true, s.cx);
+  await settle(s.cx);
+  assert.deepEqual(host.overlays.at(-1).props, { card: "t3" }, "resting on someone opens their card");
+});
+
+test("⤢ in the tab opens the office on the whole screen; ⤡ there closes it", async () => {
+  world({ office: { view: "building", place: "right" }, layout: LAYOUT({ panelHidden: false, active: "office-panel" }) });
+  const tab = await start({ place: "right" });
+  tab.draw();
+  await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
+  tab.view.house.view = { width: 600, height: 500 };
+  byId(tab.draw(), "office-expand").handlers.on_click({}, fakeCx());
+  assert.deepEqual(host.runs.at(-1), ["mod.open", { name: "office" }]);
+  const win = await start({ overlay: "w7" });
+  win.draw();
+  win.view.house.view = { width: 900, height: 600 };
+  assert.equal(byId(win.draw(), "office-expand"), null);
+  byId(win.draw(), "office-shrink").handlers.on_click({}, fakeCx());
+  assert.deepEqual(host.closed, ["w7"]);
+  const { readFileSync } = await import("node:fs");
+  const mod = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/mod.json", import.meta.url), "utf8"));
+  assert.ok(mod.overlay.width <= 1 && mod.overlay.width >= 0.95 && mod.overlay.height >= 0.95, "the window takes the whole screen");
+});
+
+test("a look at the core redraws the office only when the core said something new", async () => {
+  world();
+  const s = await start();
+  await tick(s);
+  const before = s.cx.notified;
+  clock += POLL_MS;
+  await tick(s);
+  clock += POLL_MS;
+  await tick(s);
+  assert.equal(s.cx.notified, before, "the same bots and items: no redraw");
+  const old = host.hc;
+  host.hc = async (args) => (args[0] === "item" ? { code: 0, stdout: JSON.stringify({ items: [] }), stderr: "" } : old(args));
+  clock += POLL_MS;
+  await tick(s);
+  assert.equal(s.cx.notified, before + 1, "an item answered: one redraw");
+});
+
+test("decor's click on someone (office.look-<key>) opens the look picker from the building in the tab", async () => {
+  world({ office: { view: "building", place: "right" }, layout: LAYOUT({ panelHidden: false, active: "office-panel" }) });
+  const tab = await start({ place: "right" });
+  tab.draw();
+  host.overlays.length = 0;
+  tab.view.command("look-t3", tab.cx);
+  assert.deepEqual(host.overlays.map((o) => [o.mod, o.key, o.props.look]), [["office", "office-look", "t3"]]);
 });

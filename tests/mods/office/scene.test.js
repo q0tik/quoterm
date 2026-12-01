@@ -1,0 +1,399 @@
+// The building (lib/scene): the map as data, walks, the camera, the strip's
+// row of rooms, who sits where, how extensions plug in, and what a frame
+// draws and costs (nothing scheduled while hidden; one redraw per step).
+import "./stubs/hooks.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { calls, fakeCx, host, nodeOf, resetHost, settle } from "./stubs/host.mjs";
+
+const W = await import("../../../defaults/mods/office/lib/scene/world.js");
+const { readFileSync } = await import("node:fs");
+const BUILTIN_MAP = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/packs/map.json", import.meta.url), "utf8"));
+// The plugin's own map, as the office reads it when the person has none.
+W.useMap(BUILTIN_MAP);
+const { findPath, nearestFree } = await import("../../../defaults/mods/office/lib/scene/path.js");
+const C = await import("../../../defaults/mods/office/lib/scene/camera.js");
+const { stripLayout, cellAt } = await import("../../../defaults/mods/office/lib/scene/strip.js");
+const { assignDesks, placePeople } = await import("../../../defaults/mods/office/lib/scene/people.js");
+const L = await import("../../../defaults/mods/office/lib/scene/layers.js");
+const { buildingNodes } = await import("../../../defaults/mods/office/lib/scene/building.js");
+const { Scene } = await import("../../../defaults/mods/office/lib/scene/index.js");
+
+const person = (key, extra = {}) => ({ key, kind: "agent", name: key, bot: null, zone: "desk", look: 0, kids: [], needs: null, ...extra });
+const bot = (id, extra = {}) => person(`bot:${id}`, { kind: "bot", bot: id, name: id, ...extra });
+
+test("the map: Pixel Office's building, its rooms, desks and spots", () => {
+  assert.equal(W.WORLD.width, 56);
+  assert.equal(W.WORLD.height, 38);
+  assert.deepEqual(W.SIZE, { width: 56 * 16, height: 38 * 16 });
+  const kinds = new Set(W.WORLD.rooms.map((r) => r.kind));
+  for (const k of ["owner", "reception", "clevel", "team", "lounge", "corridor"]) assert.ok(kinds.has(k), k);
+  assert.equal(W.WORLD.desks.length, 33);
+  assert.equal(W.tileAt(0, 0), "wall");
+  assert.equal(W.tileAt(6, 8), "door");
+  assert.equal(W.tileAt(-1, 0), "void");
+  assert.deepEqual(W.WORLD.strip.slice(0, 3), ["ceo", "reception", "mini"], "the person's office and the reception first, without a strip in map.json");
+  assert.equal(W.roomAt(5, 4).id, "ceo");
+  assert.equal(W.roomAt(40, 25).id, "lounge");
+  assert.equal(W.roomAtPx(5 * 16 + 3, 4 * 16 + 3).id, "ceo");
+  assert.ok(W.seats("lounge").length > 0, "the lounge has sofas");
+});
+
+test("walks: a desk's chair is reachable from the owner's door; walls and furniture are not", () => {
+  const door = W.WORLD.doors.find((d) => d.owner);
+  for (const d of W.WORLD.desks) assert.ok(findPath({ x: door.x, y: door.y + 1 }, d.seat), d.id);
+  assert.equal(findPath({ x: 5, y: 9 }, { x: 0, y: 0 }), null, "not into a wall");
+  const p = findPath({ x: 5, y: 9 }, { x: 5, y: 15 });
+  for (let i = 1; i < p.length; i += 1) assert.equal(Math.abs(p[i].x - p[i - 1].x) + Math.abs(p[i].y - p[i - 1].y), 1, "one tile a step");
+  const free = nearestFree({ x: 5, y: 9 }, new Set(["5,9"]));
+  assert.ok(free && `${free.x},${free.y}` !== "5,9" && W.walkable(free.x, free.y));
+});
+
+test("camera: fits the building, zooms at the pointer, pans within the margin", () => {
+  const view = { width: 900, height: 600 };
+  const fit = C.fitCamera(view, W.SIZE);
+  assert.equal(fit.zoom, 0.75);
+  assert.deepEqual([fit.x, fit.y], [W.SIZE.width / 2, W.SIZE.height / 2]);
+  const z = C.zoomAt(fit, 2, 300, 200, view, W.SIZE);
+  const before = C.screenToWorld(fit, view, 300, 200);
+  const after = C.screenToWorld(z, view, 300, 200);
+  assert.equal(z.zoom, 2);
+  assert.ok(Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1, "the point under the pointer stays");
+  const far = C.panBy(z, -100000, -100000, view, W.SIZE);
+  const r = C.visibleRect(far, view);
+  assert.ok(r.x + r.w <= W.SIZE.width + C.MARGIN + 1, "no further than the margin");
+  assert.equal(C.clampZoom(100), 8);
+  assert.equal(C.stepZoom(1, -1), 0.75);
+});
+
+test("camera input: wheel notches zoom, Shift pans, a drag pans and isn't a click, F fits", () => {
+  const view = { width: 900, height: 600 };
+  const input = new C.CameraInput();
+  const cam = { x: 400, y: 300, zoom: 2 };
+  // GPUI's delta: positive is the wheel turned up (away), which brings the building closer.
+  assert.equal(input.wheel(cam, { delta: { x: 0, y: 20 }, local_position: { x: 450, y: 300 } }, view, W.SIZE), null, "a small touchpad move is not a step yet");
+  assert.equal(input.wheel(cam, { delta: { x: 0, y: 50 }, local_position: { x: 450, y: 300 } }, view, W.SIZE).zoom, 3);
+  assert.equal(input.wheel(cam, { delta: { x: 0, y: -70 }, local_position: { x: 450, y: 300 } }, view, W.SIZE).zoom, 1.5);
+  const panned = input.wheel(cam, { delta: { x: 0, y: 40 }, modifiers: { shift: true }, local_position: { x: 0, y: 0 } }, view, W.SIZE);
+  assert.equal(panned.zoom, 2);
+  assert.ok(panned.x < cam.x);
+  input.down({ position: { x: 100, y: 100 } });
+  assert.equal(input.move(cam, { position: { x: 101, y: 101 }, pressed_button: "left" }, view, W.SIZE), null, "a wobble is still a click");
+  const dragged = input.move(cam, { position: { x: 160, y: 100 }, pressed_button: "left" }, view, W.SIZE);
+  assert.equal(dragged.x, cam.x - 30);
+  assert.equal(input.up(), true);
+  assert.deepEqual(input.key(cam, "f", view, W.SIZE), C.fitCamera(view, W.SIZE));
+  assert.equal(input.key(cam, "q", view, W.SIZE), null);
+});
+
+test("the strip: rooms side by side in map.json's order, tall ones cut into bands, empty bands left out", () => {
+  const s = stripLayout({ height: 120, zoom: 1 });
+  assert.equal(s.cells[0].room, "ceo");
+  const order = [...new Set(s.cells.map((c) => c.room))];
+  assert.deepEqual(order, W.WORLD.strip.filter((id) => order.includes(id)));
+  for (const c of s.cells) {
+    assert.ok(c.h <= 120, `${c.id} fits the strip`);
+    assert.equal(c.w, c.src.w);
+  }
+  for (let i = 1; i < s.cells.length; i += 1) assert.ok(s.cells[i].x >= s.cells[i - 1].x + s.cells[i - 1].w, "no overlap");
+  assert.ok(s.cells.filter((c) => c.room === "teams").length > 1, "the open space is in bands");
+  // A band with nothing in it goes; someone standing there brings it back.
+  const tall = W.room("teams");
+  const all = stripLayout({ height: 120, zoom: 1, busy: () => true }).cells.filter((c) => c.room === "teams").length;
+  const bands = Math.ceil((tall.h * 16 - 16) / (120 - 16));
+  assert.ok(all <= bands + 1);
+  const hit = cellAt(s, 6 * 16, 4 * 16);
+  assert.equal(hit.room, "ceo");
+  const zoomed = stripLayout({ height: 120, zoom: 1.5 });
+  assert.ok(zoomed.cells.length >= s.cells.length, "closer: more bands");
+});
+
+test("desks: bots in offices, agents in the open space, everyone keeps theirs, a pin wins", () => {
+  const everyone = [bot("cto"), bot("qa"), person("t1"), person("t2")];
+  const d = assignDesks(everyone);
+  const room = (key) => W.WORLD.desks.find((x) => x.id === d.get(key)).room;
+  assert.ok(["clevel", "specialists"].includes(W.room(room("bot:cto")).kind));
+  assert.equal(W.room(room("t1")).kind, "team");
+  assert.equal(new Set(d.values()).size, 4, "one desk each");
+  const again = assignDesks([person("t0"), ...everyone], d);
+  for (const [k, v] of d) assert.equal(again.get(k), v, `${k} keeps its desk`);
+  const pinned = assignDesks(everyone, d, { "bot:cto": "office-3.desk" });
+  assert.equal(pinned.get("bot:cto"), "office-3.desk", "a pin wins");
+  // Pixel Office's rule: a "[QA] …" bot takes the desk of the room kept for its role (map.json forRole).
+  const qaDesk = W.WORLD.desks.find((x) => x.role === "QA");
+  assert.ok(qaDesk, "the built-in map keeps a room for QA");
+  assert.equal(assignDesks([bot("vera", { role: "QA" }), bot("cto")]).get("bot:vera"), qaDesk.id);
+  assert.notEqual(assignDesks([bot("cto")]).get("bot:cto"), qaDesk.id, "no one else takes it");
+  assert.equal(assignDesks(everyone, d, { "bot:cto": "d3" }).get("bot:cto"), d.get("bot:cto"), "a pin of the other view is left alone");
+});
+
+test("spots: at the desk typing, in the queue at the owner's door, resting on the lounge's sofas, away nowhere", () => {
+  const everyone = [bot("cto", { zone: "desk" }), person("t1", { zone: "queue", needs: "blocked" }), person("t2", { zone: "queue", needs: "ask" }), person("t3", { zone: "lounge" }), person("t4", { zone: "away" })];
+  const desks = assignDesks(everyone);
+  const s = placePeople(everyone, desks);
+  assert.equal(s.get("bot:cto").pose, "type");
+  assert.equal(s.get("bot:cto").free, false);
+  const waits = W.spotsOf("owner-wait");
+  assert.deepEqual([s.get("t1").tx, s.get("t1").ty], [waits[0].x, waits[0].y]);
+  assert.deepEqual([s.get("t2").tx, s.get("t2").ty], [waits[1].x, waits[1].y]);
+  assert.equal(s.get("t3").room, "lounge");
+  assert.equal(s.get("t3").pose, "sofa");
+  assert.equal(s.has("t4"), false);
+});
+
+test("extensions: restyle, add, move only the free, step at most every 300 ms, and a broken one is skipped", () => {
+  const frame = { now: 1000, live: true, people: [person("a", { zone: "desk" }), person("b", { zone: "lounge" })] };
+  const spots = new Map([["a", { x: 0, y: 0, free: false }], ["b", { x: 10, y: 10, free: true }]]);
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    const exts = [
+      { id: "decor", restyle: (n) => (n.kind === "floor" ? { ...n, floor: "marble" } : n) },
+      { id: "life", place: (_p, s) => ({ ...s, x: s.x + 5 }), stepMs: () => 100, step: () => {} },
+      { id: "night", enabled: () => false, nodes: () => [{ id: "dark", z: L.Z.night, x: 0, y: 0, w: 1, h: 1 }] },
+      { id: "animals", nodes: () => [{ id: "cat", z: L.depth(50), x: 0, y: 30, w: 1, h: 20 }], stepMs: () => 2000 },
+      { id: "broken", nodes: () => { throw new Error("boom"); }, restyle: () => { throw new Error("boom"); } },
+    ];
+    const nodes = L.compose(frame, [{ id: "f", kind: "floor", floor: "wood", z: 0, x: 0, y: 0, w: 1, h: 1 }], exts);
+    assert.equal(nodes.find((n) => n.id === "f").floor, "marble");
+    assert.ok(nodes.some((n) => n.id === "cat"));
+    assert.ok(!nodes.some((n) => n.id === "dark"), "a switched-off extension draws nothing");
+    const placed = L.placeAll(frame, spots, exts);
+    assert.equal(placed.get("a").x, 0, "a real status wins");
+    assert.equal(placed.get("b").x, 15);
+    assert.equal(L.nextStep(frame, exts), L.FRAME_MIN_MS, "never quicker than 300 ms");
+    assert.equal(L.nextStep({ ...frame, live: false }, exts), null, "hidden: nothing steps");
+    assert.equal(L.nextStep(frame, []), null, "nothing wants a step: no timer");
+    assert.equal(L.nextStep(frame, [], 1200), 1200, "a slow pose sets a slow pace");
+    assert.equal(L.nextStep(frame, [], 100), L.FRAME_MIN_MS);
+  } finally {
+    console.error = errors;
+  }
+});
+
+test("the building's nodes: floors, shell, furniture; a busy desk's screen is on; helpers by the desk", () => {
+  const everyone = [bot("cto", { zone: "desk", kids: [{ address: "k1", name: "k1", look: 1 }], avatar: "/a.png" }), person("t1", { zone: "queue", needs: "blocked" })];
+  const desks = assignDesks(everyone);
+  const spots = placePeople(everyone, desks);
+  const nodes = buildingNodes({ people: everyone, spots, desks });
+  assert.equal(nodes.filter((n) => n.kind === "floor").length, W.WORLD.rooms.length);
+  assert.equal(nodes.filter((n) => n.kind === "shell").length, Math.ceil(W.WORLD.width / 16) * Math.ceil(W.WORLD.height / 16));
+  const mine = nodes.find((n) => n.kind === "thing" && n.item.id === desks.get("bot:cto"));
+  assert.equal(mine.state.screenOn, true);
+  const other = nodes.find((n) => n.kind === "thing" && n.item.type === "desk" && n.item.id !== desks.get("bot:cto") && n.item.w === mine.item.w && n.item.facing === mine.item.facing);
+  assert.equal(other.state.screenOn, false);
+  assert.ok(mine.sprite || mine.layers, "the art draws a desk");
+  assert.notEqual(JSON.stringify(mine.sprite ?? mine.layers), JSON.stringify(other.sprite ?? other.layers), "a screen on looks other than off");
+  assert.ok(nodes.some((n) => n.id === "sign-t1" && n.sprite === "bubble-blocked"));
+  assert.ok(nodes.some((n) => n.kind === "kid" && n.kid.address === "k1"));
+  assert.ok(nodes.some((n) => n.kind === "face" && n.key === "bot:cto"));
+  assert.ok(nodes.some((n) => n.kind === "label" && n.text === "cto"));
+});
+
+const frameArgs = (o = {}) => ({ people: [bot("cto", { zone: "desk" }), person("t1", { zone: "queue", needs: "ask" })], office: {}, theme: { background: "#000" }, live: true, now: 5000, scale: 2, ...o });
+const sized = (scene, w, h) => { scene.view = { width: w, height: h }; return scene; };
+
+test("the window's camera: draws only what it shows; the wheel zooms, a drag pans; nothing scheduled while still or hidden", () => {
+  resetHost();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx }));
+  const fitAll = calls(tree, "id").length;
+  assert.equal(scene.camera.zoom, 0.75);
+  assert.equal(cx.afters.length, 0, "nothing animated, no extension: no timer");
+  scene.move(C.zoomAt(scene.camera, 4, 100, 100, scene.view, W.SIZE), cx);
+  const close = nodeOf(scene.render({ ...frameArgs(), cx }));
+  assert.ok(calls(close, "id").length < fitAll, "closer: fewer things drawn");
+  assert.ok(tree.handlers.on_scroll_wheel && tree.handlers.on_pinch && tree.handlers.on_mouse_move, "the camera listens");
+  const stepping = sized(new Scene("window", { exts: [{ id: "life", stepMs: () => 400, step: () => {} }] }), 900, 600);
+  stepping.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [400], "one redraw at the next step");
+  const hidden = fakeCx();
+  stepping.render({ ...frameArgs({ live: false }), cx: hidden });
+  assert.equal(hidden.afters.length, 0, "hidden: no timer");
+});
+
+test("Settings → Office keeps the building view: pref() knows `view`", async () => {
+  const { pref } = await import("../../../defaults/mods/office/lib/place.js");
+  assert.equal(pref({}).view, "building");
+  assert.equal(pref({ view: "band" }).view, "band");
+  assert.equal(pref({ view: "nope" }).view, "building");
+});
+
+test("an extension's node takes its own click", () => {
+  resetHost();
+  const clicked = [];
+  const ext = { id: "pets", nodes: () => [{ id: "cat", kind: "animal", x: 100, y: 100, w: 16, h: 16, z: L.depth(116), fill: "#000", click: () => clicked.push("cat") }] };
+  const scene = sized(new Scene("window", { exts: [ext] }), 900, 600);
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx() }));
+  const cat = calls(tree, "id").find((c) => c.args[0] === "o-cat").node;
+  cat.handlers.on_click({}, fakeCx());
+  assert.deepEqual(clicked, ["cat"]);
+});
+
+test("decor-style extensions: take clicks on floors first, add a hover, draw over the scene, take a command", () => {
+  resetHost();
+  const got = [];
+  const decor = {
+    id: "decor",
+    clickable: (n) => (n.kind === "floor" ? true : undefined),
+    click: (n) => (n.kind === "floor" ? (got.push(n.room), true) : undefined),
+    tooltip: (n) => (n.kind === "floor" ? `floor of ${n.room}` : undefined),
+    ui: () => [{ ui: "button" }],
+    command: (name) => (name === "decor" ? (got.push("cmd"), true) : undefined),
+  };
+  const mine = [];
+  const scene = sized(new Scene("window", { exts: [decor] }), 900, 600);
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx(), on: { clickable: (n) => n.kind === "person", click: (n) => mine.push(n.key), tooltip: () => null }, extra: [] }));
+  const floor = calls(tree, "id").find((c) => c.args[0] === "o-floor-lounge").node;
+  floor.handlers.on_click({}, fakeCx());
+  assert.deepEqual(got, ["lounge"]);
+  assert.ok(calls(floor, "tooltip").some((c) => c.args[0] === "floor of lounge"));
+  const someone = calls(tree, "id").find((c) => c.args[0] === "o-p-t1").node;
+  someone.handlers.on_click({}, fakeCx());
+  assert.deepEqual(mine, ["t1"], "what decor leaves is main.js's");
+  assert.ok(calls(tree, "children").some((c) => c.args[0].some?.((x) => x?.ui === "button")), "its button is over the scene");
+  assert.equal(scene.command("decor", fakeCx()), true);
+  assert.equal(scene.command("other", fakeCx()), false);
+});
+
+test("the strip: one cell per room in a row, people inside their room's cell", () => {
+  resetHost();
+  const scene = sized(new Scene("bottom", { exts: [] }), 1200, 120);
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx() }));
+  const cells = calls(tree, "id").filter((c) => String(c.args[0]).startsWith("o-cell-"));
+  assert.equal(cells.length, scene.layout.cells.length);
+  const reception = cells.find((c) => c.args[0] === "o-cell-reception").node;
+  assert.ok(calls(reception, "id").some((c) => c.args[0] === "o-reception-p-t1"), "the one waiting is in the reception's cell, in front of the owner's door");
+  const desk = W.WORLD.desks.find((d) => d.id === scene.desks.get("bot:cto"));
+  const own = cells.filter((c) => String(c.args[0]).startsWith(`o-cell-${desk.room}`));
+  assert.ok(own.some((c) => calls(c.node, "id").some((x) => String(x.args[0]).endsWith("-p-bot:cto"))), "the bot at work is in its office's cell");
+});
+
+test("the rooms' pictures are made while the app runs, from the art's masks, once per map, theme and variant", async () => {
+  resetHost();
+  const rooms = await import("../../../defaults/mods/office/lib/scene/rooms.js");
+  const art = await import("../../../defaults/mods/office/lib/scene/art.js");
+  rooms.resetRooms();
+  let ready = 0;
+  const stop = rooms.onReady(() => { ready += 1; });
+  assert.equal(rooms.picture("floor", "wood", "day"), null, "not made yet: nothing drawn, no wait");
+  await new Promise((r) => setTimeout(r, 50));
+  const path = rooms.picture("floor", "wood", "day");
+  assert.match(path, /^\.office\/cache\/rooms\/floor-wood-day-.*\.svg$/, "relative to the app's folder: image() finds it there");
+  assert.ok(ready >= 1, "the copies are told to draw again");
+  const svg = host.files[`/home/me/.config/quoterm/${path}`];
+  assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="128" height="128"/);
+  // The patch's top-left pixel is the colour the art's floor tile puts there.
+  const tile = art.floor("wood", 0, 0, "day");
+  const top = [...(tile.layers ?? tile)].reverse().find((l) => l.x === 0 && l.y === 0);
+  assert.ok(svg.includes(`stroke="${top.c}" d="M0 0.5`), "painted as the art paints it");
+  assert.equal(rooms.picture("floor", "wood", "day"), path, "made once");
+  assert.notEqual(rooms.keyOf("floor", "wood", "loft"), rooms.keyOf("floor", "wood", "day"), "another theme, another picture");
+  assert.notEqual(rooms.keyOf("shell", "shell-0-0", "day"), (W.useMap({ ...BUILTIN_MAP, name: "Other" }), rooms.keyOf("shell", "shell-0-0", "day")), "another map, other walls");
+  W.useMap(BUILTIN_MAP);
+  // A cached one from before is used as it is.
+  rooms.resetRooms();
+  host.exec = async () => ({ code: 0, stdout: `${rooms.keyOf("wall", "navy", "day")}.svg\n`, stderr: "" });
+  rooms.picture("wall", "navy", "day");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(rooms.picture("wall", "navy", "day"));
+  assert.ok(!host.writes.some((p) => p.includes("wall-navy")), "not painted again");
+  stop();
+});
+
+test("the map is read from the person's folder, else the plugin's own; a change there reloads it", async () => {
+  resetHost();
+  const config = await import("../../../defaults/mods/office/lib/scene/config.js");
+  const garage = readFileSync(new URL("../../../tools/office-art/src/maps/garage.json", import.meta.url), "utf8");
+  host.files["/home/me/.config/quoterm/office/map.json"] = garage;
+  const r = await W.load();
+  assert.deepEqual(r.errors, []);
+  assert.equal(W.WORLD.name, JSON.parse(garage).name);
+  delete host.files["/home/me/.config/quoterm/office/map.json"];
+  await W.load();
+  assert.equal(W.WORLD.source, "/home/me/.config/quoterm/mods/office/packs/map.json");
+  // One watch for all; a change bumps the version and tells everyone.
+  config.resetConfig();
+  const seen = [];
+  config.onReload((v) => seen.push(v));
+  const cx = fakeCx();
+  config.watch(cx);
+  config.watch(cx);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(host.watches.length, 1, "one watch");
+  assert.equal(host.watches[0].path, "/home/me/.config/quoterm/office");
+  host.watches[0].fire(["/home/me/.config/quoterm/office/map.json"]);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(seen, [1]);
+  assert.equal(config.version(), 1);
+  W.useMap(BUILTIN_MAP);
+});
+
+test("skin packs are read while the app runs: the plugin's built-in ones and the person's; their characters reach the art", async () => {
+  resetHost();
+  const { loadPacks, packs } = await import("../../../defaults/mods/office/lib/scene/packs.js");
+  const art = await import("../../../defaults/mods/office/lib/scene/art.js");
+  const robots = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/packs/skins/robots.json", import.meta.url), "utf8"));
+  // The person's own pack, in the plugin's format: one character of the robots', renamed.
+  const mine = { ...robots, id: "mine", name: "Mine", characters: [{ ...robots.characters[0], id: "tin-man", name: "Tin man" }] };
+  delete mine.accessories;
+  host.files["/home/me/.config/quoterm/office/skins/index.json"] = JSON.stringify(["mine.json"]);
+  host.files["/home/me/.config/quoterm/office/skins/mine.json"] = JSON.stringify(mine);
+  const list = await loadPacks();
+  assert.ok(list.some((p) => p.id === "robots" && p.from === "builtin"), "the built-in packs");
+  assert.ok(list.some((p) => p.id === "mine" && p.from === "user"), "and the person's");
+  assert.equal(packs(), list);
+  assert.ok(art.packLooks().characters.some((c) => c.id === "mine:tin-man"), "its character is the art's now");
+  assert.ok(art.figure({ character: "mine:tin-man" }, "stand", "down", 0).layers.length > 0, "and is drawn");
+});
+
+test("a folder made after the start is read as it appears: what was put in it before the watch began counts", async () => {
+  resetHost();
+  const config = await import("../../../defaults/mods/office/lib/scene/config.js");
+  config.resetConfig();
+  const seen = [];
+  config.onReload((v) => seen.push(v));
+  // No folder: the watch rejects; the folder appears later (test -d answers 0).
+  let made = false;
+  host.watchReject = true;
+  host.exec = async (cmd, args) => (cmd === "test" ? { code: made ? 0 : 1, stdout: "", stderr: "" } : { code: 0, stdout: "", stderr: "" });
+  const cx = fakeCx();
+  cx.sleep = async () => { await new Promise((r) => setTimeout(r, 1)); };
+  config.watch(cx);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, [], "nothing yet");
+  made = true;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(seen.length >= 1, "read once the folder is there");
+  host.watchReject = false;
+});
+
+test("a copy off screen reads and watches nothing (the app's check of the shipped mods renders every copy once)", async () => {
+  resetHost();
+  W.resetWorld();
+  const scene = sized(new Scene("right", { exts: [] }), 600, 400);
+  const cx = fakeCx();
+  scene.render({ ...frameArgs({ live: false }), cx });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(host.reads, [], "no file read");
+  assert.ok(!scene.hooked, "no folder watched, nothing waited for");
+  scene.render({ ...frameArgs({ live: true }), cx });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(host.reads.some((p) => p.endsWith("/map.json")), "on screen: the map is read");
+  W.useMap(BUILTIN_MAP);
+});
+
+test("the map read before a copy starts waiting still redraws it (no lost wake)", async () => {
+  resetHost();
+  W.resetWorld();
+  const { ensureWorld } = await import("../../../defaults/mods/office/lib/scene/index.js");
+  const scene = sized(new Scene("window", { exts: [] }), 600, 400);
+  const cx = fakeCx();
+  // The copy draws "Opening…", reads the map; the read ends before its waiting task runs.
+  scene.render({ ...frameArgs(), cx });
+  await ensureWorld();
+  await settle(cx);
+  assert.ok(cx.notified >= 1 || cx.afters.some(([ms]) => ms === 500), "it is told to draw the building, or looks again soon");
+  W.useMap(BUILTIN_MAP);
+});

@@ -1158,21 +1158,83 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `art/looks.js` `LOOK_OPTIONS`), chosen in the Look window
   (the card's Look, the bot card's Office look, `office.look-<id>`); the
   bot's avatar stays on its plate. Keys: `bot:<id>` for a bot, else the
-  terminal's address. In the `main` layout it is
-  the strip above the status bar (block `office`, ▾ folds it to a bar with the
-  counts, a click on the bar opens it again) or a tab in the right panel
-  (block `office-panel`, an Office button beside Files and Changes); the
+  terminal's address. By default it is the whole building (Pixel Office's
+  map: the person's office and reception, offices, the QA lab, the open
+  space, kitchen and lounge, a hall) in a tab in the right panel (block
+  `office-panel`, an Office button beside Files and Changes): the wheel or a
+  pinch zooms at the pointer, a drag or Shift-wheel pans, F (`office.fit`)
+  shows it whole, `office.zoom-in` / `office.zoom-out`; ⤢ in its corner, the
   palette's Office, `mod.open {name: "office"}` and Cmd-Shift-O /
-  Ctrl-Shift-Y open it as a window; `office.open-<key>` (`bot:<id>` or a
+  Ctrl-Shift-Y open it on the whole screen (⤡ closes). The compact strip above
+  the status bar (block `office`, ▾ folds it to a bar with the counts) shows
+  the rooms side by side, a tall room in bands. `"view": "band"` shows one
+  floor of desks instead of the building. The building is configured, not
+  built in: `~/.config/quoterm/office/` is laid out as Pixel Office's
+  `office/` folder (`map.json`, `skins/` with `index.json`, `animals/`,
+  `agents.json`), in its formats, so a map or a pack made for Orca works
+  here unchanged; what isn't there comes from the plugin's own (shipped in
+  `mods/office/packs/`). A change there is read at once (`office.reload` to
+  force it); a map with mistakes says them in the plugin's words and the
+  office keeps the last good one. The rooms' pictures are made from the
+  current map and theme while the app runs (`.office/cache/rooms/`).
+  `office.open-<key>` (`bot:<id>` or a
   terminal's address), `office.card-<id>`, `office.fold`, `office.unfold`,
   `office.log`, `office.legend`, `office.about-<key>` (someone's card),
   `office.look-<key or bot id>`,
   `office.pin-<key>`, `office.unpin-<key>` and `office.swap-<key>,<key>` do
   what the clicks do. Settings → Office, shared
-  `"quoterm.office"`: `{ "enabled": true, "place": "bottom" | "right",
-  "scale": 1 | 2 | 3, "spaces": "current" | "all", "who": "all" | "bots" }`
-  (the defaults: on, the strip, 2×, the shown space, everyone); a change
-  applies at once and stays. Agents of other spaces show only with `"spaces":
+  `"quoterm.office"`: `{ "enabled": true, "view": "building" | "band",
+  "place": "right" | "bottom", "scale": 1 | 2 | 3, "spaces": "current" |
+  "all", "who": "all" | "bots", "theme": "day", "night": true, "life": true,
+  "animals": true }` (the
+  defaults: on, the building, in the tab, 2×, the shown space, everyone,
+  «Дневной офис», day and night by the clock; a choice saved before keeps
+  what it says); a change applies at once and stays. `"theme": "loft"` is
+  «Тёмный лофт»; a skin pack's theme is its pack id. With `"night"` on,
+  from 17:00 the office darkens (deeper from 22:00 to 6:00): a room with
+  someone in it has its light on, lamps and screens glow, the city behind
+  the windows lights up and lives (its lights blink natively, a car or a
+  plane every minute); the clock is looked at once a minute.
+  `office.night-on`, `office.night-off` and `office.theme-<id>` change the
+  same choice from keys, the palette or `herdr-app do`.
+  Decor (the Decor button in the office's corner, `office.decor`; also
+  `office.decor-on`, `office.decor-off`): a click on a room, a thing,
+  someone or an animal selects it and a side panel offers its looks (a
+  room: floor and walls; a thing: its looks, "Same for all", a lamp's
+  light on or off; someone: the look picker; an animal: its coat, there or
+  away). Outside Decor clicks do what they always do. The same by name:
+  `office.decor-room-<room>`, `office.decor-item-<room>:<type>:<x>,<y>`,
+  `office.decor-floor-<look>`, `office.decor-wall-<look>`,
+  `office.decor-look-<look>` (`default`: as built), `office.decor-all`,
+  `office.decor-light`. The choices are shared `"quoterm.office.decor"`:
+  `{ "v": 1, "rooms": { "<room>": { "floor": "<look>", "wall": "<look>" } },
+  "items": { "<room>:<type>:<x>,<y>": "<look>" }, "off": ["<item>"] }`, a
+  look `builtin:<target>:<base>` or `<pack>:<id>`; a pack gone, its choices
+  are dropped (the same shape as Pixel Office's storage, so choices move
+  between the two as they are). Skin packs are Pixel Office's own JSON,
+  unchanged (its docs/skin-packs.md): `{ "format": 1, "id", "name",
+  "theme"?: { "palette", "floors", "furniture" }, "variants"?: [{ "id",
+  "name", "target": "floor" | "wall" | <furniture type>, "base"?,
+  "palette"?, "sprite"?, "light"? }], "characters"?, "accessories"? }`.
+  The plugin's eleven ship in `mods/office/packs/skins/`; `office/skins/`
+  of the app's home is the plugin's `office/skins/`: its `index.json` lists
+  what loads, a file you don't have comes from the built-in ones. A saved
+  change is read at once (`office.reload` reads everything again). A mistake
+  is logged with the file and the field; the rest of the pack loads.
+  In the building, `"life": true` has whoever
+  rests stroll about the shared rooms or rest in their own office and chat
+  in clouds, and whoever waits pace the reception with their sign;
+  `"animals": true` lets the office's animals about: Pixel Office's own
+  species files (`animals/index.json` and one JSON a species, the plugin's
+  format; the built-in cat, dog and parrot), your office folder's over the
+  built-in ones, read again when they change. Each one is switched and
+  recoloured in shared `"quoterm.office.animals"`, as the plugin keeps it:
+  `{ "dog-bobik": { "off": true }, "cat-murka": { "coat": "black" } }`
+  (`<species>-<animal>` ids, coats from the species file); decor mode's
+  panel does it with a click. Both on by default. Walks leave together in a
+  short wave every 45 s and glide corner to corner, a short chat follows;
+  between waves nothing moves and the office looks again at most every 2 s.
+  Agents of other spaces show only with `"spaces":
   "all"`; a bot outside every space always shows. It asks the core
   (`qc bots --json`, `qc item ls --json`) every 5 s, once for every copy on
   screen, and moves only while the window is visible and it is on screen (not

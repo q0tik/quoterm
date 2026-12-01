@@ -16,15 +16,25 @@ export const FOLDED = 28;
 /** One floor of the office, in art pixels: the wall, then the floor. */
 export const BAND = 60;
 
-/** The choice with its defaults: on, the strip at the bottom, 2×, the shown space, everyone. */
+/** The choice with its defaults (the owner's, 01.12): on, the whole building
+ *  (`view` "building", lib/scene; "band" one floor) in the Office tab on the
+ *  right (`place` "right"; "bottom" the compact strip), 2×, the shown space,
+ *  everyone; `theme` a skin pack's theme id ("day": «Дневной офис», "loft":
+ *  «Тёмный лофт»); `night` the evening and night by the clock (on). A choice
+ *  saved before keeps what it says. */
 export function pref(value) {
   const v = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   return {
     enabled: v.enabled !== false,
-    place: v.place === "right" ? "right" : "bottom",
+    place: v.place === "bottom" ? "bottom" : "right",
     scale: SCALES.includes(v.scale) ? v.scale : 2,
     spaces: v.spaces === "all" ? "all" : "current",
     who: v.who === "bots" ? "bots" : "all",
+    view: v.view === "band" ? "band" : "building",
+    theme: typeof v.theme === "string" && /^[a-z0-9][a-z0-9-]*$/.test(v.theme) ? v.theme : "day",
+    night: v.night !== false,
+    life: v.life !== false,
+    animals: v.animals !== false,
   };
 }
 

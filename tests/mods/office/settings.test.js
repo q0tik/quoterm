@@ -23,18 +23,19 @@ const toggle = (tree) => tree.calls.flatMap(([, a]) => a).find((n) => n?.kind ==
 const click = (node) => node.handlers.on_click({}, fakeCx());
 const fresh = (o) => { resetHost(); host.layout = LAYOUT(o); };
 
-test("Settings → Office: on, the strip, 2×, this space, everyone, by default", () => {
+test("Settings → Office: on, the building in the tab, 2×, this space, everyone, by default", () => {
   fresh();
   const t = section();
   assert.equal(toggle(t).on, true);
-  for (const id of ["place-bottom", "place-right", "scale-1", "scale-2", "scale-3", "spaces-current", "spaces-all", "who-all", "who-bots"]) assert.ok(byId(t, `st-office-${id}`), id);
+  for (const id of ["view-band", "view-building", "place-bottom", "place-right", "scale-1", "scale-2", "scale-3", "spaces-current", "spaces-all", "who-all", "who-bots"]) assert.ok(byId(t, `st-office-${id}`), id);
   assert.equal(byId(t, "st-office-missing"), null);
 });
 
 test("Settings → Office: off hides the strip now; on shows it again", () => {
   fresh();
+  host.shared["quoterm.office"] = { place: "bottom", view: "band", life: true, animals: true };
   click(toggle(section()));
-  assert.deepEqual(host.shared["quoterm.office"], { enabled: false, place: "bottom", scale: 2, spaces: "current", who: "all" });
+  assert.deepEqual(host.shared["quoterm.office"], { enabled: false, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band", theme: "day", night: true, life: true, animals: true });
   assert.deepEqual(host.runs, [["layout.hide", { id: "office" }]]);
   assert.equal(toggle(section()).on, false, "it reads back what it saved");
   host.runs = [];
@@ -45,17 +46,19 @@ test("Settings → Office: off hides the strip now; on shows it again", () => {
 
 test("Settings → Office: the right tab moves it and opens it there; a new size resizes the strip", () => {
   fresh();
+  host.shared["quoterm.office"] = { place: "bottom" };
   click(byId(section(), "st-office-place-right"));
   assert.equal(host.shared["quoterm.office"].place, "right");
   assert.deepEqual(host.runs, [["layout.hide", { id: "office" }], ["layout.select", { stack: "panel-body", child: "office-panel" }], ["layout.show", { id: "panel" }]]);
   fresh();
+  host.shared["quoterm.office"] = { place: "bottom" };
   click(byId(section(), "st-office-scale-3"));
   assert.equal(host.shared["quoterm.office"].scale, 3);
   assert.deepEqual(host.runs, [["layout.resize", { id: "office", px: 180 }]]);
-  fresh();
+  fresh({ stripHidden: true });
   click(byId(section(), "st-office-who-bots"));
   click(byId(section(), "st-office-spaces-all"));
-  assert.deepEqual(host.shared["quoterm.office"], { enabled: true, place: "bottom", scale: 2, spaces: "all", who: "bots" });
+  assert.deepEqual(host.shared["quoterm.office"], { enabled: true, place: "right", scale: 2, spaces: "all", who: "bots", view: "building", theme: "day", night: true, life: true, animals: true });
   assert.deepEqual(host.runs, [], "whom it shows moves nothing in the layout");
 });
 
@@ -63,4 +66,24 @@ test("Settings → Office: a layout without the place says how to add it", () =>
   fresh();
   host.layout = { id: "root", children: [] };
   assert.ok(byId(section(), "st-office-missing"));
+});
+const rowOf = (tree, title) => tree.calls.flatMap(([, a]) => a).flat().find((n) => n?.kind === "row" && n.args[0] === title);
+
+test("Settings → Office: Life and Animals switch at once and are kept", () => {
+  fresh({ stripHidden: true });
+  const t = section();
+  assert.equal(rowOf(t, "Life").calls[0][1][0].on, true);
+  assert.equal(rowOf(t, "Animals").calls[0][1][0].on, true);
+  click(rowOf(t, "Life").calls[0][1][0]);
+  assert.equal(host.shared["quoterm.office"].life, false);
+  assert.equal(host.shared["quoterm.office"].animals, true);
+  assert.equal(rowOf(section(), "Life").calls[0][1][0].on, false, "it reads back what it saved");
+  assert.deepEqual(host.runs, [], "a switch moves nothing in the layout");
+  click(rowOf(section(), "Animals").calls[0][1][0]);
+  assert.equal(host.shared["quoterm.office"].animals, false);
+  assert.equal(rowOf(section(), "Animals").calls[0][1][0].on, false);
+  click(rowOf(section(), "Animals").calls[0][1][0]);
+  click(rowOf(section(), "Life").calls[0][1][0]);
+  assert.equal(host.shared["quoterm.office"].life, true);
+  assert.equal(host.shared["quoterm.office"].animals, true);
 });
