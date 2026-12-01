@@ -239,3 +239,10 @@ test("Open from the card and from bots.open-<id> waits for the app to list the t
   assert.equal(psleeps, 3);
   assert.ok(peekWhenListed() >= 0);
 });
+
+test("Office look on the card opens the office's look picker for this bot", async () => {
+  const { tree } = await card();
+  host.overlays.length = 0;
+  byId(tree(), "bot-card-look").handlers.on_click({}, fakeCx());
+  assert.deepEqual(host.overlays.map((o) => [o.mod, o.kind, o.key, o.props.look]), [["office", "window", "office-look", "bot:cto"]]);
+});

@@ -149,7 +149,7 @@ export default class Office extends View {
   /** The look picker for someone (a bot: `bot:<id>` or its id; anyone by key). */
   openLook(key) {
     const k = key.startsWith("bot:") || !/^[a-z0-9][a-z0-9-]*$/.test(key) || terminals().some((t) => t.address === key) ? key : `bot:${key}`;
-    openOverlay({ mod: "office", kind: "window", key: "office-look", width: 520, height: 470, props: { look: k } });
+    openOverlay({ mod: "office", kind: "window", key: "office-look", width: 560, height: 640, props: { look: k } });
   }
 
   setPin(key, on) {
@@ -345,7 +345,9 @@ export default class Office extends View {
           .text_size(11).text_color(t.muted).bg(t.chrome).opacity(0.85).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
           .tooltip("Fold the office").on_click(() => this.fold(false)).child("▾")))
       .when(everyone.length === 0, (el) => el.child(
-        div().id("office-empty").absolute().left(LOUNGE_HINT * s).top(20 * s).text_size(12).text_color(t.dim)
+        // On a light card, so it reads over the wooden floor in any theme.
+        div().id("office-empty").absolute().left(LOUNGE_HINT * s).top(20 * s).px(8).py(3).rounded(6)
+          .bg(EMPTY_CARD).text_size(12).text_color(EMPTY_INK)
           .child("Nobody is in yet: agents you start and your bots come to work here.")));
   }
 
@@ -659,6 +661,9 @@ export default class Office extends View {
 }
 
 const LOUNGE_HINT = 120;
+/** The empty office's words: dark ink on the light paper of the art, readable over the floor. */
+export const EMPTY_CARD = "#f3ead8ee";
+export const EMPTY_INK = "#3b3226";
 
 /** The pose and facing an old picture's name says: "p3-type0" → ["type", "down"]. */
 function posed(sprite) {

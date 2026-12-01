@@ -42,6 +42,19 @@ async function start(props = { place: "bottom" }) {
   return { view, cx, draw: () => nodeOf(draw(view, cx)) };
 }
 
+test("the empty office's words read over the floor: dark on a light card", async () => {
+  resetHost();
+  resetFeed();
+  host.layout = LAYOUT();
+  host.spaces = [{ id: "s1", name: "demo", active: true }];
+  const s = await start();
+  const empty = byId(s.draw(), "office-empty");
+  const bg = calls(empty, "bg")[0]?.args[0];
+  const ink = calls(empty, "text_color")[0]?.args[0];
+  assert.equal(bg, "#f3ead8ee");
+  assert.equal(ink, "#3b3226");
+});
+
 test("✉ and ? open the letter log and the legend as small windows of the office", async () => {
   world();
   const s = await start();
@@ -101,6 +114,8 @@ test("hovering someone opens their card by the pointer; it says the bot's chat a
   byId(card.draw(), "office-card-swap").handlers.on_click({}, card.cx);
   byId(card.draw(), "office-card-swap-t3").handlers.on_click({}, fakeCx());
   assert.deepEqual(host.runs.at(-1), ["office.swap-bot:cto,t3", undefined]);
+  byId(card.draw(), "office-card-look").handlers.on_click({}, fakeCx());
+  assert.deepEqual(host.overlays.at(-1).props, { look: "bot:cto" }, "Look opens the picker for them");
   byId(card.draw(), "office-card-open").handlers.on_click({}, fakeCx());
   assert.deepEqual(host.runs.find((r) => r[0] === "terminal.peek"), ["terminal.peek", { terminal: "t1" }]);
 });
