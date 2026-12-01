@@ -20,6 +20,8 @@ import { WAVE_EVERY_MS, WAVE_MS, Walk, departure, distance, legsTo, tileOf, tkey
 
 /** Tiles a second, walking about. */
 export const SPEED = 4;
+/** Mostly a stop this many waves' walk away (a long way is a few strolls). */
+export const NEAR_WAVES = 3;
 /** Seconds someone stays at a stop (min, max), by routine. */
 export const DWELL = { rest: [8, 24], wait: [3, 9] };
 /** A chat follows each wave, once they are where they went: CHAT_TURNS turns, who speaks
@@ -296,12 +298,12 @@ export class Life {
     const source = r.home ? homeList : this.stops[r.mode];
     const list = source.filter((s) => (r.home || !taken.has(tkey(s))) && tkey(s) !== tkey(baseTile) && (!before || tkey(s) !== tkey(before) || s.pose !== before.pose));
     // Now and then back to the real place; else a new stop, half the time next to another resting
-    // one, and mostly one a wave's walk away.
+    // one, and mostly one at most NEAR_WAVES waves' walk away.
     const back = before !== null && !r.home && this.random() < (r.mode === "wait" ? 0.4 : 0.25);
     const others = r.mode === "rest" && !r.home ? [...this.routines].filter(([k, o]) => k !== key && o.mode === "rest").map(([k, o]) => o.stop ?? tileOf(this.bases.get(k) ?? { x: -99, y: -99, w: 0, h: 0 })) : [];
     const near = list.filter((s) => others.some((o) => Math.abs(o.x - s.x) + Math.abs(o.y - s.y) <= 2));
     let pool = near.length && this.random() < 0.5 ? near : list;
-    const close = pool.filter((s) => distance(from, s) <= (SPEED * WAVE_MS) / 1000);
+    const close = pool.filter((s) => distance(from, s) <= (NEAR_WAVES * SPEED * WAVE_MS) / 1000);
     if (close.length && this.random() < 0.7) pool = close;
     const stop = back || pool.length === 0 ? null : pool[Math.floor(this.random() * pool.length)];
     const to = stop ?? baseTile;
