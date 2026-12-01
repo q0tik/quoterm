@@ -318,7 +318,7 @@ test("the switches: life and animals on by default, off through Settings → Off
   assert.equal(P.pref({}).animals, true);
   assert.equal(P.pref({ life: false }).life, false);
   assert.equal(P.pref({ animals: false }).animals, false);
-  assert.deepEqual(EXTENSIONS.map((e) => e.id), ["life", "animals"]);
+  assert.deepEqual(EXTENSIONS.map((e) => e.id).filter((id) => id === "life" || id === "animals"), ["life", "animals"]);
   const life = new LF.Life({ random: walk.seededRandom(4) });
   const zoo = newZoo(4);
   const r = person("r", { zone: "lounge" });

@@ -1,7 +1,9 @@
 // QUOTERM: Settings → Office. Whether the pixel office shows, where (a strip
 // above the status bar, or a tab at the top right beside Files and Changes),
-// how big its art is, and whom it shows. The choice is the office mod's shared
-// "quoterm.office" ({ enabled, place, scale, spaces, who }); this page writes
+// how big its art is, whom it shows, its theme and whether it follows the
+// clock into the night. The choice is the office mod's shared
+// "quoterm.office" ({ enabled, place, scale, spaces, who, view, theme,
+// night }); this page writes
 // it and moves the office at once with layout commands. office/place.js is an
 // exact copy of the mod's lib/place.js (a mod imports only its own files); a
 // test fails when they drift apart.
@@ -32,6 +34,17 @@ const WHO = [
   ["all", "Bots and agents"],
   ["bots", "Bots only"],
 ];
+/** The themes the office's skin packs have (the office tells them in shared
+ *  "quoterm.office.themes" once it has read them); the shipped two before that. */
+const THEMES = "quoterm.office.themes";
+const SHIPPED_THEMES = [
+  ["day", "Дневной офис"],
+  ["loft", "Тёмный лофт"],
+];
+export function themeOptions(list = shared(THEMES)) {
+  const ok = Array.isArray(list) ? list.filter((t) => t && typeof t.id === "string" && typeof t.name === "string").map((t) => [t.id, t.name]) : [];
+  return ok.length ? ok : SHIPPED_THEMES;
+}
 
 /** Saves the choice and applies it now: the office moves (to the right, the
  *  panel opens on it), and a new scale resizes the open strip. */
@@ -93,6 +106,18 @@ export function officeSection(view, t, _cx) {
     .child(view.row(t, "Size", "How many screen pixels each pixel of the art takes.", picker(t, "scale", p, "scale", SCALES)))
     .child(view.row(t, "Spaces", "Agents of the space you're in, or of every space. Bots running outside any space are always there.", picker(t, "spaces", p, "spaces", SPACES)))
     .child(view.row(t, "Who", "Everyone who reports a status, or only your bots.", picker(t, "who", p, "who", WHO)))
+    .child(view.row(t, "Theme", "How the building looks: its floors, walls and furniture. Skin packs (AGENTS.md, Office) can bring more themes.", picker(t, "theme", p, "theme", themeOptions())))
+    .child(
+      view.row(
+        t,
+        "Day and night",
+        "The office follows your clock: from the evening on it darkens, rooms with someone in them have their lights on, lamps and screens glow and the city lights up behind the windows.",
+        view.toggle(t, "st-office-night", p.night, (_e, cx) => {
+          choose({ ...p, night: !p.night });
+          cx.notify();
+        }),
+      ),
+    )
     .child(
       view.row(
         t,
@@ -135,5 +160,5 @@ export function officeSection(view, t, _cx) {
           ),
       ),
     )
-    .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("Click someone to open their terminal, a bot's name or face for its card, your desk for Items. Nothing moves and nothing is asked of the core while the office isn't on screen."));
+    .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("Click someone to open their terminal, a bot's name or face for its card, your desk for Items. Decor (its button in the office's corner, or office.decor) changes how rooms, furniture, people and animals look. Nothing moves and nothing is asked of the core while the office isn't on screen."));
 }

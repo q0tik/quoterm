@@ -6,6 +6,7 @@ const fresh = () => ({
   window: { platform: "macos", visible: true, active: true },
   hc: async () => ({ code: 0, stdout: "{}", stderr: "" }),
   exec: async () => ({ code: 0, stdout: "", stderr: "" }),
+  reads: [],
   hcs: [], execs: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
   files: {}, writes: [], watches: [], reads: [],
 });

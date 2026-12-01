@@ -19,7 +19,15 @@
 //                  people, plates and the owner's desk are main.js's,
 //     doing?       a person's spot says what they are about ("at the coffee
 //                  machine"): the person's hover shows it,
-//     clip?     a box (art px) it is cut to, e.g. a room's floor }
+//     clip?     a box (art px) it is cut to, e.g. a room's floor,
+//     image?    a picture's path from the app's folder, drawn as it is (a
+//               room's dark at night, made while the app runs),
+//     cut?      true: what it draws stays inside its own box (a lamp's
+//               glow, cut to its room by the walls),
+//     blink?    { list: [text, ...], ms }: rows of pixels in its `color`,
+//               a line each, a character each ("█" shown, " " not), its steps taking
+//               turns natively with `.frames` (no redraw of the office; the
+//               city's lights at night) }
 //
 // Kinds the building makes (building.js): "floor" (a room's floor, `floor`
 // the kind), "wall" (a room's wall faces, `wall` the style), "shell" (walls

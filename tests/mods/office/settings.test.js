@@ -35,7 +35,7 @@ test("Settings → Office: off hides the strip now; on shows it again", () => {
   fresh();
   host.shared["quoterm.office"] = { place: "bottom", view: "band", life: true, animals: true };
   click(toggle(section()));
-  assert.deepEqual(host.shared["quoterm.office"], { enabled: false, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band", life: true, animals: true });
+  assert.deepEqual(host.shared["quoterm.office"], { enabled: false, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band", theme: "day", night: true, life: true, animals: true });
   assert.deepEqual(host.runs, [["layout.hide", { id: "office" }]]);
   assert.equal(toggle(section()).on, false, "it reads back what it saved");
   host.runs = [];
@@ -58,7 +58,7 @@ test("Settings → Office: the right tab moves it and opens it there; a new size
   fresh({ stripHidden: true });
   click(byId(section(), "st-office-who-bots"));
   click(byId(section(), "st-office-spaces-all"));
-  assert.deepEqual(host.shared["quoterm.office"], { enabled: true, place: "right", scale: 2, spaces: "all", who: "bots", view: "building", life: true, animals: true });
+  assert.deepEqual(host.shared["quoterm.office"], { enabled: true, place: "right", scale: 2, spaces: "all", who: "bots", view: "building", theme: "day", night: true, life: true, animals: true });
   assert.deepEqual(host.runs, [], "whom it shows moves nothing in the layout");
 });
 

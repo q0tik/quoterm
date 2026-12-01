@@ -1185,10 +1185,43 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   what the clicks do. Settings → Office, shared
   `"quoterm.office"`: `{ "enabled": true, "view": "building" | "band",
   "place": "right" | "bottom", "scale": 1 | 2 | 3, "spaces": "current" |
-  "all", "who": "all" | "bots" }` (the defaults: on, the building, in the
-  tab, 2×, the shown space, everyone; a choice saved before keeps what it
-  says); a change
-  applies at once and stays. In the building, `"life": true` has whoever
+  "all", "who": "all" | "bots", "theme": "day", "night": true, "life": true,
+  "animals": true }` (the
+  defaults: on, the building, in the tab, 2×, the shown space, everyone,
+  «Дневной офис», day and night by the clock; a choice saved before keeps
+  what it says); a change applies at once and stays. `"theme": "loft"` is
+  «Тёмный лофт»; a skin pack's theme is its pack id. With `"night"` on,
+  from 17:00 the office darkens (deeper from 22:00 to 6:00): a room with
+  someone in it has its light on, lamps and screens glow, the city behind
+  the windows lights up and lives (its lights blink natively, a car or a
+  plane every minute); the clock is looked at once a minute.
+  `office.night-on`, `office.night-off` and `office.theme-<id>` change the
+  same choice from keys, the palette or `herdr-app do`.
+  Decor (the Decor button in the office's corner, `office.decor`; also
+  `office.decor-on`, `office.decor-off`): a click on a room, a thing,
+  someone or an animal selects it and a side panel offers its looks (a
+  room: floor and walls; a thing: its looks, "Same for all", a lamp's
+  light on or off; someone: the look picker; an animal: its coat, there or
+  away). Outside Decor clicks do what they always do. The same by name:
+  `office.decor-room-<room>`, `office.decor-item-<room>:<type>:<x>,<y>`,
+  `office.decor-floor-<look>`, `office.decor-wall-<look>`,
+  `office.decor-look-<look>` (`default`: as built), `office.decor-all`,
+  `office.decor-light`. The choices are shared `"quoterm.office.decor"`:
+  `{ "v": 1, "rooms": { "<room>": { "floor": "<look>", "wall": "<look>" } },
+  "items": { "<room>:<type>:<x>,<y>": "<look>" }, "off": ["<item>"] }`, a
+  look `builtin:<target>:<base>` or `<pack>:<id>`; a pack gone, its choices
+  are dropped (the same shape as Pixel Office's storage, so choices move
+  between the two as they are). Skin packs are Pixel Office's own JSON,
+  unchanged (its docs/skin-packs.md): `{ "format": 1, "id", "name",
+  "theme"?: { "palette", "floors", "furniture" }, "variants"?: [{ "id",
+  "name", "target": "floor" | "wall" | <furniture type>, "base"?,
+  "palette"?, "sprite"?, "light"? }], "characters"?, "accessories"? }`.
+  The plugin's eleven ship in `mods/office/packs/skins/`; `office/skins/`
+  of the app's home is the plugin's `office/skins/`: its `index.json` lists
+  what loads, a file you don't have comes from the built-in ones. A saved
+  change is read at once (`office.reload` reads everything again). A mistake
+  is logged with the file and the field; the rest of the pack loads.
+  In the building, `"life": true` has whoever
   rests stroll about the shared rooms or rest in their own office and chat
   in clouds, and whoever waits pace the reception with their sign;
   `"animals": true` lets the office's animals about: Pixel Office's own

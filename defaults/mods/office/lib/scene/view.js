@@ -57,8 +57,12 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
     return shell ? at(div().id(id)).child(image(shell).size_full()) : null;
   }
   let el = at(div().id(id));
+  // A lamp's light, cut to its room: its glow may hang past the node's box.
+  if (n.cut) el = el.overflow_hidden();
   const pic = n.frames ? n.frames.list[frameIndex(n.frames, now)] : n;
-  if (n.avatar) el = el.rounded(Math.max(1, 2 * s)).overflow_hidden().border(1).border_color("#6e5d4e").child(image(n.avatar).size_full());
+  // A picture from the app's own folder as it is (the night's dark of a room).
+  if (n.image) el = el.child(image(n.image).size_full());
+  else if (n.avatar) el = el.rounded(Math.max(1, 2 * s)).overflow_hidden().border(1).border_color("#6e5d4e").child(image(n.avatar).size_full());
   else if (pic?.sprite) el = el.child(image(art.path(pic.sprite)).size_full());
   else if (pic?.sprites) el = el.children(pic.sprites.map((name) => image(art.path(name)).absolute().size_full()));
   else if (pic?.layers) el = el.children(layers(pic.layers, s));
@@ -69,6 +73,13 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
       .font_family("JetBrains Mono").text_size(Math.max(1, (h + 3) * s)).line_height(`${Math.max(1, h * s)}px`).text_color(n.hands.color)
       .frames(n.hands.steps.map((_st, j) => (j === i ? "\u2588\u2588\u2588" : "")), n.hands.ms))));
   } else if (n.hands) el = el.children(n.hands.steps[0].map(([x, y, w, h]) => div().absolute().left(x * s).top(y * s).w(w * s).h(h * s).bg(n.hands.color)));
+  // A light that blinks by itself (the city's windows): a block glyph's `.frames`,
+  // natively, no redraw of the office; still, the first step.
+  // A row of them: one character a pixel (a monospace advance is 0.6 em, so the size is s / 0.6).
+  // Lines of them: a line an art px high, a character a pixel (a monospace advance is 0.6 em).
+  if (n.blink) el = el.overflow_hidden().whitespace_nowrap().font_family("JetBrains Mono").text_size(s / 0.6).line_height(`${s}px`).text_color(n.color);
+  if (n.blink && live) el = el.frames(n.blink.list, n.blink.ms);
+  else if (n.blink) el = el.child(n.blink.list[0]);
   if (n.fill) el = el.bg(n.fill);
   if (n.text != null) el = el.text_size(Math.max(9, Math.round(3.6 * s))).line_height(`${Math.round(n.h * s)}px`).truncate().text_color(n.color ?? (n.dim ? "#8a7f70" : "#f3ead8")).font_semibold().child(String(n.text));
   if (n.opacity != null) el = el.opacity(n.opacity);
@@ -90,6 +101,8 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
 function layers(list, s) {
   return list.map((l) => {
     const [W, H] = art.atlas(l.a) ?? [l.w + l.sx, l.h + l.sy];
+    // A whole mask (a lamp's glow, stretched to the layer): no piece to cut out of an atlas.
+    if (!l.sx && !l.sy && W === l.w && H === l.h) return svg(`mods/office/sprites/${l.a}`).absolute().left(l.x * s).top(l.y * s).w(l.w * s).h(l.h * s).text_color(l.c);
     return div().absolute().left(l.x * s).top(l.y * s).w(l.w * s).h(l.h * s).overflow_hidden()
       .child(svg(`mods/office/sprites/${l.a}`).absolute().left(-l.sx * s).top(-l.sy * s).w(W * s).h(H * s).text_color(l.c));
   });

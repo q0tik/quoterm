@@ -10,7 +10,10 @@ picture there was drawn for that project; no third-party sprites or fonts.
   at commit 3d41b9b: `plugin/editor/{art,lamps,accessories,appearance,characters,palette,skins,theme,windows,daylight}.ts`,
   `plugin/engine/{catalog,lights,animals,world,path}.ts`, `plugin/office/skins/*.json`,
   `plugin/office/animals/*.json`, and its offices' maps (`plugin/office/map.json`,
-  `examples/offices/*/map.json`) as `src/maps/*.json`, for the sizes furniture comes in.
+  `examples/offices/*/map.json`) as `src/maps/*.json`, for the sizes furniture comes in,
+  and its example packs (`docs/examples/*.json`) as `src/examples/`, for
+  `decor-compat.test.ts`: the mod's skin packs and decor choices (`lib/skins.js`) read
+  every one of them as the plugin's own `src/editor/skins.ts` does.
 - `labels.ts`: the plugin paints with `P` (the palette), the look and the coat.
   The build gives every such colour a label instead (`@deskTop`, `%skin`,
   `$fur`; a fixed colour stays `#rrggbb`), so one painting says which colour
