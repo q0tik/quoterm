@@ -311,3 +311,12 @@ test("a look at the core redraws the office only when the core said something ne
   await tick(s);
   assert.equal(s.cx.notified, before + 1, "an item answered: one redraw");
 });
+
+test("decor's click on someone (office.look-<key>) opens the look picker from the building in the tab", async () => {
+  world({ office: { view: "building", place: "right" }, layout: LAYOUT({ panelHidden: false, active: "office-panel" }) });
+  const tab = await start({ place: "right" });
+  tab.draw();
+  host.overlays.length = 0;
+  tab.view.command("look-t3", tab.cx);
+  assert.deepEqual(host.overlays.map((o) => [o.mod, o.key, o.props.look]), [["office", "office-look", "t3"]]);
+});
