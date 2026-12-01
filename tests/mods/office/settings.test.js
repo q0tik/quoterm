@@ -27,7 +27,7 @@ test("Settings → Office: on, the strip, 2×, this space, everyone, by default"
   fresh();
   const t = section();
   assert.equal(toggle(t).on, true);
-  for (const id of ["place-bottom", "place-right", "scale-1", "scale-2", "scale-3", "spaces-current", "spaces-all", "who-all", "who-bots"]) assert.ok(byId(t, `st-office-${id}`), id);
+  for (const id of ["view-band", "view-building", "place-bottom", "place-right", "scale-1", "scale-2", "scale-3", "spaces-current", "spaces-all", "who-all", "who-bots"]) assert.ok(byId(t, `st-office-${id}`), id);
   assert.equal(byId(t, "st-office-missing"), null);
 });
 
