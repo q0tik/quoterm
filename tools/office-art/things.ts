@@ -78,11 +78,11 @@ export function sizesOf(type: FurnitureType, maps: unknown[]): [number, number][
   return [...seen.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1])
 }
 
-/** The ambient frames a picture loops through: its period (at most `cap`), found by drawing them. */
-function period(draw: (frame: number) => string, cap: number, look = 240): number {
+/** The ambient frames a picture loops through: its period (at most `cap`), found by drawing them; with none (LEDs by a hash), `fallback`. */
+function period(draw: (frame: number) => string, cap: number, fallback: number, look = 360): number {
   const pics = Array.from({ length: look }, (_v, f) => draw(f))
   for (let p = 1; p <= cap; p += 1) if (pics.every((s, f) => f + p >= look || s === pics[f + p])) return p
-  return cap
+  return fallback
 }
 
 /**
@@ -149,7 +149,7 @@ export function things(maps: unknown[], packFiles: unknown[], pics: Pics): Thing
     for (const [w, h] of sizes) for (const facing of facings) {
       const pictures: [string, SkinVariant['sprite'] | undefined][] = [...variants.map((v) => [v, undefined] as [string, undefined]), ...packs.filter((v) => v.sprite).map((v) => [`pack:${v.id}`, v.sprite] as [string, SkinVariant['sprite']])]
       for (const [variant, sprite] of pictures) for (const st of statesOf(type)) {
-        const n = animated ? period((f) => draw(w, h, facing, variant, st, f, sprite).px.join(','), 12) : 1
+        const n = animated ? period((f) => draw(w, h, facing, variant, st, f, sprite).px.join(','), 140, 24) : 1
         const key = `${type}|${w}x${h}|${facing}|${variant}|${st}`
         for (let f = 0; f < n; f += 1) pics.add(`thing/${key}/${f}`, draw(w, h, facing, variant, st, f, sprite))
         frames[`${w}x${h}|${variant}|${st}`] = n

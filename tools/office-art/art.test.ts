@@ -102,6 +102,23 @@ describe('figures', async () => {
     }
   })
 
+  test('typing without a redraw: base and moving hands give frames 0 and 1 exactly', () => {
+    let still = 0, nulls = 0
+    for (const c of [null, ...characters]) for (const facing of ['down', 'up'] as const) for (const acc of wears) {
+      const look = { ...Looks.defaultLook(`t-${c?.id}`), character: c?.id ?? '', accessory: acc }
+      const h = Looks.typeHands(look, facing)
+      if (!h) { nulls += 1; continue }
+      for (const f of [0, 1]) {
+        const want = draw(Looks.figure(look, 'type', facing, f) as Layer[], 16, 26)
+        const got = draw(h.base as Layer[], 16, 26)
+        for (const part of h.parts) for (const [x, y, w, hh] of part.steps[f]) for (let yy = y; yy < y + hh; yy += 1) for (let xx = x; xx < x + w; xx += 1) got[yy * 16 + xx] = part.color
+        if (!same(got, want)) throw new Error(`${c?.id ?? 'person'} ${facing} ${acc} frame ${f} differs`)
+      }
+      still += 1
+    }
+    expect(still).toBeGreaterThan(nulls)
+  })
+
   test('a bot\'s default look is the plugin\'s', () => {
     for (let i = 0; i < 200; i += 1) {
       const key = `k${i}`

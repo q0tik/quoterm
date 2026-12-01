@@ -18,7 +18,7 @@ export function sheets(o: { fig: FigureData; characters: CharacterSkin[]; wears:
   // Figures: a row per shape, every pose, facing and frame (KEYS) across.
   const figs: Sprite[] = []
   for (const s of all) for (const k of KEYS) figs.push(colored(render(s.look(), k), o.labels, coatOf(s.id)))
-  out.set('figures.png', sheet(figs, 3, '#2b2f3a', KEYS.length))
+  out.set('figures.png', sheet(figs, 2, '#2b2f3a', KEYS.length))
   // Every coat of every character, standing.
   const coats: Sprite[] = []
   for (const c of o.characters) {
@@ -32,7 +32,7 @@ export function sheets(o: { fig: FigureData; characters: CharacterSkin[]; wears:
     const s = all.find((x) => x.id === id)!
     for (const k of KEYS) acc.push(colored(render(s.look(w), k), o.labels, coatOf(id)))
   }
-  out.set('accessories.png', sheet(acc, 3, '#2b2f3a', KEYS.length))
+  out.set('accessories.png', sheet(acc, 2, '#2b2f3a', KEYS.length))
   // Everything else, by name: furniture in every state and frame, tiles, screens, signs, animals.
   const groups = new Map<string, Sprite[]>()
   for (const [name, i] of Object.entries(o.pics.names)) {
