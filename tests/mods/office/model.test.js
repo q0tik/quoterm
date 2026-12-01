@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { FRESH_MS, counts, distinctLooks, endpoint, flights, people, seat, zoneOf } from "../../../defaults/mods/office/lib/model.js";
 import { BAND, PREF, folded, onScreen, placeCommands, pref } from "../../../defaults/mods/office/lib/place.js";
 import { DESK_W, LOUNGE_W, anchor, figures, layout } from "../../../defaults/mods/office/lib/scene.js";
-import { SPRITES } from "../../../defaults/mods/office/art/sprites.js";
+import { ATLAS, SPRITES } from "../../../defaults/mods/office/art/sprites.js";
 
 const T = (address, extra = {}) => ({ address, state: "live", status: "idle", program: { agent: true, name: "Claude Code" }, labels: {}, ...extra });
 const A = (address, extra = {}) => ({ address, pane: `p-${address}`, space: "s1", space_name: "demo", tab_name: address, status: "idle", since: null, ...extra });
@@ -224,13 +224,15 @@ test("letters land on the reader, the person's desk, or the door", () => {
   assert.deepEqual(anchor(s, { kind: "person", key: "t2" }), { x: t2.x + 3, y: t2.y - 2 });
 });
 
-test("every sprite the art lists is a file of that size (tools/office-art/build.ts --check redraws them)", async () => {
-  const { readdirSync } = await import("node:fs");
+test("every sprite and atlas the art lists is a file of that size (tools/office-art/build.ts --check redraws them)", async () => {
+  const { readdirSync, statSync } = await import("node:fs");
   const dir = new URL("../../../defaults/mods/office/sprites/", import.meta.url);
-  const files = readdirSync(dir).filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4)).sort();
-  assert.deepEqual(files, Object.keys(SPRITES).sort());
-  for (const [name, [w, h]] of Object.entries(SPRITES)) {
-    const text = readFileSync(new URL(`${name}.svg`, dir), "utf8");
+  const walk = (d, at = "") => readdirSync(new URL(at, d)).flatMap((f) => (statSync(new URL(at + f, d)).isDirectory() ? walk(d, `${at}${f}/`) : [at + f]));
+  const files = walk(dir).filter((f) => f.endsWith(".svg")).sort();
+  const listed = [...Object.keys(SPRITES).map((n) => `${n}.svg`), ...Object.keys(ATLAS), "glow.svg"].sort();
+  assert.deepEqual(files, listed);
+  for (const [name, [w, h]] of [...Object.entries(SPRITES).map(([n, s]) => [`${n}.svg`, s]), ...Object.entries(ATLAS)]) {
+    const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.startsWith(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges">`), name);
   }
 });

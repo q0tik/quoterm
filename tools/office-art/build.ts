@@ -1,147 +1,368 @@
-// Draws the office mod's pictures from Pixel Office's art (src/, MIT, see
-// README.md) into defaults/mods/office/sprites/*.svg, and their sizes into
-// defaults/mods/office/art/sprites.js. The mod only places these files; it
-// never draws pixels itself (mods have no canvas).
+// Draws all of Pixel Office's art (src/, MIT, see README.md) into the office mod:
 //
-//   bun tools/office-art/build.ts            # writes the files
-//   bun tools/office-art/build.ts --check    # exits 1 when they differ from what it would write
-//   bun tools/office-art/build.ts --sheet x.png   # also a contact sheet to look at
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+// - sprites/a/*.svg: atlases of one-colour masks (atlas.ts), and art/data/*.js: which masks make
+//   every picture and which colour each takes, as labels (labels.ts). The mod colours them while it
+//   runs (art/looks.js, things.js, animals.js, palette.js): looks, coats, accessories, themes,
+//   decor variants and the night are parameters, as in the plugin.
+// - sprites/img/*.svg: whole pictures of the plugin's offices' furniture in the two themes, for the
+//   scene to draw cheaply (art/things.js thingImage).
+// - sprites/<name>.svg and art/sprites.js: the pictures the mod used before (legacy.ts), and ATLAS.
+//
+//   bun tools/office-art/build.ts                 # writes the files
+//   bun tools/office-art/build.ts --check         # exits 1 when they differ from what it would write
+//   bun tools/office-art/build.ts --sheet dir/    # also contact sheets of every picture
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import * as A from './src/editor/art'
-import { parseAccessories, setAccessories } from './src/editor/accessories'
-import { parseCharacters, type CharacterSkin } from './src/editor/characters'
-import { P } from './src/editor/palette'
-import { paint, paintBox, sheet, svg, type Sprite } from './grid'
-import robots from './src/skins/robots.json'
-import furries from './src/skins/furries.json'
-import costumes from './src/skins/costumes.json'
-import accessories from './src/skins/accessories.json'
+import { HAIR_STYLES } from './src/editor/appearance'
+import { BASE_PALETTE, HAIRS, PANTS, SHIRTS, SKINS } from './src/editor/palette'
+import { PHASES } from './src/editor/daylight'
+import { builtinVariants, GLOW_COLORS, parsePack } from './src/editor/skins'
+import { LIGHT_SPECS, VARIANT_LIGHT } from './src/engine/lights'
+import { svg, type Sprite } from './grid'
+import { AtlasSet, type Layer } from './atlas'
+import { resolve, type Label } from './labels'
+import { figures, KEYS, loadAccessories, loadCharacters } from './figures'
+import { flagsOf, things } from './things'
+import { animals, CLOUD_ICONS, FONT_CHARS, marks, Pics, screens, tiles } from './extras'
+import { hashText, textWidth } from './src/editor/art'
+import { legacy } from './legacy'
+import { PART_NAMES, rigs } from './rig'
+import { sheets } from './sheet'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const MOD = join(here, '..', '..', 'defaults', 'mods', 'office')
-const OUT = join(MOD, 'sprites')
-const MANIFEST = join(MOD, 'art', 'sprites.js')
+export const MOD = join(here, '..', '..', 'defaults', 'mods', 'office')
+/** The whole mod may weigh this much at most (every file under defaults/mods/office). */
+export const BUDGET = 3 * 1024 * 1024
+/** Frames a whole picture (thingImage) keeps of a moving thing: the layers keep them all. */
+const IMAGE_FRAMES = 4
 
-setAccessories(parseAccessories(accessories.accessories, 'accessories', 'accessories.json').accessories)
-const chars = new Map<string, CharacterSkin>()
-for (const [pack, raw] of [['robots', robots], ['furries', furries], ['costumes', costumes]] as const) {
-  for (const c of parseCharacters(raw.characters, pack, `${pack}.json`).characters) chars.set(c.id, c)
-}
+const json = (v: unknown) => JSON.stringify(v)
 
-// The looks people get, by a steady hash of who they are (art/look.js in the mod):
-// eight people, then eight characters from the skin packs.
-type Pick = { outfit: number; skin: number; hair: number; hairStyle: number; accessory?: string; character?: string; coat?: string }
-const LOOKS: Pick[] = [
-  { outfit: 0, skin: 0, hair: 0, hairStyle: 0 },
-  { outfit: 1, skin: 3, hair: 2, hairStyle: 1, accessory: 'glasses' },
-  { outfit: 2, skin: 2, hair: 3, hairStyle: 2 },
-  { outfit: 3, skin: 1, hair: 4, hairStyle: 1, accessory: 'headphones' },
-  { outfit: 4, skin: 4, hair: 1, hairStyle: 0 },
-  { outfit: 5, skin: 0, hair: 6, hairStyle: 1, accessory: 'cap' },
-  { outfit: 6, skin: 5, hair: 3, hairStyle: 2, accessory: 'scarf' },
-  { outfit: 7, skin: 3, hair: 5, hairStyle: 0, accessory: 'beanie' },
-  { outfit: 2, skin: 0, hair: 0, hairStyle: 0, character: 'robots:retro-robot', coat: 'tin' },
-  { outfit: 6, skin: 0, hair: 0, hairStyle: 0, character: 'furries:fox', coat: 'red' },
-  { outfit: 1, skin: 0, hair: 0, hairStyle: 0, character: 'furries:cat', coat: 'grey' },
-  { outfit: 3, skin: 0, hair: 0, hairStyle: 0, character: 'costumes:astronaut', coat: 'white' },
-  { outfit: 4, skin: 0, hair: 0, hairStyle: 0, character: 'furries:panda', coat: 'classic' },
-  { outfit: 0, skin: 0, hair: 0, hairStyle: 0, character: 'robots:android', coat: 'white' },
-  { outfit: 5, skin: 0, hair: 0, hairStyle: 0, character: 'costumes:knight', coat: 'steel' },
-  { outfit: 7, skin: 0, hair: 0, hairStyle: 0, character: 'furries:rabbit', coat: 'white' },
-]
+/** Everything the build writes, path under the mod → text. Pure: the same sources give the same bytes. */
+export async function build(): Promise<{ files: Map<string, string>; report: Record<string, unknown>; sheet: () => Map<string, Uint8Array> }> {
+  const files = new Map<string, string>()
+  const atlas = new AtlasSet('a/art', 256)
+  const head = '// Generated by tools/office-art/build.ts from Pixel Office\'s art (MIT, art/LICENSE): do not edit.\n'
 
-const lookOf = (l: Pick, i: number) =>
-  A.lookOf({ outfit: l.outfit, skin: l.skin, hair: l.hair, hairStyle: l.hairStyle, accessory: l.accessory ?? 'none', plate: '', character: l.character ?? '', coat: l.coat ?? '' }, `look-${i}`, chars)
+  // A filled square: the mod cuts any rectangle up to 32 × 32 from it (a decor sprite not built in, a city light).
+  const SOLID = atlas.add({ w: 32, h: 32, bits: new Uint8Array(32 * 32).fill(1) })
 
-const sprites = new Map<string, Sprite>()
-const hands: string[] = []
-const figure = (draw: (p: A.Paint) => void) => paintBox(draw, A.CHAR_W, A.CHAR_H)
-
-LOOKS.forEach((pick, i) => {
-  if (pick.character && !chars.has(pick.character)) throw new Error(`no character ${pick.character}`)
-  const look = lookOf(pick, i)
-  const add = (pose: string, s: Sprite) => sprites.set(`p${i}-${pose}`, s)
-  add('stand', figure((p) => A.drawCharacter(p, look, 'stand', 'down', 0)))
-  add('wait', figure((p) => A.drawCharacter(p, look, 'wait', 'down', 0)))
-  // Typing: `type0` still; while typing the mod draws `typebase` (no hands) and
-  // the hands itself, two pixels each, in turn (`.frames`: a redraw per step,
-  // not per screen frame). HANDS says their colour.
-  const t0 = figure((p) => A.drawCharacter(p, look, 'type', 'down', 0))
-  const t1 = figure((p) => A.drawCharacter(p, look, 'type', 'down', 1))
-  add('type0', t0)
-  add('typebase', { ...t0, px: t0.px.map((c, k) => (c !== t1.px[k] && c === look.skin ? t1.px[k] : c)) })
-  hands.push(look.skin)
-  add('sofa', figure((p) => A.drawCharacter(p, look, 'sofa', 'down', 0)))
-  add('read', figure((p) => A.drawCharacter(p, look, 'read', 'down', 0)))
-  for (const facing of ['left', 'right'] as const) {
-    add(`walk-${facing}0`, figure((p) => A.drawCharacter(p, look, 'walk', facing, 1)))
+  // People and characters.
+  const characters = await loadCharacters()
+  const wears = loadAccessories()
+  const fig = figures(characters, wears, atlas)
+  // The packs' JSON of each built-in character and accessory, hashed as art/looks.js hashes what it is given.
+  const rawSig = new Map<string, number>()
+  for (const pack of ['robots', 'furries', 'costumes', 'creatures', 'fantasy', 'professions', 'accessories']) {
+    const raw = (await import(`./src/skins/${pack}.json`)).default
+    for (const c of raw.characters ?? []) rawSig.set(`${pack}:${c.id}`, hashText(JSON.stringify(c)))
+    for (const a of raw.accessories ?? []) rawSig.set(`acc:${a.id}`, hashText(JSON.stringify(a)))
   }
-  add('mini', paintBox((p) => A.drawIntern(p, look, P.metalLo), A.INTERN_W, A.INTERN_H))
-})
+  const rig = rigs(atlas)
 
-const thing = (type: string, w = 1, state: A.FurnitureState = {}, facing = 'down') =>
-  paint((p) => A.drawFurniture(p, { type, w, h: 1, facing } as never, state))
-sprites.set('desk-on', thing('desk', 2, { screenOn: true }))
-sprites.set('desk-off', thing('desk', 2, { screenOn: false }))
-sprites.set('chair', paint((p) => A.drawDeskChair(p, 'down', false)))
-sprites.set('ceo-desk', thing('ceo-desk', 3))
-sprites.set('sofa', thing('sofa', 2))
-sprites.set('plant', thing('plant'))
-sprites.set('big-plant', thing('big-plant'))
-sprites.set('cooler', thing('water-cooler'))
-sprites.set('coffee', thing('coffee-machine'))
-sprites.set('bookshelf', thing('bookshelf', 2))
-sprites.set('printer', thing('printer'))
-sprites.set('coffee-table', thing('coffee-table', 2))
-// A strip of wall and of floor, 16 tiles wide: the mod repeats them.
-sprites.set('wall', paint((p) => { for (let t = 0; t < 16; t += 1) A.drawWall((x, y, w, h, c) => p(x + t * 16, y, w, h, c), true, { n: false, e: true, w: true }, t) }, 280))
-sprites.set('floor', paint((p) => { for (let r = 0; r < 3; r += 1) for (let t = 0; t < 16; t += 1) A.drawFloor((x, y, w, h, c) => p(x + t * 16, y + r * 16, w, h, c), 'wood', t, r) }, 280))
-sprites.set('door', paint((p) => A.drawDoor(p, 'h', true)))
-sprites.set('window', paint((p) => A.drawWallItem(p, { type: 'window', w: 2 } as never)))
-sprites.set('whiteboard', paint((p) => A.drawWallItem(p, { type: 'whiteboard', w: 2 } as never)))
-sprites.set('clock', paint((p) => A.drawWallItem(p, { type: 'clock', w: 1 } as never)))
-sprites.set('bubble-blocked', paint((p) => A.drawBubble(p, '!', P.blocked)))
-sprites.set('bubble-ask', paint((p) => A.drawBubble(p, '?', P.waiting)))
-sprites.set('envelope', paint((p) => A.drawEnvelope(p, P.paper)))
+  // Furniture, tiles, screens, signs, animals.
+  const pics = new Pics(atlas)
+  const maps = await Promise.all(['office', 'castle', 'corp', 'garage', 'station'].map(async (m) => (await import(`./src/maps/${m}.json`)).default))
+  const packFiles = await Promise.all(['office-plus', 'lights'].map(async (m) => (await import(`./src/skins/${m}.json`)).default))
+  const thingData = things(maps, packFiles, pics)
+  const tileData = tiles(pics)
+  const screenData = screens(pics)
+  marks(pics)
+  const animalData = await animals(pics, ['cat.json', 'dog.json', 'parrot.json'])
 
-function manifest(): string {
-  const rows = [...sprites].map(([name, s]) => `  "${name}": [${s.w}, ${s.h}, ${s.ox}, ${s.oy}],`)
-  return [
-    '// Generated by tools/office-art/build.ts from Pixel Office\'s art: do not edit.',
+  atlas.pack()
+  const atlasFiles = atlas.sizes.map((_s, i) => `${atlas.file(i)}`)
+  for (const [f, text] of atlas.svgs()) files.set(`sprites/${f}`, text)
+
+  // Labels by index.
+  const labels: Label[] = []
+  const labelIndex = new Map<Label, number>()
+  const L = (l: Label) => {
+    let i = labelIndex.get(l)
+    if (i === undefined) {
+      i = labels.length
+      labels.push(l)
+      labelIndex.set(l, i)
+    }
+    return i
+  }
+  const flat = (layers: Layer[]) => layers.flatMap((l) => [l.mask, l.x, l.y, L(l.label)])
+
+  // The palette: themes, the hours, decor.
+  const themes: Record<string, unknown> = {}
+  for (const id of ['day', 'loft']) {
+    const raw = (await import(`./src/skins/${id}.json`)).default
+    const { pack, errors } = parsePack(raw, `${id}.json`)
+    if (!pack?.theme) throw new Error(errors.join('\n'))
+    themes[id] = pack.theme
+  }
+  const paletteOf = (theme: string, phase: keyof typeof PHASES) => ({ ...BASE_PALETTE, ...(themes[theme] as { palette: object }).palette, ...PHASES[phase].sky }) as unknown as Record<string, string | readonly string[]>
+
+  // Whole pictures for the scene: the furniture the plugin's offices place, in both themes.
+  const images: Record<string, string> = {}
+  const imageBoxes: Record<string, [number, number, number, number]> = {}
+  const imageNames = new Map<string, string>()
+  const placed = new Set<string>()
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk)
+    if (!v || typeof v !== 'object') return
+    const o = v as Record<string, unknown>
+    const t = thingData.types[o.type as string]
+    if (t) placed.add(json([o.type, o.w ?? t.w, o.h ?? t.h, o.facing ?? t.facings[0], o.variant ?? null]))
+    Object.values(o).forEach(walk)
+  }
+  maps.forEach(walk)
+  for (const theme of ['day', 'loft']) {
+    const furnitureOf = (themes[theme] as { furniture: Record<string, string> }).furniture
+    for (const entry of [...placed].sort()) {
+      const [type, w, h, facing, own] = JSON.parse(entry) as [string, number, number, string, string | null]
+      const variant = own ?? furnitureOf[type] ?? ''
+      const t = thingData.types[type]
+      for (const [k, n] of Object.entries(t.frames)) {
+        const [size, v, st] = k.split('|')
+        if (size !== `${w}x${h}` || v !== variant) continue
+        const palette = paletteOf(theme, st.includes('n') ? 'night' : 'day')
+        const keep = Math.min(n, IMAGE_FRAMES)
+        for (let f = 0; f < keep; f += 1) {
+          const pic = pics.pics[pics.names[`thing/${type}|${size}|${facing}|${variant}|${st}/${Math.floor((f * n) / keep)}`]]
+          const colored: Sprite = { ...pic.sprite, px: pic.sprite.px.map((l) => (l ? resolve(l, { palette, look: { beyond: '#8e909b' } }) : null)) }
+          const text = svg(colored)
+          let name = imageNames.get(text)
+          if (!name) {
+            name = `img/${createHash('sha1').update(text).digest('hex').slice(0, 10)}`
+            imageNames.set(text, name)
+            files.set(`sprites/${name}.svg`, text)
+          }
+          const box: [number, number, number, number] = [pic.w, pic.h, pic.ox, pic.oy]
+          if (imageBoxes[name] && imageBoxes[name].join() !== box.join()) throw new Error(`${name}: one picture, two places`)
+          imageBoxes[name] = box
+          images[`${theme}|${type}|${size}|${facing}|${variant}|${st}|${f}`] = name
+        }
+      }
+    }
+  }
+  // A soft round light: white, its alpha (1 − r)^1.3 as engine/lights.ts lampField; the mod tints it.
+  const stops = Array.from({ length: 11 }, (_v, i) => {
+    const r = i / 10
+    return `<stop offset="${r}" stop-color="#fff" stop-opacity="${Math.pow(1 - r, 1.3).toFixed(3)}"/>`
+  }).join('')
+  // Not in ATLAS: the scene stretches it to the light's size (viewBox 100 × 100, any aspect).
+  files.set('sprites/glow.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><radialGradient id="g" cx="50" cy="50" r="50" gradientUnits="userSpaceOnUse">${stops}</radialGradient></defs><ellipse cx="50" cy="50" rx="50" ry="50" fill="url(#g)"/></svg>\n`)
+
+  // The old pictures (legacy.ts), as PR #24 drew them.
+  const old = legacy()
+  for (const [name, s] of old.sprites) files.set(`sprites/${name}.svg`, svg(s))
+  const ATLAS: Record<string, [number, number]> = Object.fromEntries(atlas.sizes.map((s, i) => [atlasFiles[i], s]))
+  files.set('art/sprites.js', [
+    head.trimEnd(),
     '// Each picture in sprites/<name>.svg: [width, height, x, y] in art pixels, where',
     '// x and y say where the picture\'s corner is from the thing\'s own (0, 0).',
-    `export const LOOKS = ${LOOKS.length};`,
+    `export const LOOKS = ${old.looks};`,
     '// Each look\'s hands at the desk: [x, y] of the two 2×1 hands in `type0`, then where they go in turn.',
     'export const HAND_STEPS = [[[4, 18], [10, 17]], [[4, 17], [10, 18]]];',
-    `export const HANDS = ${JSON.stringify(hands)};`,
+    `export const HANDS = ${json(old.hands)};`,
     'export const SPRITES = {',
-    ...rows,
+    ...[...old.sprites].map(([name, s]) => `  "${name}": [${s.w}, ${s.h}, ${s.ox}, ${s.oy}],`),
+    ...Object.entries(imageBoxes).map(([name, b]) => `  "${name}": [${b.join(', ')}],`),
     '};',
+    '// Atlases of one-colour masks (sprites/<path>): [width, height] in art pixels.',
+    `export const ATLAS = ${json(ATLAS)};`,
     '',
-  ].join('\n')
+  ].join('\n'))
+
+  files.set('art/data/atlas.js', [
+    head.trimEnd(),
+    '// Masks: [atlas, x, y, w, h] each, flat; ATLASES[atlas] is its file in sprites/.',
+    `export const ATLASES = ${json(atlasFiles)};`,
+    `export const MASKS = ${json(atlas.placed.flatMap((p) => [p.atlas, p.sx, p.sy, p.w, p.h]))};`,
+    `export const SOLID = ${SOLID};`,
+    '// Colours as labels (art/palette.js): "@key" the palette, "%name" the look or the caller, "$name" a coat, "#rrggbb" fixed.',
+    '// Filled in below, after every picture took its labels.',
+    'export const LABELS = __LABELS__;',
+    '',
+  ].join('\n'))
+
+  const shapes: Record<string, number[][]> = {}
+  for (const [id, s] of Object.entries(fig.shapes)) {
+    const frames = s.frames.map(flat)
+    shapes[id] = KEYS.map((k) => frames[s.keys[k.key]])
+  }
+  // Pictures kept once: a shape's pictures point into FRAMES.
+  const frameList: number[][] = []
+  const frameIndex = new Map<string, number>()
+  const frameOf = (f: number[]) => {
+    const k = f.join(',')
+    let i = frameIndex.get(k)
+    if (i === undefined) {
+      i = frameList.length
+      frameList.push(f)
+      frameIndex.set(k, i)
+    }
+    return i
+  }
+  const shapeRefs = Object.fromEntries(Object.entries(shapes).map(([id, list]) => [id, list.map(frameOf)]))
+  const wearRefs = Object.fromEntries(Object.entries(fig.wear).map(([id, byKey]) => [id, KEYS.map((k) => frameOf(flat(byKey[k.key])))]))
+  const handRefs = Object.fromEntries(Object.entries(fig.hands).map(([id, f]) => [id, Object.fromEntries(Object.entries(f).map(([facing, h]) => [facing, h && [frameOf(flat(h.base)), h.clash, ...h.parts.map((p) => [L(p.label), p.steps[0], p.steps[1]])]]))]))
+  const VIEWS = ['front', 'back', 'side', 'mini']
+  const rigRefs = Object.fromEntries(Object.entries(rig).map(([id, byAnchor]) => [id, Object.fromEntries(Object.entries(byAnchor).map(([anchor, perKey]) => [anchor, perKey.map((segs) => segs.map((g) =>
+    'body' in g ? [0, frameOf(flat(g.body))] : 'part' in g ? [1, PART_NAMES.indexOf(g.part as never), g.mirror, g.cx, g.dy] : [2, VIEWS.indexOf(g.wear), g.mirror, g.cx, g.dy]))]))]))
+  const exactRefs = Object.fromEntries(Object.entries(fig.exact).map(([k, v]) => [k, frameOf(flat(v))]))
+  files.set('art/data/looks.js', [
+    head.trimEnd(),
+    '// A figure\'s pictures: KEYS[i] ("walk.left.2", "sofa", "mini"…) is index i of each shape\'s list.',
+    `export const KEYS = ${json(KEYS.map((k) => k.key))};`,
+    '// Each picture: [mask, x, y, label] per layer, flat (art/data/atlas.js).',
+    `export const FRAMES = ${json(frameList)};`,
+    '// Shapes: "person-<hairStyle>" and every character; per key, an index into FRAMES.',
+    `export const SHAPES = ${json(shapeRefs)};`,
+    '// Accessories: per key, the layers over any shape.',
+    `export const WEAR = ${json(wearRefs)};`,
+    `export const EXACT = ${json(exactRefs)};`,
+    '// Typing without a redraw: per shape, down and up: [base frame, accessories that clash, [label, runs of frame 0, runs of frame 1]…] or null.',
+    `export const HANDS = ${json(handRefs)};`,
+    '// Characters and accessories of packs read while the mod runs: per rig ("char", "person-<h>"), anchor ("none", "head"…) and key,',
+    '// the plugin\'s paint order: [0, body frame] | [1, part (PARTS), mirror, cx, dy] | [2, accessory view (VIEWS), mirror, cx, dy] (tools/office-art/rig.ts).',
+    `export const PARTS = ${json(PART_NAMES)};`,
+    `export const VIEWS = ${json(VIEWS)};`,
+    `export const RIG = ${json(rigRefs)};`,
+    '// sig: a hash of the pack\'s own JSON of it, so a pack that changes a built-in one is drawn from the pack (art/looks.js addPack).',
+    `export const CHARACTERS = ${json(characters.map((c) => ({ id: c.id, name: c.name, group: c.group, pack: c.pack, coats: c.coats, sig: rawSig.get(c.id) })))};`,
+    `export const ACCESSORIES = ${json(wears.map((w) => ({ id: w.id, name: w.name, anchor: w.anchor, sig: rawSig.get(`acc:${w.id}`) })))};`,
+    '',
+  ].join('\n'))
+
+  const picRows = pics.pics.map((p) => [p.ox, p.oy, p.w, p.h, ...flat(p.layers)])
+  files.set('art/data/things.js', [
+    head.trimEnd(),
+    '// Every picture other than figures: [ox, oy, w, h, then mask, x, y, label per layer].',
+    `export const PICS = ${json(picRows)};`,
+    '// Names → PICS: thing/<type>|<w>x<h>|<facing>|<variant>|<state>/<frame>, papers/…, floor/…, wall/…, door/…,',
+    '// screen/<kind>/<w>x<h>[l]/<frame>, bubble/…, placard/…, cloud/…, flag, envelope, glyph/<ch>, clock/<h>.<m>, notice/signs, animal/….',
+    `export const NAMES = ${json(pics.names)};`,
+    '// Furniture types: size, mount, the state flags they look at, facings, sizes drawn, built-in variants, frames per picture.',
+    `export const TYPES = ${json(thingData.types)};`,
+    `export const FLAGS = ${json(Object.fromEntries(Object.keys(thingData.types).map((t) => [t, flagsOf(t)])))};`,
+    '// Decor variants of the skin packs office-plus and lights (their own picture: `base` or `sprite`).',
+    `export const PACKS = ${json(thingData.packs)};`,
+    '// Whole pictures in sprites/<name>.svg: <theme>|<type>|<w>x<h>|<facing>|<variant>|<state>|<frame>.',
+    `export const IMAGES = ${json(images)};`,
+    `export const IMAGE_FRAMES = ${IMAGE_FRAMES};`,
+    `export const FLOORS = ${json(tileData.floors)};`,
+    `export const WALLS = ${json(tileData.walls)};`,
+    `export const SCREENS = ${json(screenData)};`,
+    `export const CLOUDS = ${json(CLOUD_ICONS)};`,
+    '// The 3 × 5 font: each glyph\'s width (a pixel between letters).',
+    `export const GLYPH_W = ${json(Object.fromEntries(FONT_CHARS.map((c) => [c, textWidth(c)])))};`,
+    '',
+  ].join('\n'))
+
+  files.set('art/data/animals.js', [head.trimEnd(), `export const ANIMALS = ${json(animalData)};`, ''].join('\n'))
+
+  files.set('art/data/palette.js', [
+    head.trimEnd(),
+    `export const BASE = ${json(BASE_PALETTE)};`,
+    `export const THEMES = ${json(themes)};`,
+    `export const PHASES = ${json(PHASES)};`,
+    `export const SKINS = ${json(SKINS)};`,
+    `export const HAIRS = ${json(HAIRS)};`,
+    `export const SHIRTS = ${json(SHIRTS)};`,
+    `export const PANTS = ${json(PANTS)};`,
+    `export const HAIR_STYLES = ${json(HAIR_STYLES)};`,
+    `export const BUILTIN = ${json(builtinVariants())};`,
+    `export const LIGHTS = ${json(LIGHT_SPECS)};`,
+    `export const VARIANT_LIGHT = ${json(VARIANT_LIGHT)};`,
+    `export const GLOW_COLORS = ${json([...GLOW_COLORS])};`,
+    '',
+  ].join('\n'))
+
+  // Labels are known now.
+  files.set('art/data/atlas.js', files.get('art/data/atlas.js')!.replace('__LABELS__', json(labels)))
+
+  const report = {
+    characters: characters.length,
+    accessories: wears.length,
+    figurePictures: Object.values(fig.shapes).reduce((n, s) => n + s.frames.length, 0),
+    masks: atlas.masks.length,
+    atlases: atlas.sizes.length,
+    pictures: pics.pics.length,
+    images: imageNames.size,
+    exact: Object.keys(fig.exact).length,
+  }
+  const sheet = () => sheets({ fig, characters, wears, pics, labels: resolveSample })
+  return { files, report, sheet }
 }
 
-const want = new Map<string, string>([...sprites].map(([name, s]) => [`${name}.svg`, svg(s)]))
-const args = process.argv.slice(2)
-if (args[0] === '--check') {
-  const have = existsSync(OUT) ? readdirSync(OUT).filter((f) => f.endsWith('.svg')) : []
-  const stale = [...want].filter(([f, text]) => !existsSync(join(OUT, f)) || readFileSync(join(OUT, f), 'utf8') !== text).map(([f]) => f)
-  const extra = have.filter((f) => !want.has(f))
-  const manifestStale = !existsSync(MANIFEST) || readFileSync(MANIFEST, 'utf8') !== manifest()
-  if (stale.length || extra.length || manifestStale) {
-    console.error(`office sprites are out of date: ${[...stale, ...extra, ...(manifestStale ? ['art/sprites.js'] : [])].join(', ')}; run bun tools/office-art/build.ts`)
-    process.exit(1)
+/** Colours for the contact sheets: the day palette, a sample look and each coat's first colours. */
+function resolveSample(l: Label, coat?: Record<string, string>): string | null {
+  return resolve(l, { palette: BASE_PALETTE as never, look: { skin: SKINS[0], hair: HAIRS[1], shirt: SHIRTS[0][0], shade: SHIRTS[0][1], pants: PANTS[0], state: '#58b85c', color: '#e05a4f', beyond: '#8e909b' }, coat })
+}
+
+/** Sizes of everything under the mod as it would be with `files` written over it. */
+export function modBytes(files: Map<string, string>): number {
+  let total = 0
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name)
+      const rel = relative(MOD, p)
+      if (statSync(p).isDirectory()) walk(p)
+      else if (!isOurs(rel)) total += statSync(p).size
+    }
   }
-  console.log(`office sprites: ${want.size} up to date`)
-} else {
-  rmSync(OUT, { recursive: true, force: true })
-  mkdirSync(OUT, { recursive: true })
-  mkdirSync(dirname(MANIFEST), { recursive: true })
-  for (const [f, text] of want) writeFileSync(join(OUT, f), text)
-  writeFileSync(MANIFEST, manifest())
-  console.log(`office sprites: wrote ${want.size}`)
-  const at = args.indexOf('--sheet')
-  if (at >= 0) writeFileSync(args[at + 1], sheet([...sprites.values()], 4, '#2b2f3a', 16))
+  walk(MOD)
+  for (const text of files.values()) total += Buffer.byteLength(text)
+  return total
+}
+
+/** What the build owns (and replaces whole): sprites/ and art/data/, and art/sprites.js. */
+const isOurs = (rel: string) => rel.startsWith('sprites/') || rel.startsWith('art/data/') || rel === 'art/sprites.js'
+
+function owned(): string[] {
+  const out: string[] = []
+  for (const dir of ['sprites', 'art/data']) {
+    const walk = (d: string) => {
+      if (!existsSync(d)) return
+      for (const name of readdirSync(d)) {
+        const p = join(d, name)
+        if (statSync(p).isDirectory()) walk(p)
+        else out.push(relative(MOD, p))
+      }
+    }
+    walk(join(MOD, dir))
+  }
+  if (existsSync(join(MOD, 'art/sprites.js'))) out.push('art/sprites.js')
+  return out
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2)
+  const { files, report, sheet } = await build()
+  const bytes = modBytes(files)
+  if (args[0] === '--check') {
+    const stale = [...files].filter(([f, text]) => !existsSync(join(MOD, f)) || readFileSync(join(MOD, f), 'utf8') !== text).map(([f]) => f)
+    const extra = owned().filter((f) => !files.has(f))
+    if (stale.length || extra.length) {
+      console.error(`office art is out of date (${[...stale, ...extra].slice(0, 8).join(', ')}${stale.length + extra.length > 8 ? ', …' : ''}): run bun tools/office-art/build.ts`)
+      process.exit(1)
+    }
+    if (bytes > BUDGET) {
+      console.error(`the office mod weighs ${bytes} bytes, over its ${BUDGET}`)
+      process.exit(1)
+    }
+    console.log(`office art: ${files.size} files up to date, mod ${(bytes / 1024 / 1024).toFixed(2)} MB of ${BUDGET / 1024 / 1024}`)
+  } else {
+    rmSync(join(MOD, 'sprites'), { recursive: true, force: true })
+    for (const dir of ['art/data']) rmSync(join(MOD, dir), { recursive: true, force: true })
+    for (const [f, text] of files) {
+      mkdirSync(dirname(join(MOD, f)), { recursive: true })
+      writeFileSync(join(MOD, f), text)
+    }
+    console.log(`office art: wrote ${files.size} files, mod ${(bytes / 1024 / 1024).toFixed(2)} MB of ${BUDGET / 1024 / 1024}`, report)
+    const at = args.indexOf('--sheet')
+    if (at >= 0) {
+      mkdirSync(args[at + 1], { recursive: true })
+      for (const [name, png] of sheet()) writeFileSync(join(args[at + 1], name), png)
+    }
+  }
 }
