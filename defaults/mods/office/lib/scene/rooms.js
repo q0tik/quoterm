@@ -129,10 +129,20 @@ export function parseMask(text) {
 /** A grid of colours (null clear), w × h art px. */
 const grid = (w, h) => ({ w, h, px: new Array(w * h).fill(null) });
 
+/** Every atlas the art has, read once before the first picture: painting
+ *  is then one plain loop, not a wait per layer. */
+let allMasks = null;
+const ready = new Map();
+async function loadMasks() {
+  allMasks ??= Promise.all(Object.keys(S.ATLAS ?? {}).map(async (a) => ready.set(a, await mask(a))));
+  return allMasks;
+}
+
 /** Lays layers (art.js `{ a, x, y, w, h, sx, sy, c }`) on a grid at (ox, oy). */
-async function lay(g, layers, ox, oy) {
+function lay(g, layers, ox, oy) {
   for (const l of layers ?? []) {
-    const m = await mask(l.a);
+    const m = ready.get(l.a);
+    if (!m) continue;
     for (let y = 0; y < l.h; y += 1) {
       const gy = oy + l.y + y;
       if (gy < 0 || gy >= g.h) continue;
@@ -148,14 +158,15 @@ async function lay(g, layers, ox, oy) {
 const tileLayers = (t) => (Array.isArray(t) ? t : t?.layers ?? []);
 
 async function paint(part, name, theme, variant) {
+  await loadMasks();
   if (part === "floor") {
     const g = grid(PATCH * T, PATCH * T);
-    for (let ty = 0; ty < PATCH; ty += 1) for (let tx = 0; tx < PATCH; tx += 1) await lay(g, tileLayers(art.floor(name, tx, ty, theme, variant)), tx * T, ty * T);
+    for (let ty = 0; ty < PATCH; ty += 1) for (let tx = 0; tx < PATCH; tx += 1) lay(g, tileLayers(art.floor(name, tx, ty, theme, variant)), tx * T, ty * T);
     return g;
   }
   if (part === "wall") {
     const g = grid(16 * T, T);
-    for (let t = 0; t < 16; t += 1) await lay(g, tileLayers(art.wall(name, t, theme, variant)), t * T, 0);
+    for (let t = 0; t < 16; t += 1) lay(g, tileLayers(art.wall(name, t, theme, variant)), t * T, 0);
     return g;
   }
   // The shell: walls in the map's styles (a room's walls in its own), doors over the floor below.
@@ -173,15 +184,15 @@ async function paint(part, name, theme, variant) {
     if (tile === "wall") {
       if (tileAt(tx, ty + 1) === "floor") {
         const below = WORLD.roomAt[(ty + 1) * WORLD.width + tx];
-        await lay(g, tileLayers(art.wall((below && styleOf.get(below)) || "plain", tx, theme)), ox, oy);
+        lay(g, tileLayers(art.wall((below && styleOf.get(below)) || "plain", tx, theme)), ox, oy);
       } else {
-        await lay(g, tileLayers(art.wallCap(tileAt(tx, ty - 1) === "floor", tileAt(tx + 1, ty) === "floor", tileAt(tx - 1, ty) === "floor", theme)), ox, oy);
+        lay(g, tileLayers(art.wallCap(tileAt(tx, ty - 1) === "floor", tileAt(tx + 1, ty) === "floor", tileAt(tx - 1, ty) === "floor", theme)), ox, oy);
       }
     } else if (tile === "door") {
       const door = WORLD.doors.find((d) => d.x === tx && d.y === ty);
       const fi = door?.orientation === "v" ? ty * WORLD.width + tx - 1 : (ty + 1) * WORLD.width + tx;
-      await lay(g, tileLayers(art.floor(WORLD.floors[fi] ?? "concrete", tx, ty, theme)), ox, oy);
-      await lay(g, tileLayers(art.door(door?.orientation ?? "h", !!door?.owner, theme)), ox, oy);
+      lay(g, tileLayers(art.floor(WORLD.floors[fi] ?? "concrete", tx, ty, theme)), ox, oy);
+      lay(g, tileLayers(art.door(door?.orientation ?? "h", !!door?.owner, theme)), ox, oy);
     }
   }
   return g;
@@ -226,6 +237,8 @@ export function shellPieces() {
 export function resetRooms() {
   made.clear();
   masks.clear();
+  ready.clear();
+  allMasks = null;
   listed = null;
 }
 
