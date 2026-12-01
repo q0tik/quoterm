@@ -309,6 +309,12 @@ export class Scene {
         next.notify();
         // The part views draw the rooms' pictures too: a picture ready is theirs to draw.
         for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) next.notify(v);
+        // A piece just made is drawn under the picture it replaces until the app has read it: again then.
+        const left = rooms.warmLeft();
+        if (left > 0 && next.sleep) {
+          await next.sleep(left);
+          for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) next.notify(v);
+        }
       }
     });
   }

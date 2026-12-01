@@ -160,8 +160,14 @@ test("zoom: closer up a room's picture is drawn in pieces made at the zoom, not 
   assert.equal(first[0].path, pic, "nothing missing while the pieces are made");
   for (let i = 0; i < 50; i += 1) {
     await new Promise((r) => setTimeout(r, 10));
-    if (V.picture(pic, 0, 0, P, P, 8, vis).every((el) => nodeOf(el).args[0] !== pic)) break;
+    if (V.picture(pic, 0, 0, P, P, 8, vis).some((el) => nodeOf(el).args[0] !== pic)) break;
   }
+  // Just made: under the picture until the app has read it, then alone.
+  const fresh = V.picture(pic, 0, 0, P, P, 8, vis).map(edges);
+  const over = fresh.findIndex((e) => e.path === pic);
+  assert.ok(over > 0 && fresh.slice(0, over).every((e) => /@8x-/.test(e.path)), `a new piece under the picture, not instead of it: ${JSON.stringify(fresh.map((e) => e.path))}`);
+  await new Promise((r) => setTimeout(r, rooms.WARM_MS + 20));
+  assert.equal(rooms.warmLeft(), 0);
   const close = V.picture(pic, 0, 0, P, P, 8, vis).map(edges);
   assert.ok(close.length >= 1 && close.every((e) => e.path !== pic && /@8x-/.test(e.path)), JSON.stringify(close.map((e) => e.path)));
   for (const e of close) {

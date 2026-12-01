@@ -123,13 +123,14 @@ function layers(list, s) {
  * of 1 the picture itself: image() rasterizes it at twice its size, sharp enough. Closer, it
  * would be stretched smoothly (a blur, and seams at its edges): the pieces of it on screen
  * (`vis`, art px of the box) instead, each made at the zoom (rooms.piece), and the picture
- * itself under them while one is being made, so nothing is ever missing.
+ * itself with them while one is being made or read (a new one under it), so nothing is ever missing.
  */
 export function picture(pic, x, y, w, h, s, vis) {
   const whole = () => image(pic).absolute().left(px(x * s)).top(px(y * s)).w(px((x + w) * s) - px(x * s)).h(px((y + h) * s) - px(y * s));
   if (s <= 1 || !vis) return [whole()];
   const q = Math.max(T, Math.floor(rooms.MAX_SIDE / s / T) * T);
   const out = [];
+  const cold = [];
   let missing = false;
   for (let py = 0; py < h; py += q) {
     for (let qx = 0; qx < w; qx += q) {
@@ -141,10 +142,15 @@ export function picture(pic, x, y, w, h, s, vis) {
         missing = true;
         continue;
       }
-      out.push(image(path).absolute().left(px((x + qx) * s)).top(px((y + py) * s)).w(px((x + qx + pw) * s) - px((x + qx) * s)).h(px((y + py + ph) * s) - px((y + py) * s)));
+      const el = image(path).absolute().left(px((x + qx) * s)).top(px((y + py) * s)).w(px((x + qx + pw) * s) - px((x + qx) * s)).h(px((y + py + ph) * s) - px((y + py) * s));
+      if (rooms.warm(path)) out.push(el);
+      else {
+        cold.push(el);
+        missing = true;
+      }
     }
   }
-  return missing ? [whole(), ...out] : out;
+  return missing ? [...cold, whole(), ...out] : out;
 }
 
 /** A room's floor: its kind's patch, repeated on the building's grid, cut to the room (what is on screen of it). */

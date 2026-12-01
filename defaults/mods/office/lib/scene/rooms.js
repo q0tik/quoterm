@@ -27,6 +27,9 @@ export const CHUNK = 16;
 export const PATCH = 8;
 /** A picture made for a zoom is no bigger than this a side (px; the app rasterizes it at twice that). */
 export const MAX_SIDE = 512;
+/** The app reads a new picture's file while it draws: until then nothing shows where it is. A
+ *  piece just made is drawn under the picture it replaces this long first (warm()). */
+export const WARM_MS = 300;
 
 const cacheDir = () => `${appHome()}/.office/cache/rooms`;
 const made = new Map();
@@ -36,6 +39,7 @@ const masks = new Map();
 /** What each picture shows (its key's parts), and its painted grid (once a session, for its pieces). */
 const asked = new Map();
 const grids = new Map();
+const readyAt = new Map();
 
 /** `fn()` when a picture asked for is ready. */
 export function onReady(fn) {
@@ -110,6 +114,7 @@ export function piece(path, scale, x, y, w, h) {
   if (typeof have === "string") return have;
   if (!have) made.set(key, makePiece(key, base, scale, x, y, w, h).then((p) => {
     made.set(key, p);
+    readyAt.set(key, Date.now());
     for (const fn of [...listeners]) fn();
     return p;
   }, (e) => {
@@ -118,6 +123,23 @@ export function piece(path, scale, x, y, w, h) {
     return null;
   }));
   return null;
+}
+
+/** Whether a piece has been drawn long enough for the app to have read it (see WARM_MS). */
+export function warm(path) {
+  const t = readyAt.get(keyOfPath(path));
+  return t == null || Date.now() - t >= WARM_MS;
+}
+
+/** How long until the last piece made is warm (0: none waits); the scene draws again then. */
+export function warmLeft() {
+  const now = Date.now();
+  let most = 0;
+  for (const [key, t] of readyAt) {
+    if (now - t >= WARM_MS) readyAt.delete(key);
+    else most = Math.max(most, t + WARM_MS - now);
+  }
+  return most;
 }
 
 async function makePiece(key, base, scale, x, y, w, h) {
@@ -314,6 +336,7 @@ export function resetRooms() {
   made.clear();
   asked.clear();
   grids.clear();
+  readyAt.clear();
   masks.clear();
   ready.clear();
   allMasks = null;
