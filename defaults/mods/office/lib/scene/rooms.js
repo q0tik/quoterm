@@ -7,7 +7,8 @@
 // and drawn with image(). A key names what went into it, so a change of map,
 // theme or variant makes a new picture and an old one is never wrong.
 //
-//   picture(part, name, theme, variant) → the picture's path, or null while
+//   picture(part, name, theme, variant) → the picture's path for image()
+//   (relative to the app's folder: .office/cache/rooms/<key>.svg), or null while
 //   it is being made (onReady tells when to draw again).
 //   part: "shell" (name "shell-<cx>-<cy>"), "floor" (a floor kind), "wall" (a style).
 //   theme: "day" | "loft" | a pack's theme object ({ id, palette, floors }).
@@ -73,20 +74,23 @@ export function picture(part, name, theme = "day", variant = undefined) {
   return null;
 }
 
+/** The picture as image() finds it: relative to the app's folder (as bots' avatars, .office/avatars). */
+const relative = (key) => `.office/cache/rooms/${key}.svg`;
+
 async function make(key, part, name, theme, variant) {
   const dir = cacheDir();
   const path = `${dir}/${key}.svg`;
   if (!listed) {
     listed = exec("sh", ["-c", 'mkdir -p "$1" && ls "$1"', "sh", dir]).then((r) => new Set(String(r?.stdout ?? "").split("\n").filter(Boolean))).catch(() => new Set());
   }
-  if ((await listed).has(`${key}.svg`)) return path;
+  if ((await listed).has(`${key}.svg`)) return relative(key);
   const grid = await paint(part, name, theme, variant);
   try {
     await writeTextFile(path, svg(grid), null);
   } catch {
     // Made by another copy meanwhile: the same picture.
   }
-  return path;
+  return relative(key);
 }
 
 // ---- painting from the art's masks

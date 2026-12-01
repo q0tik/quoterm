@@ -274,9 +274,9 @@ test("the rooms' pictures are made while the app runs, from the art's masks, onc
   assert.equal(rooms.picture("floor", "wood", "day"), null, "not made yet: nothing drawn, no wait");
   await new Promise((r) => setTimeout(r, 50));
   const path = rooms.picture("floor", "wood", "day");
-  assert.match(path, /^\/home\/me\/\.config\/quoterm\/\.office\/cache\/rooms\/floor-wood-day-.*\.svg$/);
+  assert.match(path, /^\.office\/cache\/rooms\/floor-wood-day-.*\.svg$/, "relative to the app's folder: image() finds it there");
   assert.ok(ready >= 1, "the copies are told to draw again");
-  const svg = host.files[path];
+  const svg = host.files[`/home/me/.config/quoterm/${path}`];
   assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="128" height="128"/);
   // The patch's top-left pixel is the colour the art's floor tile puts there.
   const tile = art.floor("wood", 0, 0, "day");
