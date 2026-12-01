@@ -244,6 +244,14 @@ test("M10: a core without items: the bar shows nothing, the window says so", asy
   assert.ok(texts(w.draw()).includes("This core has no items."));
 });
 
+test("an empty window says who adds items, without a command line", async () => {
+  fresh();
+  const w = await start({ overlay: "mod-items" });
+  const words = texts(w.draw()).join("\n");
+  assert.ok(words.includes("No items yet. Your bots add them, or add one from a bot's card."), words);
+  for (const cli of ["qc", "hc", "item add"]) assert.ok(!words.includes(cli), `no "${cli}" in the empty window`);
+});
+
 test("M11: a notification's items.open-i2 opens the window on that item; an open window switches itself", async () => {
   const core = fresh();
   core.add({ title: "One", status: "in-progress" });

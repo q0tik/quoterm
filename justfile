@@ -44,7 +44,7 @@ build:
 
 # QUOTERM: the shipped `limits` mod's own tests (Node 22.15 or newer).
 test-mods:
-    node --test --test-concurrency=4 "tests/mods/limits/*.test.js" "tests/mods/accounts/*.test.js" "tests/mods/mail/*.test.js" "tests/mods/items/*.test.js" "tests/mods/bots/*.test.js" "tests/mods/bots/avatar/*.test.js" "tests/mods/office/*.test.js"
+    node --test --test-concurrency=4 "tests/mods/limits/*.test.js" "tests/mods/accounts/*.test.js" "tests/mods/mail/*.test.js" "tests/mods/items/*.test.js" "tests/mods/bots/*.test.js" "tests/mods/bots/avatar/*.test.js" "tests/mods/office/*.test.js" "tests/mods/workspace-status/*.test.js"
     # The office's art: built from Pixel Office's sources byte for byte, within 3 MB, drawn as the plugin draws it.
     "$(command -v bun || echo ~/.bun/bin/bun)" tools/office-art/build.ts --check
     "$(command -v bun || echo ~/.bun/bin/bun)" test tools/office-art

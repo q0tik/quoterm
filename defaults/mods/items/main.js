@@ -52,9 +52,6 @@ export function refusal(r) {
 }
 
 export default class Items extends View {
-  /** The core's command as people type it here (`qc`, or `hc` for an older core). */
-  get cli() { return core.cli(); }
-
   init(_props, cx) {
     const p = props() ?? {};
     this.inWindow = Boolean(p.overlay);
