@@ -2,7 +2,8 @@
 // left above the projects (as in Orca) or as a tab at the top right, beside
 // Files and Changes. The choice is the bots mod's shared "quoterm.bots"
 // ({ enabled, place }); this page writes it and moves the panel at once with
-// layout commands. bots/place.js is an exact copy of the mod's lib/place.js
+// layout commands. Bringing bots over from Orca starts here only (the bots
+// mod's bots.import opens its window). bots/place.js is an exact copy of the mod's lib/place.js
 // (a mod imports only its own files); a test fails when they drift apart.
 
 import { div, svg } from "gpui-kit";
@@ -90,5 +91,13 @@ export function botsSection(view, t, _cx) {
           ),
       ),
     )
-    .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("A bot is an agent with a name, a soul and a memory. Bring yours over from Orca with Import in the Bots panel; agents without a name stay in the Agents list."));
+    .child(
+      view.row(
+        t,
+        "Bring bots over from Orca",
+        "Copies Orca's bots (soul, memory, skills, avatar) into new bots here; Orca's own stay as they are.",
+        view.button(t, "st-bots-import", "Bring over…", () => run("bots.import")),
+      ),
+    )
+    .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("A bot is an agent with a name, a soul and a memory; agents without a name stay in the Agents list."));
 }

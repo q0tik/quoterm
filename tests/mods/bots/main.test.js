@@ -77,18 +77,24 @@ test("folding a bot hides its conversations and helpers, and is kept", () => {
   assert.ok(byId(copy("left").tree(), "bot-cto") && byId(copy("left").tree(), "bot-thread-th1") === null, "a new copy keeps it folded");
 });
 
-test("no bots: a short line and Import from Orca, no CLI commands anywhere", async () => {
+test("no bots: a short line and New bot, no Import from Orca and no CLI commands anywhere", async () => {
   host.terminals = [term("t3")];
   const t = copy("left").tree();
   const words = texts(t).join(" ");
   assert.match(words, /No bots yet/);
   assert.doesNotMatch(words, /\bhc\b|\bqc\b|--name|templates/, words);
-  const cx = fakeCx();
-  byId(t, "bots-empty-import").handlers.on_click({}, cx);
-  await Promise.all(cx.pending);
-  assert.equal(host.overlays.at(-1).key, "bots-import");
+  assert.doesNotMatch(words, /Orca|Import/, words);
+  assert.equal(byId(t, "bots-empty-import"), null);
+  assert.ok(byId(t, "bots-empty-new"));
   const settings = texts(section()).join(" ");
   assert.doesNotMatch(settings, /\bhc\b|\bqc\b|--name|templates/, settings);
+});
+
+test("the panel's header has New bot and Settings, not Import from Orca", () => {
+  const t = copy("left").tree();
+  assert.ok(byId(t, "bots-new") && byId(t, "bots-settings"));
+  assert.equal(byId(t, "bots-import"), null);
+  assert.doesNotMatch(JSON.stringify(t), /Orca|import\.svg/);
 });
 
 test("the narrow sidebar shows an icon and status per bot", () => {
@@ -140,6 +146,7 @@ test("a change of the choice moves the panel without a restart", () => {
 const VIEW = {
   heading: (_t, text) => ({ kind: "heading", args: [text], calls: [] }),
   row: (_t, title, about, control) => ({ kind: "row", args: [title, about], calls: [["child", [nodeOf(control) ?? control]]] }),
+  button: (_t, id, label, onClick) => ({ kind: "div", id, args: [], calls: [["child", [label]]], handlers: { on_click: onClick } }),
   toggle: (_t, id, on, onClick) => ({ kind: "toggle", id, on, args: [], calls: [], handlers: { on_click: onClick } }),
 };
 const section = () => nodeOf(botsSection(VIEW, {}, fakeCx()));
@@ -180,4 +187,13 @@ test("Settings → Bots: a layout without the place says how to add it", () => {
   assert.ok(byId(section(), "st-bots-missing"));
   host.shared["quoterm.bots"] = { enabled: false };
   assert.equal(byId(section(), "st-bots-missing"), null, "off needs no place");
+});
+
+test("Settings → Bots: importing from Orca lives here, and opens the import window", () => {
+  const t = section();
+  const go = byId(t, "st-bots-import");
+  assert.ok(go, "a row to bring bots over from Orca");
+  assert.match(texts(t).join(" "), /from Orca/);
+  click(go);
+  assert.deepEqual(host.runs, [["bots.import", undefined]]);
 });
