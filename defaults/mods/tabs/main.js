@@ -132,7 +132,10 @@ export default class Tabs extends View {
     // QUOTERM: the bots panel's tab, when Settings → Bots puts it at the top right.
     const bots = shared("quoterm.bots");
     const botsRight = Boolean(find(root, "bots-panel")) && bots?.enabled !== false && bots?.place === "right";
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(botsRight ? ["bots-panel"] : [])];
+    // QUOTERM: the office's tab, when Settings → Office puts it at the top right.
+    const office = shared("quoterm.office");
+    const officeRight = Boolean(find(root, "office-panel")) && office?.enabled !== false && office?.place === "right";
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(botsRight ? ["bots-panel"] : []), ...(officeRight ? ["office-panel"] : [])];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -154,6 +157,7 @@ export default class Tabs extends View {
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .when(botsRight, el => el.child(panelButton("bots-panel", "Bots", "mods/bots/bot.svg")))
+      .when(officeRight, el => el.child(panelButton("office-panel", "Office", "mods/office/office.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
