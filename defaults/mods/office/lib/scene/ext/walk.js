@@ -19,8 +19,8 @@ import { T } from "../world.js";
 /** Between waves, never sooner than this between two looks (the CPU rule: one every 2–4 s). */
 export const STEP_MIN_MS = 2000;
 /** How often a wave of walks starts, and how long one lasts at most. */
-export const WAVE_EVERY_MS = 40000;
-export const WAVE_MS = 2000;
+export const WAVE_EVERY_MS = 45000;
+export const WAVE_MS = 1500;
 
 const into = (t) => ((t % WAVE_EVERY_MS) + WAVE_EVERY_MS) % WAVE_EVERY_MS;
 /** Whether `t` is inside a wave. */

@@ -441,10 +441,11 @@ test("animals: every move is a straight glide over floor, never through a wall",
       const i = s.walk.i;
       const was = seen.get(s.id);
       if (was && was.walk === s.walk && was.i !== i) {
-        const a = s.walk.legs[was.i];
+        // The first leg starts where it stood (walk.from); from a perch it hops down first.
+        const a = was.i < 0 ? { ...s.walk.from, dy: s.walk.legs[0].dy } : s.walk.legs[was.i];
         const b = s.walk.legs[i];
         assert.equal(i, was.i + 1, "one leg at a time");
-        if (a.dy === 0 && b.dy === 0) for (const t of crossed(a, b)) assert.ok(W.walkable(t.x, t.y, true), `${s.id} through ${t.x},${t.y}`);
+        if (a.dy === 0 && b.dy === 0 && (was.i >= 0 || W.walkable(a.x, a.y, true))) for (const t of crossed(a, b)) assert.ok(W.walkable(t.x, t.y, true), `${s.id} through ${t.x},${t.y}`);
       }
       seen.set(s.id, { walk: s.walk, i });
     }
