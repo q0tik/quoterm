@@ -323,3 +323,21 @@ test("the map is read from the person's folder, else the plugin's own; a change 
   assert.equal(config.version(), 1);
   W.useMap(BUILTIN_MAP);
 });
+
+test("skin packs are read while the app runs: the plugin's built-in ones and the person's; their characters reach the art", async () => {
+  resetHost();
+  const { loadPacks, packs } = await import("../../../defaults/mods/office/lib/scene/packs.js");
+  const art = await import("../../../defaults/mods/office/lib/scene/art.js");
+  const robots = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/packs/skins/robots.json", import.meta.url), "utf8"));
+  // The person's own pack, in the plugin's format: one character of the robots', renamed.
+  const mine = { ...robots, id: "mine", name: "Mine", characters: [{ ...robots.characters[0], id: "tin-man", name: "Tin man" }] };
+  delete mine.accessories;
+  host.files["/home/me/.config/quoterm/office/skins/index.json"] = JSON.stringify(["mine.json"]);
+  host.files["/home/me/.config/quoterm/office/skins/mine.json"] = JSON.stringify(mine);
+  const list = await loadPacks();
+  assert.ok(list.some((p) => p.id === "robots" && p.from === "builtin"), "the built-in packs");
+  assert.ok(list.some((p) => p.id === "mine" && p.from === "user"), "and the person's");
+  assert.equal(packs(), list);
+  assert.ok(art.packLooks().characters.some((c) => c.id === "mine:tin-man"), "its character is the art's now");
+  assert.ok(art.figure({ character: "mine:tin-man" }, "stand", "down", 0).length > 0, "and is drawn");
+});

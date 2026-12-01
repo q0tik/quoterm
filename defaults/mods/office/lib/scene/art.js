@@ -95,5 +95,5 @@ export function mark(name, color = undefined, theme = "day") {
 // Everything else the extensions use, as art/*.js gives it.
 export const { floor, wall, wallCap, door, screen, screenRects, SCREEN_FRAMES, text, textWidth, clockHands, noticeNumbers, variantsFor, variantOf, floorKinds, wallStyles, FURNITURE } = Things;
 export const { light, color, palette, phaseAt, nightWindow, windowOps, WINDOW_COLOR, solid, THEMES, PHASES } = Pal;
-export const { LOOK_OPTIONS, defaultLook, lookColors, POSES } = Looks;
+export const { LOOK_OPTIONS, defaultLook, lookColors, POSES, typeHands, addPack, characterOf, accessoryOf, packLooks } = Looks;
 export const { ANIMALS } = Animals;

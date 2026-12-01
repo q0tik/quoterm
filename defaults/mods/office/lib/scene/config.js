@@ -88,6 +88,9 @@ export async function readJson(rel) {
   return builtin ?? { value: null, from: null, path: null, error: null };
 }
 
+/** Only the built-in file (Pixel Office's own). */
+export const readBuiltinJson = async (rel) => parse(await text(`${builtinDir()}/${rel}`), `${builtinDir()}/${rel}`, "builtin");
+
 /** Only the person's file (null when there is none). */
 export const readUserJson = async (rel) => parse(await text(`${officeDir()}/${rel}`), `${officeDir()}/${rel}`, "user");
 

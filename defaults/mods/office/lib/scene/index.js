@@ -16,6 +16,7 @@ import { CameraInput, clampCamera, fitCamera } from "./camera.js";
 import { ERRORS, SIZE, WORLD, load } from "./world.js";
 import * as config from "./config.js";
 import * as rooms from "./rooms.js";
+import { loadPacks } from "./packs.js";
 import { stripLayout } from "./strip.js";
 import { assignDesks, placePeople } from "./people.js";
 import { buildingNodes } from "./building.js";
@@ -30,11 +31,11 @@ export const WALK_MS = 900;
 let loading = null;
 const wakers = new Set();
 const wakeAll = () => { for (const w of [...wakers]) w(); };
-config.onReload(() => { loading = load().then(wakeAll, wakeAll); });
+config.onReload(() => { loading = Promise.all([load(), loadPacks()]).then(wakeAll, wakeAll); });
 rooms.onReady(wakeAll);
 /** Reads the map once (the first copy to draw asks; the rest wait for the same). */
 export function ensureWorld() {
-  loading ??= load().then(wakeAll, wakeAll);
+  loading ??= Promise.all([load(), loadPacks()]).then(wakeAll, wakeAll);
   return loading;
 }
 
