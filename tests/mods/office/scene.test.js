@@ -347,3 +347,24 @@ test("skin packs are read while the app runs: the plugin's built-in ones and the
   assert.ok(art.packLooks().characters.some((c) => c.id === "mine:tin-man"), "its character is the art's now");
   assert.ok(art.figure({ character: "mine:tin-man" }, "stand", "down", 0).layers.length > 0, "and is drawn");
 });
+
+test("a folder made after the start is read as it appears: what was put in it before the watch began counts", async () => {
+  resetHost();
+  const config = await import("../../../defaults/mods/office/lib/scene/config.js");
+  config.resetConfig();
+  const seen = [];
+  config.onReload((v) => seen.push(v));
+  // No folder: the watch rejects; the folder appears later (test -d answers 0).
+  let made = false;
+  host.watchReject = true;
+  host.exec = async (cmd, args) => (cmd === "test" ? { code: made ? 0 : 1, stdout: "", stderr: "" } : { code: 0, stdout: "", stderr: "" });
+  const cx = fakeCx();
+  cx.sleep = async () => { await new Promise((r) => setTimeout(r, 1)); };
+  config.watch(cx);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, [], "nothing yet");
+  made = true;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(seen.length >= 1, "read once the folder is there");
+  host.watchReject = false;
+});

@@ -9,7 +9,10 @@
 // folder (or `office.reload`) bumps `version()` and calls everyone who asked
 // with `onReload`. Extensions read their files with `readJson` and keep
 // nothing of their own watching.
-import { appHome, readTextFile, watchFolder, writeTextFile } from "herdr";
+import { appHome, exec, readTextFile, watchFolder, writeTextFile } from "herdr";
+
+/** How often to look for the person's folder while there is none. */
+export const FOLDER_LOOK_MS = 5000;
 
 /** The person's office folder. */
 export const officeDir = () => `${appHome()}/office`;
@@ -47,9 +50,14 @@ export function watch(cx) {
       try {
         changed = await watchFolder(officeDir());
       } catch {
-        // No folder yet: look again in a while (making one starts the watch).
-        await next.sleep(15000);
-        changed = null;
+        // No folder yet: look again in a while. When it appears, what was put
+        // in it before the watch began is read at once.
+        await next.sleep(FOLDER_LOOK_MS);
+        const r = await exec("test", ["-d", officeDir()]).catch(() => null);
+        if (r?.code === 0) {
+          reload();
+          next.notify();
+        }
         continue;
       }
       if (changed?.length) {

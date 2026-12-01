@@ -90,6 +90,7 @@ export const writeTextFile = async (path, text, expected) => {
   return null;
 };
 export const watchFolder = (path) => {
+  if (host.watchReject) return Promise.reject(new Error("no such folder"));
   let cancel;
   const p = new Promise((resolve) => { cancel = () => resolve([]); host.watches.push({ path, fire: (paths) => resolve(paths) }); });
   p.cancel = cancel;
