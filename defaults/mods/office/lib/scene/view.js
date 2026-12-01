@@ -55,7 +55,8 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
   if (live && n.glide) el = el.transition("left", { duration: n.glide, easing: "linear" }).transition("top", { duration: n.glide, easing: "linear" });
   const tip = on.tooltip?.(n);
   if (tip) el = el.tooltip(tip);
-  if (on.click && on.clickable?.(n)) el = el.cursor_pointer().on_click((_e, cx) => on.click(n, cx));
+  if (typeof n.click === "function") el = el.cursor_pointer().on_click((_e, cx) => n.click(cx));
+  else if (on.click && on.clickable?.(n)) el = el.cursor_pointer().on_click((_e, cx) => on.click(n, cx));
   return el;
 }
 

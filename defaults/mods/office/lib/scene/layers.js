@@ -12,7 +12,11 @@
 //     fill?     a colour (a room's dark at night), opacity? 0..1,
 //     fade?     ms: an opacity change eases in, once,
 //     glide?    ms: a move to a new x, y eases there, once,
-//     text?, tooltip?, click?  (see view.js), key? (the person it belongs to),
+//     text?, key? (the person it belongs to),
+//     click?(cx)   an extension's own click (an animal: its coat in decor);
+//                  people, plates and the owner's desk are main.js's,
+//     doing?       a person's spot says what they are about ("at the coffee
+//                  machine"): the person's hover shows it,
 //     clip?     a box (art px) it is cut to, e.g. a room's floor }
 //
 // Kinds the building makes (building.js): "floor" (a room's floor, `floor`
@@ -84,10 +88,11 @@ export function placeAll(frame, spots, exts) {
   return out;
 }
 
-/** How long until the next step anyone wants, or null when nothing moves. */
-export function nextStep(frame, exts, animated = false) {
+/** How long until the next step anyone wants, or null when nothing moves.
+ *  `frames`: the quickest `frames.ms` of the nodes drawn, or null. */
+export function nextStep(frame, exts, frames = null) {
   if (!frame.live) return null;
-  let ms = animated ? FRAME_MIN_MS * 4 / 3 : null;
+  let ms = frames == null ? null : Math.max(FRAME_MIN_MS, frames);
   for (const e of exts) {
     if (!e.stepMs || (e.enabled && !safe(() => e.enabled(frame), false, e))) continue;
     const want = safe(() => e.stepMs(frame), null, e);

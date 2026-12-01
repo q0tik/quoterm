@@ -221,7 +221,7 @@ export default class Office extends View {
     if (!checking()) this.follow(p);
     const root = layout();
     if (this.place === "bottom" && folded(root)) return this.bar(t, p);
-    if (shared(PREF)?.view === "building") return this.building(t, p, cx);
+    if (p.view === "building") return this.building(t, p, cx);
     const live = this.live();
     const zoom = settings()?.zoom ?? 1;
     const s = p.scale;
@@ -300,7 +300,7 @@ export default class Office extends View {
       },
       tooltip: (n) => {
         const who = n.key ? byKey.get(n.key) : null;
-        if (n.kind === "person" && who) return describe(who, spaceNames.get(who.space) ?? null, now);
+        if (n.kind === "person" && who) return describe(who, spaceNames.get(who.space) ?? null, now) + (n.doing ? ` · ${n.doing}` : "");
         if (n.kind === "kid") return `${n.kid.name}: ${n.kid.status ?? "running"} (a helper)`;
         if (n.item?.type === "ceo-desk") return "Your desk: what waits for you is in Items";
         return null;

@@ -16,7 +16,8 @@ export const FOLDED = 28;
 /** One floor of the office, in art pixels: the wall, then the floor. */
 export const BAND = 60;
 
-/** The choice with its defaults: on, the strip at the bottom, 2×, the shown space, everyone. */
+/** The choice with its defaults: on, the strip at the bottom, 2×, the shown
+ *  space, everyone; `view` "band" (one floor) or "building" (lib/scene). */
 export function pref(value) {
   const v = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   return {
@@ -25,6 +26,7 @@ export function pref(value) {
     scale: SCALES.includes(v.scale) ? v.scale : 2,
     spaces: v.spaces === "all" ? "all" : "current",
     who: v.who === "bots" ? "bots" : "all",
+    view: v.view === "building" ? "building" : "band",
   };
 }
 

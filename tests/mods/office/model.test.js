@@ -122,9 +122,9 @@ test("counts for the folded bar", () => {
 
 test("settings defaults and bad values", () => {
   assert.equal(PREF, "quoterm.office");
-  assert.deepEqual(pref(null), { enabled: true, place: "bottom", scale: 2, spaces: "current", who: "all" });
-  assert.deepEqual(pref({ enabled: false, place: "right", scale: 3, spaces: "all", who: "bots" }), { enabled: false, place: "right", scale: 3, spaces: "all", who: "bots" });
-  assert.deepEqual(pref({ place: "left", scale: 7, spaces: 1, who: "x" }), { enabled: true, place: "bottom", scale: 2, spaces: "current", who: "all" });
+  assert.deepEqual(pref(null), { enabled: true, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band" });
+  assert.deepEqual(pref({ enabled: false, place: "right", scale: 3, spaces: "all", who: "bots" }), { enabled: false, place: "right", scale: 3, spaces: "all", who: "bots", view: "band" });
+  assert.deepEqual(pref({ place: "left", scale: 7, spaces: 1, who: "x" }), { enabled: true, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band" });
 });
 
 const LAYOUT = (o = {}) => ({ id: "root", children: [

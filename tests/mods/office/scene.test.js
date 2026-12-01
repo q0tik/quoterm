@@ -153,6 +153,8 @@ test("extensions: restyle, add, move only the free, step at most every 300 ms, a
     assert.equal(L.nextStep(frame, exts), L.FRAME_MIN_MS, "never quicker than 300 ms");
     assert.equal(L.nextStep({ ...frame, live: false }, exts), null, "hidden: nothing steps");
     assert.equal(L.nextStep(frame, []), null, "nothing wants a step: no timer");
+    assert.equal(L.nextStep(frame, [], 1200), 1200, "a slow pose sets a slow pace");
+    assert.equal(L.nextStep(frame, [], 100), L.FRAME_MIN_MS);
   } finally {
     console.error = errors;
   }
@@ -196,6 +198,24 @@ test("the window's camera: draws only what it shows; the wheel zooms, a drag pan
   const hidden = fakeCx();
   stepping.render({ ...frameArgs({ live: false }), cx: hidden });
   assert.equal(hidden.afters.length, 0, "hidden: no timer");
+});
+
+test("Settings → Office keeps the building view: pref() knows `view`", async () => {
+  const { pref } = await import("../../../defaults/mods/office/lib/place.js");
+  assert.equal(pref({}).view, "band");
+  assert.equal(pref({ view: "building" }).view, "building");
+  assert.equal(pref({ view: "nope" }).view, "band");
+});
+
+test("an extension's node takes its own click", () => {
+  resetHost();
+  const clicked = [];
+  const ext = { id: "pets", nodes: () => [{ id: "cat", kind: "animal", x: 100, y: 100, w: 16, h: 16, z: L.depth(116), fill: "#000", click: () => clicked.push("cat") }] };
+  const scene = sized(new Scene("window", { exts: [ext] }), 900, 600);
+  const tree = nodeOf(scene.render({ ...frameArgs(), cx: fakeCx() }));
+  const cat = calls(tree, "id").find((c) => c.args[0] === "o-cat").node;
+  cat.handlers.on_click({}, fakeCx());
+  assert.deepEqual(clicked, ["cat"]);
 });
 
 test("the strip: one cell per room in a row, people inside their room's cell", () => {

@@ -75,7 +75,7 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
     const facing = dir ?? s.facing;
     const frames = art.poseFrames(pose);
     const pic = (f) => art.figure(p.look, pose, facing, f);
-    const node = { id: `p-${p.key}`, kind: "person", key: p.key, x: s.x, y: s.y, w: s.w, h: s.h, z: depth(s.y + s.h) - (s.zone === "desk" && s.facing === "down" ? T : 0), glide: s.glide ?? null, pose, facing };
+    const node = { id: `p-${p.key}`, kind: "person", key: p.key, x: s.x, y: s.y, w: s.w, h: s.h, z: depth(s.y + s.h) - (s.zone === "desk" && s.facing === "down" ? T : 0), glide: s.glide ?? null, pose, facing, doing: s.doing ?? null };
     if (frames > 1) node.frames = { list: Array.from({ length: frames }, (_, f) => pic(f)), ms: art.POSE_MS };
     else Object.assign(node, pic(0));
     out.push(node);

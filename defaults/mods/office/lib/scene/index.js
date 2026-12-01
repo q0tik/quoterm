@@ -47,7 +47,7 @@ export class Scene {
   /** Everything the frame knows (layers.js `frame`). */
   frame({ people, office = {}, theme = null, live = true, now = Date.now() }) {
     const d = new Date(now);
-    return { now, hour: d.getHours() + d.getMinutes() / 60, people, spots: this.spots, place: this.place, live, office: office ?? {}, theme, world: SIZE };
+    return { now, hour: d.getHours() + d.getMinutes() / 60, people, spots: this.spots, desks: this.desks, place: this.place, live, office: office ?? {}, theme, world: SIZE };
   }
 
   /** Where everyone is now; walks start where a spot changed. */
@@ -86,11 +86,14 @@ export class Scene {
    */
   render({ people, office, theme, live, now = Date.now(), scale = 2, on = {}, cx = null, reading, zoom = 1, extra = [] }) {
     const frame = this.frame({ people, office, theme, live, now });
-    this.placeEveryone(frame);
+    // Steps first, so what they move shows in this very frame.
     if (live) stepAll(frame, this.exts.filter((e) => this.due(e, now)));
+    this.placeEveryone(frame);
+    frame.desks = this.desks;
     const nodes = this.nodes(frame, { reading });
-    const animated = live && nodes.some((n) => n.frames && n.frames.list.length > 1);
-    this.schedule(cx, nextStep(frame, this.exts, animated), live);
+    // The quickest pose that takes turns sets the pace (never under FRAME_MIN_MS).
+    const paces = live ? nodes.filter((n) => n.frames && n.frames.list.length > 1).map((n) => n.frames.ms) : [];
+    this.schedule(cx, nextStep(frame, this.exts, paces.length ? Math.min(...paces) : null), live);
     this.frameState = { frame, nodes };
     const body = div().id("office-building").size_full().relative().overflow_hidden().bg(theme?.background ?? "#16131f")
       .on_size_change((size, c) => {
