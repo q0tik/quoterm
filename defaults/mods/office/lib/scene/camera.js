@@ -8,7 +8,7 @@
 // ZOOMS, so the pixels stay even.
 
 /** The zoom steps, smallest first: the wheel and the pinch go one step at a time. */
-export const ZOOMS = [0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 8];
+export const ZOOMS = [0.25, 0.33, 0.4, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8];
 /** Art px of floor the camera may show past the building's edge. */
 export const MARGIN = 24;
 

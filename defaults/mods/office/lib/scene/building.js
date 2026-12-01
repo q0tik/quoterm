@@ -73,7 +73,7 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
     const y = d.y * T - (d.facing === "down" ? 2 * T + 12 : 12);
     if (p.avatar) out.push({ id: `face-${p.key}`, kind: "face", key: p.key, avatar: p.avatar, x, y, w: 10, h: 10, z: Z.sign - 1 });
     // A worker's plate says where it works (its space, or its kind of work).
-    out.push({ id: `name-${p.key}`, kind: "label", key: p.key, text: p.kind === "worker" ? p.label ?? p.name : p.name, worker: p.kind === "worker", dim: p.zone === "away", x: x + (p.avatar ? 11 : 0), y: y + 1, w: 40, h: 8, z: Z.sign - 1 });
+    out.push({ id: `name-${p.key}`, kind: "label", key: p.key, text: p.kind === "worker" ? p.label ?? p.name : p.name, worker: p.kind === "worker", dim: p.zone === "away", x: x + (p.avatar ? 11 : 0), y: y + 1, w: p.kind === "worker" ? 2 * T - 2 : 40, h: 8, z: Z.sign - 1 });
   }
   for (const p of people) {
     const s = spots.get(p.key);
