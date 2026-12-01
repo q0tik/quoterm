@@ -147,13 +147,18 @@ export class Scene {
     this.args = { people, office, theme, live, now, scale, reading: reading ?? new Set(), zoom, pins };
     // Worked out in a task (prepare): a render only asks for it, and only on
     // screen (hidden, the copy keeps its last picture and asks for nothing).
-    if (live && this.prepared?.sig !== inputSig(this.args, this.view)) this.want(cx);
+    // A redraw someone else asked for (an extension's picture ready, a decor
+    // pick) may change the frame too: it gets a new one as well.
+    const ours = this.ours;
+    this.ours = false;
+    if (live && (!ours || this.prepared?.sig !== inputSig(this.args, this.view))) this.want(cx);
     const p = this.prepared;
     const body = div().id("office-building").size_full().relative().overflow_hidden().bg(theme?.background ?? "#16131f")
       .on_size_change((size, c) => {
         const v = { width: size.width / zoom, height: size.height / zoom };
         if (Math.abs(v.width - this.view.width) > 1 || Math.abs(v.height - this.view.height) > 1) {
           this.view = v;
+          this.ours = true;
           c.notify();
           for (const sv of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) c.notify(sv);
         }
@@ -244,6 +249,7 @@ export class Scene {
     // The quickest pose that takes turns sets the pace (never under FRAME_MIN_MS).
     const paces = a.live ? nodes.filter((n) => n.frames && n.frames.list.length > 1).map((n) => n.frames.ms) : [];
     this.schedule(cx, nextStep(frame, this.exts, paces.length ? Math.min(...paces) : null), a.live);
+    this.ours = true;
     cx?.notify?.();
   }
 
@@ -300,6 +306,7 @@ export class Scene {
     if (!camera) return;
     this.camera = camera;
     store.set(`camera-${this.place}`, camera);
+    this.ours = true;
     cx?.notify?.();
     // The part views draw through the same camera.
     for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) cx?.notify?.(v);

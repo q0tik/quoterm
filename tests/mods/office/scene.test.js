@@ -502,3 +502,21 @@ test("budget: a room's picture made after the frame redraws the part views that 
   await settle(cx);
   assert.ok(cx.notifiedViews >= scene.stillViews.length, "the still views are told to draw them");
 });
+
+test("budget: a redraw an extension asks for (its picture ready) gets a new frame; the scene's own don't loop", () => {
+  resetHost();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  renderReady(scene, { ...frameArgs(), cx });
+  scene.prepare(cx);
+  cx.afters.length = 0;
+  scene.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [], "the render after its own frame asks for nothing");
+  scene.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [0], "one from outside: a new frame, in a task");
+  scene.move(C.panBy(scene.camera, 10, 0, scene.view, W.SIZE), cx);
+  cx.afters.length = 0;
+  scene.pending = false;
+  scene.render({ ...frameArgs(), cx });
+  assert.deepEqual(cx.afters.map(([ms]) => ms), [], "a camera move redraws without working the frame out again");
+});
