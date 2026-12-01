@@ -36,8 +36,15 @@ export function themeOf(theme) {
 
 /** The palette: the base, the theme's colours, the sky of the hour, then `extra` (a decor variant's). */
 export function palette(theme = "day", phase = "day", extra = null) {
-  return { ...BASE, ...themeOf(theme).palette, ...(PHASES[phase]?.sky ?? {}), ...(extra ?? {}) };
+  // A theme by name at an hour is the same palette every time: made once
+  // (figure() asks for it for every person on every frame). Read it, never change it.
+  const key = typeof theme === "string" && !extra ? `${theme}|${phase}` : null;
+  if (key && SEEN.has(key)) return SEEN.get(key);
+  const out = { ...BASE, ...themeOf(theme).palette, ...(PHASES[phase]?.sky ?? {}), ...(extra ?? {}) };
+  if (key) SEEN.set(key, out);
+  return out;
 }
+const SEEN = new Map();
 
 /** One palette colour by name, e.g. color("cityLight", "loft", "night"). */
 export function color(name, theme = "day", phase = "day") {
