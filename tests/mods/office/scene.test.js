@@ -105,6 +105,28 @@ test("zoom: every step is a half, so an art px is a whole number of a Retina scr
   for (const old of [0.33, 0.4, 0.6, 0.75, 1.25]) assert.ok(C.ZOOMS.includes(C.clampCamera({ x: 100, y: 100, zoom: old }, { width: 900, height: 600 }, W.SIZE).zoom), `${old}`);
 });
 
+test("zoom at the app's zoom (k, often 1.2): steps, F, the origin and edges are halves of the window's px", () => {
+  for (const k of [1, 1.2, 1.5]) {
+    const view = { width: 1250 / k, height: 780 / k };
+    let cam = C.fitCamera(view, W.SIZE, k);
+    const input = new C.CameraInput();
+    for (let i = 0; i < 6; i += 1) {
+      assert.ok(C.ZOOMS.some((z) => Math.abs(z - cam.zoom * k) < 1e-9), `k ${k}: ${cam.zoom} × ${k} is a step`);
+      const o = C.origin(cam, view);
+      assert.ok(Math.abs(o.x * k - Math.round(o.x * k)) < 1e-9, `k ${k}: the origin on a whole window px`);
+      const opts = { ox: o.x, oy: o.y, s: cam.zoom, prefix: "t", now: 0, live: false, on: {}, k };
+      const a = edges(V.element({ id: "a", kind: "thing", x: 17, y: 3, w: 16, h: 5, fill: "#000" }, opts));
+      const b = edges(V.element({ id: "b", kind: "thing", x: 33, y: 8, w: 16, h: 1, fill: "#000" }, opts));
+      assert.ok(Math.abs(a.right - b.left) < 1e-9, "neighbours meet");
+      for (const v of [a.left, a.right, b.right]) assert.ok(Math.abs(v * k * 2 - Math.round(v * k * 2)) < 1e-6, `k ${k}: on half a window px: ${v}`);
+      cam = input.key(cam, "+", view, W.SIZE);
+    }
+    // A camera saved at another app zoom comes back on a step of this one.
+    const back = C.clampCamera({ x: 100, y: 100, zoom: 2, k }, view, W.SIZE);
+    assert.ok(C.ZOOMS.some((z) => Math.abs(z - back.zoom * k) < 1e-9));
+  }
+});
+
 test("zoom at the pointer: a series of steps keeps what was pointed at, by the building's edge too", () => {
   const view = { width: 900, height: 600 };
   const input = new C.CameraInput();
@@ -139,11 +161,10 @@ test("edges: neighbours meet at every zoom, on half a px, never a pixel apart or
   }
 });
 
-test("zoom: closer up a room's picture is drawn in pieces made at the zoom, not stretched; the picture under one still being made", async () => {
+test("zoom: a room's picture is drawn whole as pixel art (sharp at any zoom), off screen not at all", async () => {
   resetHost();
   const rooms = await import("../../../defaults/mods/office/lib/scene/rooms.js");
   rooms.resetRooms();
-  const cx = fakeCx();
   let pic = rooms.picture("floor", "wood", "day");
   for (let i = 0; i < 50 && !pic; i += 1) {
     await new Promise((r) => setTimeout(r, 10));
@@ -151,37 +172,24 @@ test("zoom: closer up a room's picture is drawn in pieces made at the zoom, not 
   }
   assert.ok(pic, "the patch is made");
   const P = rooms.PATCH * W.T;
-  // At a zoom of 1 or less: the picture itself (image() rasterizes it at twice its size).
-  const far = V.picture(pic, 0, 0, P, P, 1, { x: 0, y: 0, w: 1000, h: 1000 }).map(edges);
-  assert.deepEqual(far.map((e) => e.path), [pic]);
-  // At 8: the pieces on screen, none bigger than MAX_SIDE; the picture under them while they are made.
-  const vis = { x: 10, y: 10, w: 60, h: 40 };
-  const first = V.picture(pic, 0, 0, P, P, 8, vis).map(edges);
-  assert.equal(first[0].path, pic, "nothing missing while the pieces are made");
-  for (let i = 0; i < 50; i += 1) {
-    await new Promise((r) => setTimeout(r, 10));
-    if (V.picture(pic, 0, 0, P, P, 8, vis).some((el) => nodeOf(el).args[0] !== pic)) break;
+  for (const s of [0.5, 1, 2, 3, 8]) {
+    const els = V.picture(pic, P, 0, P, P, s, { x: 0, y: 0, w: 1000, h: 1000 }, "f1");
+    assert.equal(els.length, 1, `zoom ${s}: one picture, never pieces`);
+    const n = nodeOf(els[0]);
+    assert.equal(n.args[0], pic);
+    assert.ok(n.calls.some(([k]) => k === "pixelated"), `zoom ${s}: drawn as pixel art`);
+    assert.equal(callOf(n, "id"), "f1", "its own id: while a new one loads it keeps the last");
+    const e = edges(els[0]);
+    assert.equal(e.left, P * s);
+    assert.equal(e.right - e.left, P * s, "at the zoom, edge to edge");
   }
-  // Just made: under the picture until the app has read it, then alone.
-  const fresh = V.picture(pic, 0, 0, P, P, 8, vis).map(edges);
-  const over = fresh.findIndex((e) => e.path === pic);
-  assert.ok(over > 0 && fresh.slice(0, over).every((e) => /@8x-/.test(e.path)), `a new piece under the picture, not instead of it: ${JSON.stringify(fresh.map((e) => e.path))}`);
-  await new Promise((r) => setTimeout(r, rooms.WARM_MS + 20));
-  assert.equal(rooms.warmLeft(), 0);
-  const close = V.picture(pic, 0, 0, P, P, 8, vis).map(edges);
-  assert.ok(close.length >= 1 && close.every((e) => e.path !== pic && /@8x-/.test(e.path)), JSON.stringify(close.map((e) => e.path)));
-  for (const e of close) {
-    const file = host.files[`/home/me/.config/quoterm/${e.path}`];
-    assert.ok(file, `written: ${e.path}`);
-    const w = Number(/width="(\d+)"/.exec(file)[1]);
-    const box = /viewBox="0 0 (\d+) (\d+)"/.exec(file);
-    assert.equal(w, Number(box[1]) * 8, "made at the zoom: its own size is what is drawn");
-    assert.equal(e.right - e.left, w, "drawn at its own size, never stretched");
-    assert.ok(w <= rooms.MAX_SIDE);
-    assert.ok(e.left < (vis.x + vis.w) * 8 && e.right > vis.x * 8, "on screen");
-  }
-  assert.ok(close.length < 4, "only the pieces on screen");
-  await settle(cx);
+  assert.deepEqual(V.picture(pic, 0, 0, P, P, 4, { x: 500, y: 500, w: 10, h: 10 }, "f2"), [], "off screen: not drawn");
+  // A sprite picture is pixel art too.
+  const sprite = nodeOf(V.element({ id: "s", kind: "thing", x: 0, y: 0, w: 16, h: 16, sprite: "x" }, { ox: 0, oy: 0, s: 4, prefix: "t", now: 0, live: false, on: {} }));
+  const images = [];
+  const walk = (x) => { if (!x || typeof x !== "object") return; if (x.kind === "image") images.push(x); for (const a of x.args ?? []) walk(a); for (const [, a] of x.calls ?? []) for (const v of a.flat()) walk(v); };
+  walk(sprite);
+  assert.ok(images.length === 1 && images[0].calls.some(([k]) => k === "pixelated"));
 });
 
 test("the strip: rooms side by side in map.json's order, tall ones cut into bands, empty bands left out", () => {
