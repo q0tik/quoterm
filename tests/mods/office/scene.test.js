@@ -339,5 +339,5 @@ test("skin packs are read while the app runs: the plugin's built-in ones and the
   assert.ok(list.some((p) => p.id === "mine" && p.from === "user"), "and the person's");
   assert.equal(packs(), list);
   assert.ok(art.packLooks().characters.some((c) => c.id === "mine:tin-man"), "its character is the art's now");
-  assert.ok(art.figure({ character: "mine:tin-man" }, "stand", "down", 0).length > 0, "and is drawn");
+  assert.ok(art.figure({ character: "mine:tin-man" }, "stand", "down", 0).layers.length > 0, "and is drawn");
 });
