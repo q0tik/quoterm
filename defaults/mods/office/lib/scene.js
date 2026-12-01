@@ -184,7 +184,8 @@ export function figures(scene, everyone, { walking = new Map(), reading = new Se
     out.push({ id: `p-${p.key}`, sprite, x: s.x, y: s.y, w: 16, h: 26, z, kind: "person", key: p.key,
       anim: pose === "type" ? "type" : null, walk: dir ? `p${p.look}-walk-${dir}0` : null });
     if (p.needs) out.push({ id: `sign-${p.key}`, sprite: p.needs === "blocked" ? "bubble-blocked" : "bubble-ask", x: s.x + 2, y: s.y - 14, w: 13, h: 13, z: 20, kind: "sign", key: p.key });
-    else if (reading.has(p.key) && s.zone === "desk") out.push({ id: `letter-${p.key}`, sprite: "envelope", x: s.x + 3, y: s.y - 9, w: 11, h: 8, z: 20, kind: "sign", key: p.key });
+    // Reading at the desk: the letter beside the head, clear of the plate on the wall.
+    else if (reading.has(p.key) && s.zone === "desk") out.push({ id: `letter-${p.key}`, sprite: "envelope", x: s.x + 14, y: s.y + 3, w: 11, h: 8, z: 20, kind: "sign", key: p.key });
   }
   return out;
 }

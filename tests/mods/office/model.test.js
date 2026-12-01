@@ -199,7 +199,10 @@ test("the picture: lounge, a desk each, the person's office; queue by the person
   assert.equal(figs.find((n) => n.id === "p-t4").sprite.endsWith("-sofa"), true, "and the pose it walks to");
   assert.equal(figs.find((n) => n.id === "p-t5").anim, "type");
   assert.equal(figs.find((n) => n.id === "p-t5").walk, null);
-  assert.ok(figs.find((n) => n.id === "letter-t5"), "reading at the desk: a letter over the head");
+  const letter = figs.find((n) => n.id === "letter-t5");
+  assert.ok(letter, "reading at the desk: a letter by the head");
+  const plate = s.nodes.find((n) => n.id === "name-t5") ?? { x: -99, y: -99, w: 0, h: 0 };
+  assert.ok(letter.y >= plate.y + plate.h || letter.x >= plate.x + plate.w || letter.x + letter.w <= plate.x, "clear of the plate on the wall");
   const desk = s.nodes.find((n) => n.id === `desk-${seats.get("t5")}`);
   assert.ok(figs.find((n) => n.id === "p-t5").z < desk.z, "the desk is drawn over who sits behind it");
   assert.equal(s.nodes.find((n) => n.id === `desk-${seats.get("t2")}`).sprite, "desk-off", "an empty desk's screen is off");

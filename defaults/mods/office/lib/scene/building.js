@@ -95,7 +95,8 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
     else Object.assign(node, pic(0));
     out.push(node);
     if (p.needs) out.push({ id: `sign-${p.key}`, kind: "sign", key: p.key, sprite: p.needs === "blocked" ? "bubble-blocked" : "bubble-ask", x: s.x + 2, y: s.y - 14, w: 13, h: 13, z: Z.sign, glide: s.glide ?? null });
-    else if (reading.has(p.key)) out.push({ id: `letter-${p.key}`, kind: "sign", key: p.key, sprite: "envelope", x: s.x + 3, y: s.y - 9, w: 11, h: 8, z: Z.sign });
+    // Reading: the letter beside the head (at a desk, clear of the plate over it).
+    else if (reading.has(p.key)) out.push({ id: `letter-${p.key}`, kind: "sign", key: p.key, ...(art.mark?.("envelope") ?? { sprite: "envelope" }), x: s.x + (s.zone === "desk" ? 14 : 3), y: s.y + (s.zone === "desk" ? 3 : -9), w: 11, h: 8, z: Z.sign });
     // Helpers, small, by the desk.
     const d = deskOf.get(s.desk);
     (p.kids ?? []).slice(0, 3).forEach((k, i) => {
