@@ -4,43 +4,54 @@
 // Pure; extensions (life) may move the free ones (layers.js `place`).
 import { T, WORLD, roomsOf, seats, spotsOf } from "./world.js";
 import { nearestFree } from "./path.js";
-
-/** Rooms a bot's desk is found in first, then any. Plain agents sit in the open space. */
-const BOT_ROOMS = ["clevel", "specialists"];
-const AGENT_ROOMS = ["team", "specialists"];
+import { assignBotSeats } from "../plugin/seating.js";
 
 /**
- * Desks: who keeps which (`<room>.<desk>` ids, world.js desks). Everyone keeps
- * the one they had (`prev`: key → id) or their pin (`pins`: key → id); a
- * newcomer takes the first free one of their kind's rooms. Returns a Map.
- * PR A's seating (roles, pins, swaps) answers through `pins`.
+ * Desks: who sits where (`<room>.<desk>` ids, as the plugin's map names
+ * them). Bots are seated by Pixel Office's own rule (lib/plugin/seating.js:
+ * a pin first, then a desk of their role — "[QA] …" and a room's
+ * `forRole: "QA"` — then the one they had, then a free office, kept); workers
+ * and agents at the desks of the team rooms, keeping theirs. `prev`: key →
+ * desk from before; `pins`: key → desk (shared "quoterm.office.pins"; a pin
+ * to a desk this map doesn't have is the other view's and is left alone).
  */
 export function assignDesks(everyone, prev = new Map(), pins = {}) {
   const ids = new Set(WORLD.desks.map((d) => d.id));
+  const mine = Object.fromEntries(Object.entries(pins ?? {}).filter(([, id]) => ids.has(id)));
+  const before = Object.fromEntries([...(prev ?? new Map())].filter(([, id]) => ids.has(id)));
+  const bots = everyone.filter((p) => p.kind === "bot");
+  const roles = Object.fromEntries(bots.filter((p) => p.role).map((p) => [p.key, p.role]));
+  // A steady "random" pick: the same bot takes the same free office each time.
+  const random = seeded(bots.map((p) => p.key).join("|"));
+  const { seats } = assignBotSeats(bots.map((p) => p.key), WORLD.desks, mine, before, random, roles);
   const next = new Map();
   const used = new Set();
+  for (const [key, desk] of seats) if (desk) { next.set(key, desk.id); used.add(desk.id); }
+  const team = WORLD.desks.filter((d) => d.roomKind === "team");
+  const others = everyone.filter((p) => p.kind !== "bot");
   const take = (p, id) => {
-    if (id && ids.has(id) && !used.has(id)) {
-      next.set(p.key, id);
-      used.add(id);
-      return true;
-    }
-    return false;
+    if (!id || used.has(id) || !ids.has(id)) return false;
+    next.set(p.key, id);
+    used.add(id);
+    return true;
   };
-  for (const p of everyone) take(p, pins?.[p.key]);
-  for (const p of everyone) if (!next.has(p.key)) take(p, prev?.get?.(p.key));
-  for (const p of everyone) {
+  for (const p of others) take(p, mine[p.key]);
+  for (const p of others) if (!next.has(p.key)) take(p, before[p.key]);
+  for (const p of others) {
     if (next.has(p.key)) continue;
-    const kinds = p.kind === "bot" ? BOT_ROOMS : AGENT_ROOMS;
-    let free = null;
-    for (const k of kinds) {
-      const rooms = new Set(roomsOf(k).map((r) => r.id));
-      free ??= WORLD.desks.find((d) => rooms.has(d.room) && !used.has(d.id));
-    }
-    free ??= WORLD.desks.find((d) => !used.has(d.id));
+    const free = team.find((d) => !used.has(d.id)) ?? WORLD.desks.find((d) => !used.has(d.id) && !d.role);
     if (free) take(p, free.id);
   }
   return next;
+}
+
+function seeded(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+    return (h % 100000) / 100000;
+  };
 }
 
 /** A figure's box on a tile: 16 × 26, feet on the tile's bottom. */

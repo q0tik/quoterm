@@ -23,6 +23,7 @@ import { buildingNodes } from "./building.js";
 import { ask, compose, nextStep, placeAll, stepAll, uiAll } from "./layers.js";
 import { drawFrame } from "./view.js";
 import { EXTENSIONS } from "./ext/index.js";
+import * as art from "./art.js";
 
 /** A walk from one spot to another, straight there. */
 export const WALK_MS = 900;
@@ -67,7 +68,7 @@ export class Scene {
 
   /** Where everyone is now; walks start where a spot changed. */
   placeEveryone(frame) {
-    const desks = assignDesks(frame.people, this.desks, frame.office?.pins ?? {});
+    const desks = assignDesks(frame.people, this.desks, frame.pins ?? {});
     if (JSON.stringify([...desks]) !== JSON.stringify([...this.desks])) {
       this.desks = desks;
       store.set("desks", Object.fromEntries(desks));
@@ -81,6 +82,15 @@ export class Scene {
       }
     }
     for (const [key, m] of this.moves) if (m.until <= frame.now) this.moves.delete(key);
+    // A worker that is gone walks out from where it was.
+    this.leaving ??= new Map();
+    const here = new Set(frame.people.map((p) => p.key));
+    for (const [key, was] of this.spots) {
+      const p = this.present?.get(key);
+      if (!here.has(key) && p?.kind === "worker") this.leaving.set(key, { key, look: p.lookChoice ?? art.defaultLook(key), from: was, ms: WALK_MS * 2, until: frame.now + WALK_MS * 2, seq: (this.leaveSeq = (this.leaveSeq ?? 0) + 1) });
+    }
+    for (const [key, l] of this.leaving) if (l.until <= frame.now || here.has(key)) this.leaving.delete(key);
+    this.present = new Map(frame.people.map((p) => [p.key, p]));
     this.spots = spots;
     frame.spots = spots;
     return spots;
@@ -90,7 +100,7 @@ export class Scene {
   nodes(frame, { reading = new Set() } = {}) {
     const walking = new Map([...this.moves].map(([k, m]) => [k, m.dir]));
     const theme = frame.office?.theme === "loft" ? "loft" : "day";
-    return compose(frame, buildingNodes({ people: frame.people, spots: this.spots, desks: this.desks, walking: frame.live ? walking : new Map(), reading, theme }), this.exts);
+    return compose(frame, buildingNodes({ leaving: frame.live ? [...(this.leaving?.values() ?? [])] : [], people: frame.people, spots: this.spots, desks: this.desks, walking: frame.live ? walking : new Map(), reading, theme }), this.exts);
   }
 
   /**
@@ -99,7 +109,7 @@ export class Scene {
    * scale / 2), `on` (view.js clicks), `cx` (to ask for the next step),
    * `reading` (keys reading a letter), `zoom` (the app's, for event px).
    */
-  render({ people, office, theme, live, now = Date.now(), scale = 2, on = {}, cx = null, reading, zoom = 1, extra = [] }) {
+  render({ people, office, theme, live, now = Date.now(), scale = 2, on = {}, cx = null, reading, zoom = 1, extra = [], pins = {} }) {
     this.hook(cx);
     if (!WORLD) {
       ensureWorld();
@@ -107,6 +117,7 @@ export class Scene {
         .child(ERRORS.length ? `The office's map.json has mistakes: ${ERRORS.slice(0, 5).join("; ")}` : "Opening the office…");
     }
     const frame = this.frame({ people, office, theme, live, now });
+    frame.pins = pins;
     // Steps first, so what they move shows in this very frame.
     if (live) stepAll(frame, this.exts.filter((e) => this.due(e, now)));
     this.placeEveryone(frame);

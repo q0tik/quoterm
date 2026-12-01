@@ -244,3 +244,33 @@ test("the building view: the window draws the building through main.js; a click 
   someone.handlers.on_click({}, s.cx);
   assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p-t3" }]);
 });
+
+test("the building keeps what the band tells about work: ✉ and ?, the card on hover, workers' plates, a chosen look", async () => {
+  world({ office: { view: "building" } });
+  host.terminals.push(T("t6", { parent: "t3", status: "working", name: "fixer" }));
+  host.agents.push(A("t6", { status: "working" }));
+  host.shared["quoterm.office.looks"] = { t3: { character: "furries:fox", coat: "red", accessory: "cap" } };
+  const s = await start({ overlay: "o1" });
+  s.draw();
+  await (await import("../../../defaults/mods/office/lib/scene/index.js")).ensureWorld();
+  s.view.house.view = { width: 900, height: 600 };
+  const tree = s.draw();
+  assert.ok(byId(tree, "office-log") && byId(tree, "office-legend"), "the letter log and the legend");
+  assert.ok(byId(tree, "o-p-t6"), "a worker is someone of its own");
+  assert.equal(texts(byId(tree, "o-name-t6")).join(""), "demo", "its plate: its space");
+  // The chosen look is drawn from the art: a fox, not the one by name.
+  const art = await import("../../../defaults/mods/office/lib/scene/art.js");
+  const { cleanLook } = await import("../../../defaults/mods/office/lib/looks.js");
+  const look = cleanLook({ character: "furries:fox", coat: "red", accessory: "cap" }, art.defaultLook("t3"));
+  const drawn = calls(byId(tree, "o-p-t3"), "text_color").map((c) => c.args[0]);
+  const facing = s.view.house.spots.get("t3").facing;
+  const layers = art.typeHands(look, facing)?.base ?? art.figure(look, "type", facing, 0).layers;
+  for (const l of layers) assert.ok(drawn.includes(l.c), `the fox's ${l.c}, in its coat, typing`);
+  const plain = art.figure(art.defaultLook("t3"), "type", facing, 0).layers.map((l) => l.c);
+  assert.ok(plain.some((c) => !drawn.includes(c)), "not the look by name");
+  const someone = byId(tree, "o-p-t3");
+  someone.handlers.on_mouse_move({ position: { x: 10, y: 20 } });
+  someone.handlers.on_hover(true, s.cx);
+  await settle(s.cx);
+  assert.deepEqual(host.overlays.at(-1).props, { card: "t3" }, "resting on someone opens their card");
+});

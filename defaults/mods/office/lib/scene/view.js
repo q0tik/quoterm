@@ -77,6 +77,8 @@ export function element(n, { ox, oy, s, prefix, now, live, on }) {
     // Comes in once from `from` (art px) as it first appears: a car past the window.
     el = el.transition("left", { duration: n.glide, easing: "linear", from: Math.round(ox + n.from.x * s) }).transition("top", { duration: n.glide, easing: "linear", from: Math.round(oy + n.from.y * s) });
   } else if (live && n.glide) el = el.transition("left", { duration: n.glide, easing: "linear" }).transition("top", { duration: n.glide, easing: "linear" });
+  // The card over someone: main.js opens it when the pointer rests (on.hover), by the pointer (on.move).
+  if (on.hover && (n.kind === "person" || n.kind === "kid")) el = el.on_mouse_move((e) => on.move?.(n, e)).on_hover((h, cx) => on.hover(n, h, cx));
   if (typeof n.click === "function") {
     const tip = on.tooltip?.(n);
     el = (tip ? el.tooltip(tip) : el).cursor_pointer().on_click((_e, cx) => n.click(cx));

@@ -117,8 +117,14 @@ test("desks: bots in offices, agents in the open space, everyone keeps theirs, a
   assert.equal(new Set(d.values()).size, 4, "one desk each");
   const again = assignDesks([person("t0"), ...everyone], d);
   for (const [k, v] of d) assert.equal(again.get(k), v, `${k} keeps its desk`);
-  const pinned = assignDesks(everyone, d, { "bot:qa": "qa.desk" });
-  assert.equal(pinned.get("bot:qa"), "qa.desk");
+  const pinned = assignDesks(everyone, d, { "bot:cto": "office-3.desk" });
+  assert.equal(pinned.get("bot:cto"), "office-3.desk", "a pin wins");
+  // Pixel Office's rule: a "[QA] …" bot takes the desk of the room kept for its role (map.json forRole).
+  const qaDesk = W.WORLD.desks.find((x) => x.role === "QA");
+  assert.ok(qaDesk, "the built-in map keeps a room for QA");
+  assert.equal(assignDesks([bot("vera", { role: "QA" }), bot("cto")]).get("bot:vera"), qaDesk.id);
+  assert.notEqual(assignDesks([bot("cto")]).get("bot:cto"), qaDesk.id, "no one else takes it");
+  assert.equal(assignDesks(everyone, d, { "bot:cto": "d3" }).get("bot:cto"), d.get("bot:cto"), "a pin of the other view is left alone");
 });
 
 test("spots: at the desk typing, in the queue at the owner's door, resting on the lounge's sofas, away nowhere", () => {

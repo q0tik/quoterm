@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const OUT = join(here, '..', '..', 'defaults', 'mods', 'office', 'lib', 'plugin')
 /** What the mod runs, by its place in src/. Add a file here to run more of the plugin. */
-export const PORTED = ['engine/catalog.ts', 'engine/world.ts', 'engine/path.ts']
+export const PORTED = ['engine/catalog.ts', 'engine/world.ts', 'engine/path.ts', 'engine/seating.ts']
 
 const tr = new Bun.Transpiler({ loader: 'ts', target: 'browser' })
 const want = new Map<string, string>()

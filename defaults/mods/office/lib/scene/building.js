@@ -56,7 +56,7 @@ function things(busyDesks, theme) {
  * key → spot (people.js); `walking`: key → "left" | "right" on the way;
  * `reading`: keys reading a letter; `theme`: "day" | "loft".
  */
-export function buildingNodes({ people = [], spots = new Map(), desks = new Map(), walking = new Map(), reading = new Set(), theme = "day" } = {}) {
+export function buildingNodes({ people = [], spots = new Map(), desks = new Map(), walking = new Map(), reading = new Set(), theme = "day", leaving = [] } = {}) {
   if (!WORLD) return [];
   const busy = new Set();
   for (const p of people) {
@@ -67,12 +67,13 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
   const deskOf = new Map(WORLD.desks.map((d) => [d.id, d]));
   // Each bot's plate over its desk, here or away: its face and name (a click opens its card).
   for (const p of people) {
-    const d = p.kind === "bot" ? deskOf.get(desks.get(p.key)) : null;
+    const d = p.kind === "bot" || p.kind === "worker" ? deskOf.get(desks.get(p.key)) : null;
     if (!d) continue;
     const x = d.x * T;
     const y = d.y * T - (d.facing === "down" ? 2 * T + 12 : 12);
     if (p.avatar) out.push({ id: `face-${p.key}`, kind: "face", key: p.key, avatar: p.avatar, x, y, w: 10, h: 10, z: Z.sign - 1 });
-    out.push({ id: `name-${p.key}`, kind: "label", key: p.key, text: p.name, dim: p.zone === "away", x: x + (p.avatar ? 11 : 0), y: y + 1, w: 40, h: 8, z: Z.sign - 1 });
+    // A worker's plate says where it works (its space, or its kind of work).
+    out.push({ id: `name-${p.key}`, kind: "label", key: p.key, text: p.kind === "worker" ? p.label ?? p.name : p.name, worker: p.kind === "worker", dim: p.zone === "away", x: x + (p.avatar ? 11 : 0), y: y + 1, w: 40, h: 8, z: Z.sign - 1 });
   }
   for (const p of people) {
     const s = spots.get(p.key);
@@ -80,7 +81,8 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
     const dir = walking.get(p.key);
     const pose = dir ? "walk" : reading.has(p.key) && s.zone !== "desk" ? "read" : s.pose;
     const facing = dir ?? s.facing;
-    const look = p.lookChoice ?? p.look;
+    // The look the person chose (PR A's picker), else the one Pixel Office gives the key.
+    const look = p.lookChoice ?? art.defaultLook(p.key);
     const pic = (f) => art.figure(look, pose, facing, f);
     const node = { id: `p-${p.key}`, kind: "person", key: p.key, x: s.x, y: s.y, w: s.w, h: s.h, z: depth(s.y + s.h) - (s.zone === "desk" && s.facing === "down" ? T : 0), glide: s.glide ?? null, pose, facing, doing: s.doing ?? null };
     // Typing: the picture without hands and the hands taking turns natively
@@ -99,8 +101,15 @@ export function buildingNodes({ people = [], spots = new Map(), desks = new Map(
     (p.kids ?? []).slice(0, 3).forEach((k, i) => {
       const kx = (d ? d.x * T + 2 * T : s.x + 16) + i * 10;
       const ky = (d ? (d.y + 1) * T : s.y + 26) - 16;
-      out.push({ id: `kid-${k.address}`, kind: "kid", key: p.key, kid: k, ...art.figure(k.look, "mini", "down", 0), x: kx, y: ky, w: 10, h: 16, z: depth(ky + 16) });
+      out.push({ id: `kid-${k.address}`, kind: "kid", key: p.key, kid: k, ...art.figure(art.defaultLook(k.address), "mini", "down", 0), x: kx, y: ky, w: 10, h: 16, z: depth(ky + 16) });
     });
+  }
+  // Workers that finished walk out of the entrance, once, and are gone.
+  const door = WORLD.spots.find((x) => x.kind === "entrance") ?? WORLD.doors.find((x) => !x.owner) ?? null;
+  for (const l of leaving) {
+    if (!door) break;
+    const to = { x: door.x * T, y: (door.y + 1) * T - 26 };
+    out.push({ id: `leave-${l.key}-${l.seq}`, kind: "leaving", key: l.key, ...art.figure(l.look, "walk", to.x < l.from.x ? "left" : "right", 1), x: to.x, y: to.y, w: 16, h: 26, z: depth(to.y + 26), glide: l.ms, from: { x: l.from.x, y: l.from.y }, opacity: 1 });
   }
   return out;
 }

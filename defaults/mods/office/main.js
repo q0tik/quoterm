@@ -365,7 +365,7 @@ export default class Office extends View {
     const live = this.live();
     const now = Date.now();
     const space = spaces().find((x) => x.active)?.id ?? null;
-    const everyone = people({ terminals: terminals(), agents: agents(), activeSpace: space, bots: this.bots, items: this.items, prefs: p, avatars: this.avatars });
+    const everyone = this.everyone(space, p);
     const byKey = new Map(everyone.map((x) => [x.key, x]));
     const spaceNames = new Map(spaces().map((x) => [x.id, x.name]));
     this.house ??= new Scene(this.place);
@@ -381,6 +381,8 @@ export default class Office extends View {
     this.flying = this.flying.filter((f) => now - f.at < FLIGHT_MS + READ_MS);
     const reading = new Set(this.flying.filter((f) => f.to.kind === "person").map((f) => f.to.key));
     const on = {
+      hover: (n, on, c) => { const who = byKey.get(n.key); if (n.kind === "person" && who) this.hover(who, on, c); },
+      move: (_n, e) => { this.hoverAt = e.position; },
       clickable: (n) => ["person", "kid", "label", "face"].includes(n.kind) || n.item?.type === "ceo-desk",
       click: (n, c) => {
         if (this.house.dragged) { this.house.dragged = false; return; }
@@ -391,7 +393,8 @@ export default class Office extends View {
       },
       tooltip: (n) => {
         const who = n.key ? byKey.get(n.key) : null;
-        if (n.kind === "person" && who) return describe(who, spaceNames.get(who.space) ?? null, now) + (n.doing ? ` · ${n.doing}` : "");
+        // Someone's card opens on its own when the pointer rests (hover below): no words here.
+        if (n.kind === "person" && who) return null;
         if (n.kind === "kid") return `${n.kid.name}: ${n.kid.status ?? "running"} (a helper)`;
         if (n.item?.type === "ceo-desk") return "Your desk: what waits for you is in Items";
         return null;
@@ -399,7 +402,13 @@ export default class Office extends View {
     };
     const zoom = settings()?.zoom ?? 1;
     const envelopes = live && this.place !== "bottom" && this.house.camera ? this.flying.map((f) => this.envelope(this.screen(f), this.house.camera.zoom)) : [];
-    const el = this.house.render({ people: everyone, office, theme: t, live, now, scale: p.scale, on, cx, reading: live ? reading : new Set(), zoom, extra: envelopes });
+    // ✉ the letter log, ? the legend, in the corner as on the band.
+    const tool = (id, glyph, tip, x, onClick) => div().id(id).absolute().top(4).right(x).size(18).rounded(4).flex().items_center().justify_center()
+      .text_size(11).text_color(t.muted).bg(t.chrome).opacity(0.85).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .tooltip(tip).on_click((_e, c) => { c.stop_propagation(); onClick(); }).child(glyph);
+    const right = this.place === "bottom" ? 28 : 6;
+    const tools = [tool("office-log", "✉", "Letters: who wrote to whom, and when", right + 22, () => this.openPanel("log")), tool("office-legend", "?", "What the pictures mean", right, () => this.openPanel("legend"))];
+    const el = this.house.render({ people: everyone, office, theme: t, live, now, scale: p.scale, on, cx, reading: live ? reading : new Set(), zoom, extra: [...envelopes, ...tools], pins: cleanPins(shared(PINS)) });
     if (this.place === "bottom" || !this.focus) return el;
     return el.track_focus(this.focus).on_mouse_down("left", () => this.focus.focus()).on_key_down((e, c) => {
       const key = e.key === "=" ? "+" : e.key;
