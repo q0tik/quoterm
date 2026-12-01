@@ -35,7 +35,7 @@ pub struct Space {
     /// terminal is (Herdr's way, `Model::space_name`).
     pub name: String,
     pub folder: String,
-    /// The machine its terminals run on (`hc machine ls`); None: this one.
+    /// The machine its terminals run on (`qc machine ls`); None: this one.
     pub machine: Option<String>,
     pub tabs: Vec<Tab>,
     /// The selected tab.

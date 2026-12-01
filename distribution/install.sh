@@ -157,5 +157,5 @@ fi
 say "Quoterm is installed. Open it from your apps, or run: herdr-app"
 case ":$PATH:" in
   *":$bin:"*) ;;
-  *) say "Add $bin to your PATH to use herdr-app and hc from a terminal." ;;
+  *) say "Add $bin to your PATH to use herdr-app and qc from a terminal." ;;
 esac
