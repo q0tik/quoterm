@@ -28,7 +28,10 @@ const spriteBox = (name, x, y) => {
 };
 
 /**
- * Lays the office out. `everyone`: model.js `people`, in order; `seats`: key → desk.
+ * Lays the office out. `everyone`: model.js `people`, in order; `seating`:
+ * lib/seating.js `plan` ({ seats: key → desk id, desks: [{ id, zone }] }), the
+ * desks in the order they stand, a role's zone after the common ones with
+ * its name over its first desk.
  * `width`: the block's width in art px; `wrap`: put desks on more floors when
  * they don't fit (the right panel, a window) rather than scroll (the strip).
  * Returns `{ w, h, bands, desks, spots, owner, door, nodes }`: every node is
@@ -36,8 +39,10 @@ const spriteBox = (name, x, y) => {
  * spots say where each person is (`{ x, y, pose, zone }`), and `owner` / `door`
  * where letters to the person and to the outside land.
  */
-export function layout(everyone, seats, { width = 600, wrap = false } = {}) {
-  const deskCount = Math.max(0, ...[...(seats?.values() ?? [])].map((d) => d + 1), everyone.length);
+export function layout(everyone, seating, { width = 600, wrap = false } = {}) {
+  const seats = seating?.seats ?? new Map();
+  const plan = seating?.desks ?? [];
+  const deskCount = plan.length;
   const queue = everyone.filter((p) => p.zone === "queue");
   const bossW = bossWidth(queue.length);
   // The floors: the lounge first, desks after it, the person's office last.
@@ -52,7 +57,7 @@ export function layout(everyone, seats, { width = 600, wrap = false } = {}) {
       bands.push(band);
       x = 0;
     }
-    desks.push({ index: d, band: bands.length - 1, x });
+    desks.push({ index: d, id: plan[d].id, zone: plan[d].zone, band: bands.length - 1, x });
     band.desks.push(d);
     x += DESK_W;
   }
@@ -106,7 +111,7 @@ export function layout(everyone, seats, { width = 600, wrap = false } = {}) {
   });
   for (const p of everyone) {
     if (spots.has(p.key) || p.zone === "away") continue;
-    const d = desks[seats.get(p.key)];
+    const d = desks.find((x) => x.id === seats.get(p.key));
     const atDesk = d ? { x: d.x + 12, y: top(d.band) + SIT_Y } : { x: 0, y: SIT_Y };
     if (p.zone === "desk") spots.set(p.key, { ...atDesk, pose: "type", zone: "desk" });
     else if (sofaUsed < sofa.length) spots.set(p.key, { ...sofa[sofaUsed++], pose: "sofa", zone: "lounge" });
@@ -118,17 +123,22 @@ export function layout(everyone, seats, { width = 600, wrap = false } = {}) {
   const byDesk = new Map();
   for (const p of everyone) byDesk.set(seats.get(p.key), p);
   for (const d of desks) {
-    const p = byDesk.get(d.index);
+    const p = byDesk.get(d.id);
+    // A role's zone: its name over its first desk.
+    if (d.zone && (d.index === 0 || desks[d.index - 1].zone !== d.zone)) {
+      add({ id: `zone-${d.zone}`, text: d.zone, x: d.x + 2, y: top(d.band) + 13, w: 20, h: 6, z: 6, kind: "zone", zone: d.zone });
+    }
     const dx = d.x;
     const dy = top(d.band);
     const on = p?.zone === "desk";
-    thing(`desk-${d.index}`, on ? "desk-on" : "desk-off", dx + 4, dy + DESK_Y, 5, { key: p?.key });
+    thing(`desk-${d.id}`, on ? "desk-on" : "desk-off", dx + 4, dy + DESK_Y, 5, { key: p?.key });
     const seated = p && ["type", "rest"].includes(spots.get(p.key)?.pose);
-    if (p && !seated) thing(`chair-${d.index}`, "chair", dx + 11, dy + 22, 2);
+    if (p && !seated) thing(`chair-${d.id}`, "chair", dx + 11, dy + 22, 2);
     if (!p) continue;
     // The plate on the wall: the bot's face and the name.
     if (p.avatar) add({ id: `face-${p.key}`, avatar: p.avatar, x: dx + 3, y: dy + 2, w: 10, h: 10, z: 6, kind: "face", key: p.key });
-    add({ id: `name-${p.key}`, text: p.name, x: dx + (p.avatar ? 14 : 3), y: dy + 3, w: p.avatar ? 25 : 36, h: 8, z: 6, kind: "label", key: p.key, dim: p.zone === "away" });
+    // A worker's plate says where it works (its space, or its kind of work).
+    add({ id: `name-${p.key}`, text: p.kind === "worker" ? p.label ?? p.name : p.name, x: dx + (p.avatar ? 14 : 3), y: dy + 3, w: p.avatar ? 25 : 36, h: 8, z: 6, kind: "label", key: p.key, dim: p.zone === "away", worker: p.kind === "worker" });
     // Helpers, small, by the desk.
     p.kids.slice(0, 2).forEach((k, i) => {
       add({ id: `kid-${k.address}`, sprite: `p${k.look}-mini`, x: dx + 28 - i * 9, y: dy + 42, w: 10, h: 16, z: 7, kind: "kid", key: p.key, kid: k });

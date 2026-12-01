@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { FRESH_MS, counts, distinctLooks, endpoint, flights, people, seat, zoneOf } from "../../../defaults/mods/office/lib/model.js";
 import { BAND, PREF, folded, onScreen, placeCommands, pref } from "../../../defaults/mods/office/lib/place.js";
 import { DESK_W, LOUNGE_W, anchor, figures, layout } from "../../../defaults/mods/office/lib/scene.js";
+import { plan } from "../../../defaults/mods/office/lib/seating.js";
 import { ATLAS, SPRITES } from "../../../defaults/mods/office/art/sprites.js";
 
 const T = (address, extra = {}) => ({ address, state: "live", status: "idle", program: { agent: true, name: "Claude Code" }, labels: {}, ...extra });
@@ -30,7 +31,7 @@ test("where someone stands is what they do: desk, queue, lounge, away", () => {
   ]);
 });
 
-test("bots: the core's list is who they are; their terminals are the ones labelled bot=<id>; helpers are kids", () => {
+test("bots: the core's list is who they are; their terminals are the ones labelled bot=<id>; their other terminals are workers, what those start trainees", () => {
   const terminals = [
     T("t1", { labels: { bot: "cto", kind: "direct" }, status: "idle" }),
     T("t2", { labels: { bot: "cto" }, status: "working" }),
@@ -42,10 +43,14 @@ test("bots: the core's list is who they are; their terminals are the ones labell
   const bots = [{ id: "cto", name: "[CTO] Kolyamba" }, { id: "qa", name: "[QA] Vera" }];
   const list = people({ terminals, agents, bots, activeSpace: "s1" });
   const p = byKey(list);
-  assert.deepEqual(list.map((x) => x.key), ["bot:cto", "bot:qa", "t4"], "bots first by name, a bot the core doesn't know is none, a named agent is an agent");
+  assert.deepEqual(list.map((x) => x.key), ["bot:cto", "t2", "bot:qa", "t4"], "bots first by name, each with its workers after it; a bot the core doesn't know is none, a named agent is an agent");
   assert.equal(p["bot:cto"].address, "t1", "the direct conversation is the bot's own terminal");
-  assert.equal(p["bot:cto"].status, "working", "the most urgent of its terminals");
-  assert.deepEqual(p["bot:cto"].kids.map((k) => k.address), ["t2", "t3"]);
+  assert.equal(p["bot:cto"].status, "idle", "the bot's own conversation says what the bot does; its workers say theirs");
+  assert.equal(p["bot:cto"].team, 1);
+  assert.deepEqual([p.t2.kind, p.t2.boss, p.t2.status, p.t2.zone], ["worker", "bot:cto", "working", "desk"]);
+  assert.deepEqual(p.t2.kids.map((k) => k.address), ["t3"], "what a worker starts is its trainee");
+  assert.equal(p["bot:qa"].role, "QA");
+  assert.equal(p["bot:cto"].role, "CTO");
   assert.equal(p["bot:qa"].zone, "away", "a bot with nothing running");
   assert.equal(p["bot:qa"].address, null);
   // A core without bots: a named agent on this computer is a bot, as in the bots panel.
@@ -165,12 +170,12 @@ const crowd = () => {
   const terminals = [T("t1", { labels: { bot: "cto" }, status: "working" }), T("t2", { status: "blocked" }), T("t3"), T("t4", { status: "idle" }), T("t5", { status: "working" })];
   const agents = ["t2", "t3", "t4", "t5"].map((a) => A(a, { status: terminals.find((t) => t.address === a).status }));
   const everyone = people({ terminals, agents, bots: [{ id: "cto", name: "CTO" }], activeSpace: "s1", items: [{ status: "needs-you", agent: { address: "t3" } }] });
-  return { everyone, seats: seat(new Map(), everyone) };
+  return { everyone, seats: plan(everyone).seats, seating: plan(everyone) };
 };
 
 test("the picture: lounge, a desk each, the person's office; queue by the person's desk; sitters behind their desks", () => {
-  const { everyone, seats } = crowd();
-  const s = layout(everyone, seats, { width: 600 });
+  const { everyone, seats, seating } = crowd();
+  const s = layout(everyone, seating, { width: 600 });
   assert.equal(s.bands, 1);
   assert.equal(s.h, BAND);
   assert.equal(s.desks.length, everyone.length);
@@ -201,7 +206,7 @@ test("the picture: lounge, a desk each, the person's office; queue by the person
 });
 
 test("narrow blocks wrap desks onto more floors; the strip doesn't", () => {
-  const { everyone, seats } = crowd();
+  const { everyone, seating: seats } = crowd();
   const strip = layout(everyone, seats, { width: 200 });
   assert.equal(strip.bands, 1);
   assert.ok(strip.w > 200, "the strip scrolls sideways");
@@ -216,7 +221,7 @@ test("narrow blocks wrap desks onto more floors; the strip doesn't", () => {
 });
 
 test("letters land on the reader, the person's desk, or the door", () => {
-  const { everyone, seats } = crowd();
+  const { everyone, seating: seats } = crowd();
   const s = layout(everyone, seats, { width: 600 });
   assert.deepEqual(anchor(s, { kind: "owner" }), s.owner);
   assert.deepEqual(anchor(s, { kind: "door" }), s.door);

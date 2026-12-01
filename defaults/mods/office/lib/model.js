@@ -7,6 +7,7 @@
 // that needs them): at the person's desk with a sign over the head. Idle or
 // done: in the lounge. A bot with nothing running: away, its desk empty.
 import { LOOKS } from "../art/sprites.js";
+import { roleOf } from "./seating.js";
 
 /** Where the mail mod puts the latest letters between anyone:
  *  `{ letters: [{ id, from, to, at }] }`, newest last, never their text. */
@@ -72,8 +73,14 @@ export const botOfAddress = (address) => /^bot:([a-z0-9][a-z0-9-]*)/.exec(String
  *   in the background); `who` "bots" leaves plain agents out.
  * - `avatars`: bot id → its picture's path in the app's folder.
  *
- * Helpers (an agent another agent started) aren't at desks of their own: they
- * are `kids` of the one at the top, with their status.
+ * Workers (an agent a bot or an agent started, and a bot's other
+ * conversations' terminals) are people of their own, `kind` "worker", right
+ * after the one who started them (`boss` its key), at desks of their own,
+ * with a `label`: their space, else their kind of work, else their name.
+ * The agents a worker starts in turn are its trainees: its `kids`, small by
+ * its desk. A bot's or agent's own `kids` are then empty and `team` says how
+ * many work for it. Each person also has a `role` (lib/seating.js): "QA" for
+ * a "[QA] …" name.
  */
 export function people({ terminals = [], agents = [], activeSpace = null, bots = null, items = [], prefs = {}, avatars = {} } = {}) {
   const all = (terminals ?? []).filter(Boolean);
@@ -104,10 +111,12 @@ export function people({ terminals = [], agents = [], activeSpace = null, bots =
 
   const taken = new Set();
   for (const list of members.values()) for (const t of list) taken.add(t.address);
-  // The live agents each one started, and theirs: helpers.
+  // The live agents each one started, and theirs, each with the root's child
+  // it descends from (`via`): the workers and, under them, their trainees.
   const kidsOf = (roots) => {
     const out = [];
     const seen = new Set(roots);
+    const via = new Map();
     let edge = [...roots];
     while (edge.length) {
       const next = [];
@@ -115,12 +124,14 @@ export function people({ terminals = [], agents = [], activeSpace = null, bots =
         if (!live(t) || seen.has(t.address) || !edge.includes(t.parent) || !(isAgent(t) || listed.has(t.address))) continue;
         seen.add(t.address);
         next.push(t.address);
-        out.push(t);
+        via.set(t.address, roots.includes(t.parent) ? t.address : via.get(t.parent));
+        out.push(Object.assign(Object.create(null), t, { via: via.get(t.address) }));
       }
       edge = next;
     }
     return out;
   };
+  const spaceName = new Map((agents ?? []).filter((a) => a.space).map((a) => [a.space, a.space_name ?? null]));
 
   const needing = new Set();
   for (const i of items ?? []) if (i?.status === "needs-you" && i.agent?.address) needing.add(i.agent.address);
@@ -131,19 +142,22 @@ export function people({ terminals = [], agents = [], activeSpace = null, bots =
   for (const b of botList.sort((x, y) => x.name.localeCompare(y.name) || x.id.localeCompare(y.id))) {
     const own = (members.get(b.id) ?? []).sort((x, y) => num(x.address) - num(y.address));
     const head = own.find((t) => t.labels?.kind === "direct") ?? own.find((t) => !own.some((o) => o.address === t.parent)) ?? own[0] ?? null;
-    const kids = [...own.filter((t) => t !== head), ...kidsOf(own.map((t) => t.address)).filter((t) => !taken.has(t.address))];
+    // The bot's other conversations are its workers too, with what they started under them.
+    const others = own.filter((t) => t !== head);
+    const kids = [...others.map((t) => Object.assign(Object.create(null), t, { via: t.address })), ...kidsOf(own.map((t) => t.address)).filter((t) => !taken.has(t.address)).map((t) => (others.some((o) => o.address === t.parent) ? Object.assign(t, { via: t.parent }) : t))];
     for (const k of kids) taken.add(k.address);
-    const status = own.reduce((s, t) => worse(s, statusOf(t, listed)), null);
+    const status = head ? statusOf(head, listed) : null;
     const a = head ? listed.get(head.address) : null;
-    const spacesOf = own.map((t) => listed.get(t.address)?.space).filter(Boolean);
-    const addresses = [...own, ...kids].map((t) => t.address);
-    const needs = status === "blocked" ? "blocked" : asks(addresses, b.id) ? "ask" : null;
+    const spacesOf = (head ? [head] : []).map((t) => listed.get(t.address)?.space).filter(Boolean);
+    const needs = status === "blocked" ? "blocked" : asks(head ? [head.address] : [], b.id) ? "ask" : null;
+    const key = `bot:${b.id}`;
+    const team = workersOf(key, kids, b.id);
     out.push({
-      key: `bot:${b.id}`, kind: "bot", name: b.name, bot: b.id,
+      key, kind: "bot", name: b.name, bot: b.id, role: roleOf(b.name),
       address: head?.address ?? null, pane: a?.pane ?? null, space: a?.space ?? spacesOf[0] ?? null,
-      spaces: spacesOf, status, since: a?.since ?? null, needs, zone: zoneOf(status, needs),
-      look: lookOf(`bot:${b.id}`), avatar: avatars[b.id] ?? null, kids: kids.map((k) => kidOf(k, listed)),
-    });
+      spaces: spacesOf, status: own.length ? status ?? own.reduce((s, t) => worse(s, statusOf(t, listed)), null) : null, since: a?.since ?? null, needs, zone: zoneOf(own.length ? status ?? "idle" : null, needs),
+      look: lookOf(key), avatar: avatars[b.id] ?? null, kids: [], team: team.length,
+    }, ...team);
   }
 
   // Plain agents: the window's agents list, minus the bots' and every helper.
@@ -156,22 +170,46 @@ export function people({ terminals = [], agents = [], activeSpace = null, bots =
     const t = byAddress.get(a.address) ?? { address: a.address };
     const kids = kidsOf([a.address]).filter((k) => !taken.has(k.address));
     for (const k of kids) taken.add(k.address);
-    const addresses = [a.address, ...kids.map((k) => k.address)];
-    const needs = a.status === "blocked" ? "blocked" : asks(addresses, null) ? "ask" : null;
+    const needs = a.status === "blocked" ? "blocked" : asks([a.address], null) ? "ask" : null;
+    const name = a.pane_name || t.name || a.tab_name || a.program?.name || a.address;
+    const team = workersOf(a.address, kids, null);
     out.push({
-      key: a.address, kind: "agent", name: a.pane_name || t.name || a.tab_name || a.program?.name || a.address, bot: null,
+      key: a.address, kind: "agent", name, bot: null, role: roleOf(name),
       address: a.address, pane: a.pane ?? null, space: a.space ?? null, spaces: a.space ? [a.space] : [],
       status: a.status ?? null, since: a.since ?? null, needs, zone: zoneOf(a.status, needs),
-      look: lookOf(a.address), avatar: null, kids: kids.map((k) => kidOf(k, listed)),
+      look: lookOf(a.address), avatar: null, kids: [], team: team.length,
+    }, ...team);
+  }
+
+  // A worker as a person: at a desk of its own, its trainees small by it.
+  function workersOf(boss, kids, botId) {
+    return kids.filter((k) => k.via === k.address).map((w) => {
+      const a = listed.get(w.address);
+      const status = statusOf(w, listed);
+      const needs = status === "blocked" ? "blocked" : asks([w.address], null) ? "ask" : null;
+      const name = a?.pane_name || w.name || w.template || w.program?.name || w.address;
+      const label = (a?.space && spaceName.get(a.space)) || w.labels?.kind || name;
+      return {
+        key: w.address, kind: "worker", name, label, boss, bot: null, ofBot: botId, role: null,
+        address: w.address, pane: a?.pane ?? null, space: a?.space ?? null, spaces: a?.space ? [a.space] : [],
+        status, since: a?.since ?? null, needs, zone: zoneOf(status ?? "idle", needs),
+        look: lookOf(w.address), avatar: null, kids: kids.filter((k) => k.via === w.address && k.address !== w.address).map((k) => kidOf(k, listed)), team: 0,
+      };
     });
   }
 
   const p = { spaces: prefs?.spaces === "all" ? "all" : "current", who: prefs?.who === "bots" ? "bots" : "all" };
+  const shown = new Set();
   return distinctLooks(out.filter((x) => {
+    // Workers come and go with the one who started them.
+    if (x.kind === "worker") return shown.has(x.boss);
     if (p.who === "bots" && x.kind !== "bot") return false;
-    if (p.spaces === "all" || !activeSpace) return true;
     // In no space (a bot in the background, or one asleep): always here.
-    return x.spaces.length === 0 || x.spaces.includes(activeSpace);
+    if (p.spaces === "all" || !activeSpace || x.spaces.length === 0 || x.spaces.includes(activeSpace)) {
+      shown.add(x.key);
+      return true;
+    }
+    return false;
   }));
 }
 
@@ -221,9 +259,11 @@ export function endpoint(everyone, address) {
   const a = String(address ?? "");
   if (a === OWNER) return { kind: "owner" };
   const bot = botOfAddress(a);
+  // A worker shown is its own end; a trainee is its worker's.
+  for (const p of everyone) if (p.address === a) return { kind: "person", key: p.key };
   for (const p of everyone) {
     if (bot && p.bot === bot) return { kind: "person", key: p.key };
-    if (p.address === a || p.kids.some((k) => k.address === a)) return { kind: "person", key: p.key };
+    if (p.kids.some((k) => k.address === a)) return { kind: "person", key: p.key };
   }
   if (!bot) for (const p of everyone) if (p.name === a || p.bot === a) return { kind: "person", key: p.key };
   return { kind: "door" };
@@ -270,8 +310,10 @@ export function describe(p, spaceName = null, now = Date.now()) {
   const word = p.needs === "blocked" ? "needs you" : p.needs === "ask" ? "asks you (an item)" : p.status ?? "not running";
   const since = p.since ? ` for ${ago(now - p.since)}` : "";
   const where = spaceName ? ` · ${spaceName}` : p.space ? "" : p.address ? " · background" : "";
-  const kids = p.kids.length ? ` · ${p.kids.length} helper${p.kids.length === 1 ? "" : "s"}` : "";
-  return `${p.name}: ${word}${since}${where}${kids}`;
+  const team = p.team ? ` · ${p.team} worker${p.team === 1 ? "" : "s"}` : "";
+  const kids = p.kids.length ? ` · ${p.kids.length} trainee${p.kids.length === 1 ? "" : "s"}` : "";
+  const label = p.kind === "worker" && p.label && p.label !== p.name ? ` (${p.label})` : "";
+  return `${p.name}${label}: ${word}${since}${where}${team}${kids}`;
 }
 
 export function ago(ms) {
