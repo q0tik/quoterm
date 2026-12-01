@@ -4,7 +4,7 @@
 import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calls, fakeCx, host, nodeOf, resetHost } from "./stubs/host.mjs";
+import { calls, fakeCx, host, nodeOf, resetHost, settle } from "./stubs/host.mjs";
 
 const W = await import("../../../defaults/mods/office/lib/scene/world.js");
 const { readFileSync } = await import("node:fs");
@@ -381,5 +381,19 @@ test("a copy off screen reads and watches nothing (the app's check of the shippe
   scene.render({ ...frameArgs({ live: true }), cx });
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(host.reads.some((p) => p.endsWith("/map.json")), "on screen: the map is read");
+  W.useMap(BUILTIN_MAP);
+});
+
+test("the map read before a copy starts waiting still redraws it (no lost wake)", async () => {
+  resetHost();
+  W.resetWorld();
+  const { ensureWorld } = await import("../../../defaults/mods/office/lib/scene/index.js");
+  const scene = sized(new Scene("window", { exts: [] }), 600, 400);
+  const cx = fakeCx();
+  // The copy draws "Opening…", reads the map; the read ends before its waiting task runs.
+  scene.render({ ...frameArgs(), cx });
+  await ensureWorld();
+  await settle(cx);
+  assert.ok(cx.notified >= 1 || cx.afters.some(([ms]) => ms === 500), "it is told to draw the building, or looks again soon");
   W.useMap(BUILTIN_MAP);
 });

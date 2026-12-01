@@ -25,13 +25,17 @@ import { drawFrame } from "./view.js";
 import { EXTENSIONS } from "./ext/index.js";
 import * as art from "./art.js";
 
+/** While the map is being read, the copy looks again this often. */
+export const OPENING_MS = 500;
 /** A walk from one spot to another, straight there. */
 export const WALK_MS = 900;
 
 // One reading of the map for every copy; again after a reload (config.js).
 let loading = null;
 const wakers = new Set();
-const wakeAll = () => { for (const w of [...wakers]) w(); };
+// Counted, so a wake that comes before a copy waits (the map read at once) isn't lost.
+let wakes = 0;
+const wakeAll = () => { wakes += 1; for (const w of [...wakers]) w(); };
 config.onReload(() => { loading = Promise.all([load(), loadPacks()]).then(wakeAll, wakeAll); });
 rooms.onReady(wakeAll);
 /** Reads the map once (the first copy to draw asks; the rest wait for the same). */
@@ -114,7 +118,11 @@ export class Scene {
     // (another tab, a folded strip, a check of the shipped mods) asks for nothing.
     if (live) this.hook(cx);
     if (!WORLD) {
-      if (live) ensureWorld();
+      if (live) {
+        ensureWorld();
+        // Until the map is read, look again now and then (only while it is read).
+        cx?.timer?.after?.(OPENING_MS, (next) => next.notify());
+      }
       return div().id("office-building").size_full().p(12).bg(theme?.background ?? "#16131f").text_color(theme?.muted ?? "#999").text_size(12)
         .child(ERRORS.length ? `The office's map.json has mistakes: ${ERRORS.slice(0, 5).join("; ")}` : "Opening the office…");
     }
@@ -170,9 +178,11 @@ export class Scene {
     if (this.hooked || !cx?.spawn) return;
     this.hooked = true;
     config.watch(cx);
+    let seen = wakes;
     cx.spawn(async (next) => {
       for (;;) {
-        await new Promise((resolve) => { const w = () => { wakers.delete(w); resolve(); }; wakers.add(w); });
+        if (wakes === seen) await new Promise((resolve) => { const w = () => { wakers.delete(w); resolve(); }; wakers.add(w); });
+        seen = wakes;
         next.notify();
       }
     });
