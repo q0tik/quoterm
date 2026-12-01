@@ -22,6 +22,7 @@ function world({ extra = [] } = {}) {
   resetHost();
   resetFeed();
   host.layout = LAYOUT();
+  host.shared["quoterm.office"] = { place: "bottom", view: "band" };
   host.spaces = [{ id: "s1", name: "demo", active: true }];
   host.terminals = [T("t1", { labels: { bot: "cto", kind: "direct" }, status: "working" }), T("t3", { status: "working" }), T("t5", { parent: "t3", status: "working", name: "fixer" }), ...extra];
   host.agents = [A("t3", { status: "working" }), A("t5", { status: "working" })];
@@ -46,6 +47,7 @@ test("the empty office's words read over the floor: dark on a light card", async
   resetHost();
   resetFeed();
   host.layout = LAYOUT();
+  host.shared["quoterm.office"] = { place: "bottom", view: "band" };
   host.spaces = [{ id: "s1", name: "demo", active: true }];
   const s = await start();
   const empty = byId(s.draw(), "office-empty");

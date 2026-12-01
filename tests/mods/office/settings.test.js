@@ -23,7 +23,7 @@ const toggle = (tree) => tree.calls.flatMap(([, a]) => a).find((n) => n?.kind ==
 const click = (node) => node.handlers.on_click({}, fakeCx());
 const fresh = (o) => { resetHost(); host.layout = LAYOUT(o); };
 
-test("Settings → Office: on, the strip, 2×, this space, everyone, by default", () => {
+test("Settings → Office: on, the building in the tab, 2×, this space, everyone, by default", () => {
   fresh();
   const t = section();
   assert.equal(toggle(t).on, true);
@@ -33,6 +33,7 @@ test("Settings → Office: on, the strip, 2×, this space, everyone, by default"
 
 test("Settings → Office: off hides the strip now; on shows it again", () => {
   fresh();
+  host.shared["quoterm.office"] = { place: "bottom", view: "band" };
   click(toggle(section()));
   assert.deepEqual(host.shared["quoterm.office"], { enabled: false, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band" });
   assert.deepEqual(host.runs, [["layout.hide", { id: "office" }]]);
@@ -45,17 +46,19 @@ test("Settings → Office: off hides the strip now; on shows it again", () => {
 
 test("Settings → Office: the right tab moves it and opens it there; a new size resizes the strip", () => {
   fresh();
+  host.shared["quoterm.office"] = { place: "bottom" };
   click(byId(section(), "st-office-place-right"));
   assert.equal(host.shared["quoterm.office"].place, "right");
   assert.deepEqual(host.runs, [["layout.hide", { id: "office" }], ["layout.select", { stack: "panel-body", child: "office-panel" }], ["layout.show", { id: "panel" }]]);
   fresh();
+  host.shared["quoterm.office"] = { place: "bottom" };
   click(byId(section(), "st-office-scale-3"));
   assert.equal(host.shared["quoterm.office"].scale, 3);
   assert.deepEqual(host.runs, [["layout.resize", { id: "office", px: 180 }]]);
-  fresh();
+  fresh({ stripHidden: true });
   click(byId(section(), "st-office-who-bots"));
   click(byId(section(), "st-office-spaces-all"));
-  assert.deepEqual(host.shared["quoterm.office"], { enabled: true, place: "bottom", scale: 2, spaces: "all", who: "bots", view: "band" });
+  assert.deepEqual(host.shared["quoterm.office"], { enabled: true, place: "right", scale: 2, spaces: "all", who: "bots", view: "building" });
   assert.deepEqual(host.runs, [], "whom it shows moves nothing in the layout");
 });
 

@@ -12,8 +12,8 @@ import { layout, run, setShared, shared } from "herdr";
 import { PREF, placeCommands, places, pref } from "./office/place.js";
 
 const PLACES = [
-  ["bottom", "Strip at the bottom"],
   ["right", "Tab at the top right"],
+  ["bottom", "Compact strip at the bottom"],
 ];
 const SCALES = [
   [1, "1×"],
@@ -25,8 +25,8 @@ const SPACES = [
   ["all", "All spaces"],
 ];
 const VIEWS = [
-  ["band", "One floor"],
   ["building", "The building"],
+  ["band", "One floor"],
 ];
 const WHO = [
   ["all", "Bots and agents"],
@@ -89,7 +89,7 @@ export function officeSection(view, t, _cx) {
       ),
     )
     .child(view.row(t, "Look", "The building with its rooms (Pixel Office's map.json, yours in ~/.config/quoterm/office), its rooms side by side in the strip; or one floor of desks.", picker(t, "view", p, "view", VIEWS)))
-    .child(view.row(t, "Where", "A strip above the status bar (fold it with ▾), or an Office tab at the top right, beside Files and Changes. The palette's Office opens it as a window anywhere.", picker(t, "place", p, "place", PLACES)))
+    .child(view.row(t, "Where", "An Office tab at the top right, beside Files and Changes (⤢ opens it on the whole screen), or a compact strip above the status bar (fold it with ▾). The palette's Office and Cmd-Shift-O open it on the whole screen anywhere.", picker(t, "place", p, "place", PLACES)))
     .child(view.row(t, "Size", "How many screen pixels each pixel of the art takes.", picker(t, "scale", p, "scale", SCALES)))
     .child(view.row(t, "Spaces", "Agents of the space you're in, or of every space. Bots running outside any space are always there.", picker(t, "spaces", p, "spaces", SPACES)))
     .child(view.row(t, "Who", "Everyone who reports a status, or only your bots.", picker(t, "who", p, "who", WHO)))

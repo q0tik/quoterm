@@ -127,9 +127,9 @@ test("counts for the folded bar", () => {
 
 test("settings defaults and bad values", () => {
   assert.equal(PREF, "quoterm.office");
-  assert.deepEqual(pref(null), { enabled: true, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band" });
-  assert.deepEqual(pref({ enabled: false, place: "right", scale: 3, spaces: "all", who: "bots" }), { enabled: false, place: "right", scale: 3, spaces: "all", who: "bots", view: "band" });
-  assert.deepEqual(pref({ place: "left", scale: 7, spaces: 1, who: "x" }), { enabled: true, place: "bottom", scale: 2, spaces: "current", who: "all", view: "band" });
+  assert.deepEqual(pref(null), { enabled: true, place: "right", scale: 2, spaces: "current", who: "all", view: "building" }, "the owner's default: the building in the Office tab");
+  assert.deepEqual(pref({ enabled: false, place: "bottom", scale: 3, spaces: "all", who: "bots", view: "band" }), { enabled: false, place: "bottom", scale: 3, spaces: "all", who: "bots", view: "band" }, "a choice saved before keeps what it says");
+  assert.deepEqual(pref({ place: "left", scale: 7, spaces: 1, who: "x", view: "x" }), { enabled: true, place: "right", scale: 2, spaces: "current", who: "all", view: "building" });
 });
 
 const LAYOUT = (o = {}) => ({ id: "root", children: [
@@ -148,8 +148,9 @@ test("placing: the strip shows only for bottom; the right panel opens on the off
     ["layout.show", { id: "office" }], ["layout.hide", { id: "panel" }],
   ]);
   assert.deepEqual(placeCommands(LAYOUT(), { enabled: false }), [["layout.hide", { id: "office" }]]);
-  assert.deepEqual(placeCommands(LAYOUT(), { scale: 3 }, { resize: true }), [["layout.resize", { id: "office", px: 3 * BAND }]]);
-  assert.deepEqual(placeCommands(LAYOUT({ px: 28 }), { scale: 3 }, { resize: true }), [], "a folded strip stays folded");
+  assert.deepEqual(placeCommands(LAYOUT(), {}), [["layout.hide", { id: "office" }]], "by default the strip is off: the building is in the tab");
+  assert.deepEqual(placeCommands(LAYOUT(), { place: "bottom", scale: 3 }, { resize: true }), [["layout.resize", { id: "office", px: 3 * BAND }]]);
+  assert.deepEqual(placeCommands(LAYOUT({ px: 28 }), { place: "bottom", scale: 3 }, { resize: true }), [], "a folded strip stays folded");
   assert.deepEqual(placeCommands({ id: "root" }, { place: "right" }, { reveal: true }), [], "a layout without the blocks");
   assert.equal(folded(LAYOUT({ px: 28 })), true);
   assert.equal(folded(LAYOUT()), false);

@@ -348,6 +348,7 @@ export default class Office extends View {
     return body.child(scroller)
       .child(tool("office-log", "✉", "Letters: who wrote to whom, and when", right + 22, () => this.openPanel("log")))
       .child(tool("office-legend", "?", "What the pictures mean", right, () => this.openPanel("legend")))
+      .children(this.sizeTools(tool, right + 44))
       .when(this.place === "bottom", (el) => el.child(
         div().id("office-fold").absolute().top(4).right(6).size(18).rounded(4).flex().items_center().justify_center()
           .text_size(11).text_color(t.muted).bg(t.chrome).opacity(0.85).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -407,7 +408,7 @@ export default class Office extends View {
       .text_size(11).text_color(t.muted).bg(t.chrome).opacity(0.85).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
       .tooltip(tip).on_click((_e, c) => { c.stop_propagation(); onClick(); }).child(glyph);
     const right = this.place === "bottom" ? 28 : 6;
-    const tools = [tool("office-log", "✉", "Letters: who wrote to whom, and when", right + 22, () => this.openPanel("log")), tool("office-legend", "?", "What the pictures mean", right, () => this.openPanel("legend"))];
+    const tools = [tool("office-log", "✉", "Letters: who wrote to whom, and when", right + 22, () => this.openPanel("log")), tool("office-legend", "?", "What the pictures mean", right, () => this.openPanel("legend")), ...this.sizeTools(tool, right + 44)];
     const el = this.house.render({ people: everyone, office, theme: t, live, now, scale: p.scale, on, cx, reading: live ? reading : new Set(), zoom, extra: [...envelopes, ...tools], pins: cleanPins(shared(PINS)) });
     if (this.place === "bottom" || !this.focus) return el;
     return el.track_focus(this.focus).on_mouse_down("left", () => this.focus.focus()).on_key_down((e, c) => {
@@ -423,6 +424,14 @@ export default class Office extends View {
     const ox = Math.round(v.width / 2 - cam.x * cam.zoom) / cam.zoom;
     const oy = Math.round(v.height / 2 - cam.y * cam.zoom) / cam.zoom;
     return { ...f, a: { x: f.a.x + ox, y: f.a.y + oy }, b: { x: f.b.x + ox, y: f.b.y + oy } };
+  }
+
+  /** ⤢ in the tab opens the office on the whole screen (the window, mod.json's
+   *  overlay); ⤡ in that window closes it. */
+  sizeTools(tool, x) {
+    if (this.place === "right") return [tool("office-expand", "⤢", "The office on the whole screen (Cmd-Shift-O)", x, () => run("mod.open", { name: "office" }))];
+    if (this.place === "window" && this.overlay) return [tool("office-shrink", "⤡", "Close the whole-screen office", x, () => closeOverlay(this.overlay))];
+    return [];
   }
 
   /** One thing, person, sign or plate, placed in px. */

@@ -1158,20 +1158,36 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `art/looks.js` `LOOK_OPTIONS`), chosen in the Look window
   (the card's Look, the bot card's Office look, `office.look-<id>`); the
   bot's avatar stays on its plate. Keys: `bot:<id>` for a bot, else the
-  terminal's address. In the `main` layout it is
-  the strip above the status bar (block `office`, ▾ folds it to a bar with the
-  counts, a click on the bar opens it again) or a tab in the right panel
-  (block `office-panel`, an Office button beside Files and Changes); the
+  terminal's address. By default it is the whole building (Pixel Office's
+  map: the person's office and reception, offices, the QA lab, the open
+  space, kitchen and lounge, a hall) in a tab in the right panel (block
+  `office-panel`, an Office button beside Files and Changes): the wheel or a
+  pinch zooms at the pointer, a drag or Shift-wheel pans, F (`office.fit`)
+  shows it whole, `office.zoom-in` / `office.zoom-out`; ⤢ in its corner, the
   palette's Office, `mod.open {name: "office"}` and Cmd-Shift-O /
-  Ctrl-Shift-Y open it as a window; `office.open-<key>` (`bot:<id>` or a
+  Ctrl-Shift-Y open it on the whole screen (⤡ closes). The compact strip above
+  the status bar (block `office`, ▾ folds it to a bar with the counts) shows
+  the rooms side by side, a tall room in bands. `"view": "band"` shows one
+  floor of desks instead of the building. The building is configured, not
+  built in: `~/.config/quoterm/office/` is laid out as Pixel Office's
+  `office/` folder (`map.json`, `skins/` with `index.json`, `animals/`,
+  `agents.json`), in its formats, so a map or a pack made for Orca works
+  here unchanged; what isn't there comes from the plugin's own (shipped in
+  `mods/office/packs/`). A change there is read at once (`office.reload` to
+  force it); a map with mistakes says them in the plugin's words and the
+  office keeps the last good one. The rooms' pictures are made from the
+  current map and theme while the app runs (`.office/cache/rooms/`).
+  `office.open-<key>` (`bot:<id>` or a
   terminal's address), `office.card-<id>`, `office.fold`, `office.unfold`,
   `office.log`, `office.legend`, `office.about-<key>` (someone's card),
   `office.look-<key or bot id>`,
   `office.pin-<key>`, `office.unpin-<key>` and `office.swap-<key>,<key>` do
   what the clicks do. Settings → Office, shared
-  `"quoterm.office"`: `{ "enabled": true, "place": "bottom" | "right",
-  "scale": 1 | 2 | 3, "spaces": "current" | "all", "who": "all" | "bots" }`
-  (the defaults: on, the strip, 2×, the shown space, everyone); a change
+  `"quoterm.office"`: `{ "enabled": true, "view": "building" | "band",
+  "place": "right" | "bottom", "scale": 1 | 2 | 3, "spaces": "current" |
+  "all", "who": "all" | "bots" }` (the defaults: on, the building, in the
+  tab, 2×, the shown space, everyone; a choice saved before keeps what it
+  says); a change
   applies at once and stays. Agents of other spaces show only with `"spaces":
   "all"`; a bot outside every space always shows. It asks the core
   (`qc bots --json`, `qc item ls --json`) every 5 s, once for every copy on

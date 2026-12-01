@@ -16,17 +16,19 @@ export const FOLDED = 28;
 /** One floor of the office, in art pixels: the wall, then the floor. */
 export const BAND = 60;
 
-/** The choice with its defaults: on, the strip at the bottom, 2×, the shown
- *  space, everyone; `view` "band" (one floor) or "building" (lib/scene). */
+/** The choice with its defaults (the owner's, 01.12): on, the whole building
+ *  (`view` "building", lib/scene; "band" one floor) in the Office tab on the
+ *  right (`place` "right"; "bottom" the compact strip), 2×, the shown space,
+ *  everyone. A choice saved before keeps what it says. */
 export function pref(value) {
   const v = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   return {
     enabled: v.enabled !== false,
-    place: v.place === "right" ? "right" : "bottom",
+    place: v.place === "bottom" ? "bottom" : "right",
     scale: SCALES.includes(v.scale) ? v.scale : 2,
     spaces: v.spaces === "all" ? "all" : "current",
     who: v.who === "bots" ? "bots" : "all",
-    view: v.view === "building" ? "building" : "band",
+    view: v.view === "band" ? "band" : "building",
   };
 }
 

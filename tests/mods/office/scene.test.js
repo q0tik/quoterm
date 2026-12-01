@@ -215,9 +215,9 @@ test("the window's camera: draws only what it shows; the wheel zooms, a drag pan
 
 test("Settings → Office keeps the building view: pref() knows `view`", async () => {
   const { pref } = await import("../../../defaults/mods/office/lib/place.js");
-  assert.equal(pref({}).view, "band");
-  assert.equal(pref({ view: "building" }).view, "building");
-  assert.equal(pref({ view: "nope" }).view, "band");
+  assert.equal(pref({}).view, "building");
+  assert.equal(pref({ view: "band" }).view, "band");
+  assert.equal(pref({ view: "nope" }).view, "building");
 });
 
 test("an extension's node takes its own click", () => {
