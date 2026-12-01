@@ -195,6 +195,8 @@ export async function build(): Promise<{ files: Map<string, string>; report: Rec
   }
   const shapeRefs = Object.fromEntries(Object.entries(shapes).map(([id, list]) => [id, list.map(frameOf)]))
   const wearRefs = Object.fromEntries(Object.entries(fig.wear).map(([id, byKey]) => [id, KEYS.map((k) => frameOf(flat(byKey[k.key])))]))
+  const handRefs = Object.fromEntries(Object.entries(fig.hands).map(([id, f]) => [id, Object.fromEntries(Object.entries(f).map(([facing, h]) => [facing, h && [frameOf(flat(h.base)), h.clash, ...h.parts.map((p) => [L(p.label), p.steps[0], p.steps[1]])]]))]))
+  const exactRefs = Object.fromEntries(Object.entries(fig.exact).map(([k, v]) => [k, frameOf(flat(v))]))
   files.set('art/data/looks.js', [
     head.trimEnd(),
     '// A figure\'s pictures: KEYS[i] ("walk.left.2", "sofa", "mini"…) is index i of each shape\'s list.',
@@ -205,7 +207,9 @@ export async function build(): Promise<{ files: Map<string, string>; report: Rec
     `export const SHAPES = ${json(shapeRefs)};`,
     '// Accessories: per key, the layers over any shape.',
     `export const WEAR = ${json(wearRefs)};`,
-    `export const EXACT = ${json(Object.fromEntries(Object.entries(fig.exact).map(([k, v]) => [k, frameOf(flat(v))])))};`,
+    `export const EXACT = ${json(exactRefs)};`,
+    '// Typing without a redraw: per shape, down and up: [base frame, accessories that clash, [label, runs of frame 0, runs of frame 1]…] or null.',
+    `export const HANDS = ${json(handRefs)};`,
     `export const CHARACTERS = ${json(characters.map((c) => ({ id: c.id, name: c.name, group: c.group, pack: c.pack, coats: c.coats })))};`,
     `export const ACCESSORIES = ${json(wears.map((w) => ({ id: w.id, name: w.name, anchor: w.anchor })))};`,
     '',

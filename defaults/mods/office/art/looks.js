@@ -2,9 +2,10 @@
 // MIT: art/LICENSE): a person (5 hair styles, the palette's skins, hairs, outfits and pants) or
 // any of the 61 characters of its skin packs in any of their coats, in every pose, facing and
 // frame the plugin draws, with any of its accessories as a layer of its own.
-import { ACCESSORIES, CHARACTERS, EXACT, FRAMES, KEYS, SHAPES, WEAR } from "./data/looks.js";
+import { ACCESSORIES, CHARACTERS, EXACT, FRAMES, HANDS, KEYS, SHAPES, WEAR } from "./data/looks.js";
+import { LABELS } from "./data/atlas.js";
 import { HAIRS, HAIR_STYLES, PANTS, SHIRTS, SKINS } from "./data/palette.js";
-import { layersOf, palette } from "./palette.js";
+import { layersOf, palette, resolve } from "./palette.js";
 
 const KEY = new Map(KEYS.map((k, i) => [k, i]));
 const CHAR = new Map(CHARACTERS.map((c) => [c.id, c]));
@@ -107,4 +108,26 @@ export function figure(look = {}, pose = "stand", facing = "down", frame = 0, op
   const out = layersOf(FRAMES[SHAPES[shape][k]], 0, ctx);
   if (wear) layersOf(FRAMES[wear[k]], 0, ctx, 0, 0, out);
   return out;
+}
+
+/**
+ * Typing without redrawing the picture: { base, parts, steps, color } for a look at its desk
+ * facing "down" or "up". `base` is the picture with what moves between frames 0 and 1 taken out
+ * (accessory included); `parts` [{ color, steps: [[x, y, w, h]…] of frame 0, of frame 1 }] the
+ * moving pixels (the hands facing us, the elbows from behind); `steps` and `color` the first part.
+ * null when that can't be done (an accessory over the hands): draw figure() frames instead.
+ */
+export function typeHands(look = {}, facing = "down", opts = {}) {
+  const f = facing === "up" ? "up" : "down";
+  const char = look.character ? CHAR.get(look.character) : null;
+  const shape = char ? char.id : `person-${Math.min(4, Math.max(0, look.hairStyle | 0))}`;
+  const h = HANDS[shape]?.[f];
+  const acc = look.accessory && look.accessory !== "none" && WEAR[look.accessory] ? look.accessory : null;
+  if (!h || (acc && h[1].includes(acc))) return null;
+  const coat = char ? (char.coats.find((c) => c.id === look.coat) ?? char.coats[0]).colors : null;
+  const ctx = { palette: opts.palette ?? palette(opts.theme, opts.phase), look: lookColors(look), coat };
+  const base = layersOf(FRAMES[h[0]], 0, ctx);
+  if (acc) layersOf(FRAMES[WEAR[acc][KEY.get(`type.${f}.0`)]], 0, ctx, 0, 0, base);
+  const parts = h.slice(2).map(([label, s0, s1]) => ({ color: resolve(LABELS[label], ctx), steps: [s0, s1] })).filter((p) => p.color);
+  return { base, parts, steps: parts[0]?.steps ?? [[], []], color: parts[0]?.color ?? null };
 }

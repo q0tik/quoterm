@@ -111,6 +111,56 @@ export type FigureData = {
   wear: Record<string, Record<string, Layer[]>>
   /** The few (shape, accessory, key) where the accessory's layers alone are not exact: whole pictures. */
   exact: Record<string, Layer[]>
+  /**
+   * Typing without redrawing the picture: per shape and facing, the picture with what moves between
+   * frames 0 and 1 taken out (`base`), and the moving pixels of each colour per frame (`parts`:
+   * label, then [x, y, w, h] runs of frame 0 and of frame 1). null when a pixel changes between two
+   * colours that both stay (nothing to take out).
+   */
+  hands: Record<string, Record<'down' | 'up', { base: Layer[]; parts: { label: string; steps: [number[][], number[][]] }[]; changed: number[]; clash: string[] } | null>>
+}
+
+/** Pixels in runs along a row: [x, y, w, 1]. */
+function runs(cells: number[], w: number): number[][] {
+  const out: number[][] = []
+  for (const i of [...cells].sort((a, b) => a - b)) {
+    const x = i % w, y = Math.floor(i / w)
+    const last = out[out.length - 1]
+    if (last && last[1] === y && last[0] + last[2] === x) last[2] += 1
+    else out.push([x, y, 1, 1])
+  }
+  return out
+}
+
+/** What moves between two pictures, as `hands` says. */
+function handsOf(f0: Sprite, f1: Sprite, atlas: AtlasSet): FigureData['hands'][string]['down'] {
+  const changed = f0.px.map((l, i) => (l !== f1.px[i] ? i : -1)).filter((i) => i >= 0)
+  if (!changed.length) return { base: layersOf(f0, atlas), parts: [], changed, clash: [] }
+  // The moving colours: those there in both frames at changed pixels (the hands, an arm). One alone
+  // when it explains every change (the hands over the shirt), else all of them.
+  const in0 = new Set(changed.map((i) => f0.px[i]).filter(Boolean))
+  const both = [...new Set(changed.map((i) => f1.px[i]).filter((l) => l && in0.has(l)))].sort() as string[]
+  const baseFor = (moving: string[]) => {
+    const px = f0.px.slice()
+    for (const i of changed) {
+      // What isn't moving here must be the same in both frames (clear counts): the base shows it.
+      const stays = [f0.px[i], f1.px[i]].filter((l) => !l || !moving.includes(l))
+      if (stays.length === 2 && stays[0] !== stays[1]) return null
+      px[i] = stays[0] ?? null
+    }
+    return px
+  }
+  let moving = both
+  for (const one of both) if (baseFor([one])) { moving = [one]; break }
+  const px = baseFor(moving)
+  if (!px) return null
+  const base = { ...f0, px }
+  return {
+    base: layersOf(base, atlas),
+    parts: moving.map((label) => ({ label, steps: [runs(changed.filter((i) => f0.px[i] === label), f0.w), runs(changed.filter((i) => f1.px[i] === label), f0.w)] as [number[][], number[][]] })),
+    changed,
+    clash: [],
+  }
 }
 
 /**
@@ -120,7 +170,7 @@ export type FigureData = {
  */
 export function figures(characters: CharacterSkin[], wears: AccessorySkin[], atlas: AtlasSet): FigureData {
   const all = shapes(characters)
-  const data: FigureData = { shapes: {}, wear: {}, exact: {} }
+  const data: FigureData = { shapes: {}, wear: {}, exact: {}, hands: {} }
   const plain = new Map<string, Sprite>()
   for (const s of all) {
     const frames: Layer[][] = []
@@ -139,7 +189,10 @@ export function figures(characters: CharacterSkin[], wears: AccessorySkin[], atl
       keys[k.key] = i
     }
     data.shapes[s.id] = { keys, frames }
+    const at = (k: string) => plain.get(`${s.id}|${k}`)!
+    data.hands[s.id] = { down: handsOf(at('type.down.0'), at('type.down.1'), atlas), up: handsOf(at('type.up.0'), at('type.up.1'), atlas) }
   }
+  const unions = new Map<string, Map<number, string>>()
   for (const wear of wears) {
     const byKey: Record<string, Layer[]> = {}
     for (const k of KEYS) {
@@ -158,12 +211,24 @@ export function figures(characters: CharacterSkin[], wears: AccessorySkin[], atl
       const layerPic: Sprite = { w, h, ox: 0, oy: 0, px: new Array(w * h).fill(null) }
       for (const [i, l] of union) layerPic.px[i] = l
       byKey[k.key] = layersOf(layerPic, atlas)
+      unions.set(`${wear.id}|${k.key}`, union)
       for (const { s, pic } of dressed) {
         const drawn = over(plain.get(`${s.id}|${k.key}`)!, union)
         if (drawn.px.some((l, i) => l !== pic.px[i])) data.exact[`${s.id}|${wear.id}|${k.key}`] = layersOf(pic, atlas)
       }
     }
     data.wear[wear.id] = byKey
+  }
+  // An accessory that moves while typing, or covers what moves, can't keep its typing still.
+  for (const [id, byFacing] of Object.entries(data.hands)) for (const facing of ['down', 'up'] as const) {
+    const h = byFacing[facing]
+    if (!h) continue
+    for (const wear of wears) {
+      const u0 = unions.get(`${wear.id}|type.${facing}.0`)!
+      const u1 = unions.get(`${wear.id}|type.${facing}.1`)!
+      const differs = u0.size !== u1.size || [...u0].some(([i, l]) => u1.get(i) !== l)
+      if (differs || h.changed.some((i) => u0.has(i)) || data.exact[`${id}|${wear.id}|type.${facing}.0`] || data.exact[`${id}|${wear.id}|type.${facing}.1`]) h.clash.push(wear.id)
+    }
   }
   return data
 }
