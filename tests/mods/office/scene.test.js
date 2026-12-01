@@ -487,3 +487,18 @@ test("budget: a desk still stands in front of whoever sits behind it", () => {
     assert.equal(cover, -1, "facing up, they sit in front of it: no copy");
   }
 });
+
+test("budget: a room's picture made after the frame redraws the part views that show it", async () => {
+  resetHost();
+  const rooms = await import("../../../defaults/mods/office/lib/scene/rooms.js");
+  rooms.resetRooms();
+  const scene = sized(new Scene("window", { exts: [] }), 900, 600);
+  const cx = fakeCx();
+  renderReady(scene, { ...frameArgs(), cx });
+  cx.notifiedViews = 0;
+  // The still view drew before the pictures were made: they come now, in their task.
+  scene.stillViews[0].view.render(cx);
+  await new Promise((r) => setTimeout(r, 60));
+  await settle(cx);
+  assert.ok(cx.notifiedViews >= scene.stillViews.length, "the still views are told to draw them");
+});

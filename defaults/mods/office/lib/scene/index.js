@@ -270,6 +270,8 @@ export class Scene {
         if (wakes === seen) await new Promise((resolve) => { const w = () => { wakers.delete(w); resolve(); }; wakers.add(w); });
         seen = wakes;
         next.notify();
+        // The part views draw the rooms' pictures too: a picture ready is theirs to draw.
+        for (const v of [...(this.stillViews ?? []), ...(this.movingViews ?? [])]) next.notify(v);
       }
     });
   }
