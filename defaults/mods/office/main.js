@@ -9,7 +9,9 @@
 //
 // Three copies, one office: the strip above the status bar (props {place:
 // "bottom"}, block `office`), a tab in the right panel ({place: "right"},
-// block `office-panel`) and a window (`mod.open {name: "office"}`).
+// block `office-panel`) and the whole office in the app's center, in place
+// of the tab's terminals (`mod.open {name: "office"}`: a window `in: "tab"`,
+// mod.json), which Esc, ✕ or ⌘⇧O again close.
 // Settings → Office (shared "quoterm.office", lib/place.js) says which of the
 // first two shows. Nothing moves and nothing is asked of the core while a
 // copy isn't on screen. The office's files (map.json, skins/, animals/,
@@ -39,6 +41,8 @@ export const LOOK_MS = 1000;
 const MISSING_MS = 2000;
 /** A file the office reads: a path under its folder, nothing above it. */
 const FILE = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/i;
+/** The side of a tool button (⤢, ✕, ▾) in the top right corner, px. */
+const TOOL = 26;
 /** GPUI's key names as the browser's. */
 const KEYS = { escape: "Escape", left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown" };
 
@@ -95,6 +99,8 @@ export default class Office extends View {
     this.badges = makeBadges(iconFor, NO_AGENT, Canvas);
     if (checking()) return;
     this.focus = cx.focus_handle?.() ?? null;
+    // In the center the office is what's shown: its keys (F, arrows, Esc) are its own from the start.
+    if (this.place === "window") this.focus?.focus();
     // «Табличка на столе»: one field, kept while the editor is open (InputState only here or in handlers).
     this.plate = InputState.new({ placeholder: "" });
     this.plate.on("change", () => {
@@ -413,14 +419,18 @@ export default class Office extends View {
   }
 
   /** «Office look»: the office's window, opened on someone's appearance editor
-   *  (a bot: `bot:<id>` or its id; anyone else by key). */
+   *  (a bot: `bot:<id>` or its id; anyone else by key). The office open in
+   *  the center opens it there. */
   openLook(key) {
     const k = key.startsWith("bot:") || terminals().some((t) => t.address === key) ? key : `bot:${key}`;
+    if (this.place === "window" && this.office) return void this.office.openLook(deskKey(k));
     openOverlay({ mod: "office", kind: "window", key: "office-look", width: 0.9, height: 0.9, props: { look: k } });
   }
 
-  /** Someone's terminal; a bot with none running, its card. */
+  /** Someone's terminal; a bot with none running, its card. The office in
+   *  the center covers the panes: it closes, so the pane shows. */
   openPerson(p, cx) {
+    if (p.pane && this.place === "window" && this.overlay) closeOverlay(this.overlay);
     if (p.pane) run("pane.focus", { pane: p.pane });
     else if (p.address) run("terminal.peek", { terminal: p.address });
     else if (p.bot) this.openCard(p.bot, cx);
@@ -481,7 +491,11 @@ export default class Office extends View {
     const busy = Boolean(ui?.panel || ui?.pinBanner);
     let used = false;
     this.shim.key({ key, shiftKey: Boolean(m.shift), ctrlKey: Boolean(m.control), altKey: Boolean(m.alt), metaKey: false, preventDefault() { used = true; } });
-    // Esc closes the office's own panel first; with none open it goes on (and closes the window).
+    // Esc closes the office's own panel first; with none open, the office's window.
+    if (key === "Escape" && !used && !busy && this.overlay) {
+      closeOverlay(this.overlay);
+      return cx.stop_propagation();
+    }
     if (used || (key === "Escape" && busy) || (m.shift && /^d$/i.test(raw))) cx.stop_propagation();
   }
 
@@ -502,7 +516,9 @@ export default class Office extends View {
       .when(this.shim?.cursor === "grabbing", (el) => el.cursor_grabbing())
       .when(this.shim?.cursor !== "pointer" && this.shim?.cursor !== "grabbing", (el) => el.cursor_grab())
       .child(canvas(this.screen).size_full().on_size_change(() => this.shim?.resized()))
-      .on_mouse_down("left", (e) => {
+      .on_mouse_down("left", (e, c) => {
+        // A press on the office is the office's (a drag pans it): it never drags the window it's in.
+        c?.stop_propagation?.();
         this.focus?.focus();
         this.pointer("pointerdown", e);
       })
@@ -519,10 +535,13 @@ export default class Office extends View {
       .on_scroll_wheel((e) => this.wheel(e))
       .on_pinch((e) => this.pinch(e));
     if (this.focus) root = root.track_focus(this.focus).on_key_down((e, c) => this.key(e, c));
-    if (o && this.shim) root = root.children(overlays(o, { previews: this.shim.previews, plate: this.plate, badges: this.badges, avatarOf: (key) => this.data?.find(key)?.avatar ?? null }));
+    // ⤢ the office in the center (the tab, the strip); ✕ closes it; ▾ folds the strip.
+    const tools = !o?.ui.panel && !o?.ui.debug ? this.tools(P) : [];
+    // The HUD and its buttons keep clear of the tools in the top right corner.
+    const reserve = tools.length ? tools.length * TOOL + (tools.length - 1) * 4 + 8 : 0;
+    if (o && this.shim) root = root.children(overlays(o, { previews: this.shim.previews, plate: this.plate, badges: this.badges, avatarOf: (key) => this.data?.find(key)?.avatar ?? null, reserve }));
     if (this.error) root = root.child(div().absolute().top(10).left(10).px(10).py(6).rounded(6).bg("#000000cc").text_color("#ffb4a8").text_size(12).child(`Офис не открылся: ${this.error}`));
-    // ⤢ the office on the whole screen (the tab, the strip); ⤡ closes that window; ▾ folds the strip.
-    if (!o?.ui.panel && !o?.ui.debug) root = root.child(h_flex().absolute().top(10).right(10).gap(4).children(this.tools(P)));
+    if (tools.length) root = root.child(h_flex().absolute().top(10).right(10).gap(4).children(tools));
     return root;
   }
 
@@ -530,7 +549,7 @@ export default class Office extends View {
     const tool = (id, glyph, tip, onClick) =>
       div()
         .id(id)
-        .size(26)
+        .size(TOOL)
         .rounded(4)
         .flex()
         .items_center()
@@ -548,7 +567,7 @@ export default class Office extends View {
         .child(glyph);
     const out = [];
     if (this.place !== "window") out.push(tool("office-expand", "⤢", "Офис на весь экран (Cmd-Shift-O)", () => run("mod.open", { name: "office" })));
-    if (this.place === "window" && this.overlay) out.push(tool("office-shrink", "⤡", "Закрыть", () => closeOverlay(this.overlay)));
+    if (this.place === "window" && this.overlay) out.push(tool("office-shrink", "✕", "Закрыть офис (Esc)", () => closeOverlay(this.overlay)));
     if (this.place === "bottom") out.push(tool("office-fold", "▾", "Свернуть офис", () => this.fold(false)));
     return out;
   }
