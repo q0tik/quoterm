@@ -39,7 +39,8 @@ function line(segments, P, badges) {
     .children(
       segments.map((s) => {
         if (s.agent !== undefined) return agentLabel(s.agent, P, badges);
-        let el = div().child(s.text);
+        // QUOTERM: a piece may shrink (and wrap) in a narrow panel; GPUI counts a text's least width as its whole line.
+        let el = div().min_w(0).child(s.text);
         if (s.color) el = el.text_color(s.color);
         if (s.bold) el = el.font_weight(700);
         if (s.opacity !== undefined) el = el.opacity(s.opacity);
@@ -91,6 +92,15 @@ function toolbarButton(P, b, i) {
   if (b.style.display === "none") return null;
   return button(P, b.textContent, () => b.click(), { id: `tb-${i}-${b.title.length}`, bg: b.style.background, color: b.style.color, title: b.title });
 }
+
+/** The same button's room, unseen and deaf: what a part under it in the left column leaves for it. */
+function ghostButton(b) {
+  if (b.style.display === "none") return null;
+  return h_flex().min_w(28).h(26).px(6).child(b.textContent);
+}
+
+/** Agent badges' room without their pictures (a ghost HUD's). */
+const NO_BADGES = { none: () => false, icon: () => div().size(14).flex_none() };
 
 /** A section: the small capitals title and its body. */
 function section(P, title, body, extra = null) {
@@ -557,46 +567,94 @@ export const ORDER = ["hud", "controls", "hint", "tooltip", "notice", "debug", "
  * `o`: what `startOffice` returned. `previews`: the shim's preview canvases.
  * `plate`: the InputState of «Табличка» (the mod keeps it). `badges`: agent badges.
  */
-export function overlays(o, { previews, plate, badges, avatarOf = null }) {
+export function overlays(o, { previews, plate, badges, avatarOf = null, reserve = 0, mark = (_name, el) => el }) {
   const P = o.palette;
   const ui = o.ui;
   const panelOpen = Boolean(ui.panel);
   // Each panel by name; they go out in the plugin's page order (later on top).
   const at = {};
-  if (ui.hud.rows.length) {
-    at.hud = (box(P).top(10).left(10).px(10).py(6).line_height(1.5).children(ui.hud.rows.map((r) => line(r, P, badges))));
-  }
-  const top = ui.top.items.map((b, i) => toolbarButton(P, b, i)).filter(Boolean);
-  if (top.length) at.top = (h_flex().absolute().top(62).left(10).gap(4).font_family(FONT).text_size(12).children(top));
-  if (ui.hint.shown && !panelOpen) at.hint = (box(P).left(10).bottom(10).px(8).py(4).opacity(0.75).child(ui.hint.text));
+  // QUOTERM: the left column. The plugin puts its buttons 52 px under the HUD's
+  // top, the journal and the legend at fixed tops, which holds for a two-line
+  // HUD in a wide page; a HUD that wraps (a narrow panel) or has more lines
+  // runs under them. Here they follow the HUD's real height: each part's
+  // column holds the parts above it unseen (their room, not their pixels or
+  // clicks), so each still goes out at its own place in the plugin's order.
+  // `reserve`: px kept free at the right of the HUD and the buttons (the
+  // mod's tools in the top right corner).
+  /** The column's width less `reserve`: the HUD and the buttons wrap in it. */
+  const lane = (el) => v_flex().w_full().flex_none().pr(reserve).items_start().child(el);
+  const hud = (ghost) =>
+    lane(
+      (ghost ? (el) => el.opacity(0) : (el) => mark("hud", el))(
+        box(P).relative().max_w("100%").px(10).py(6).line_height(1.5).children(ui.hud.rows.map((r) => line(r, P, ghost ? NO_BADGES : badges))),
+      ),
+    );
+  const topRow = (ghost) =>
+    lane(
+      (ghost ? (el) => el.opacity(0) : (el) => mark("top", el))(
+        h_flex()
+          .max_w("100%")
+          .flex_wrap()
+          .mt(2)
+          .gap(4)
+          .font_family(FONT)
+          .text_size(12)
+          .children(ui.top.items.map((b, i) => (ghost ? ghostButton(b) : toolbarButton(P, b, i))).filter(Boolean)),
+      ),
+    );
+  const hasHud = ui.hud.rows.length > 0;
+  const hasTop = ui.top.items.some((b) => b.style.display !== "none");
+  /** A part of the left column at its place, under the parts before it. */
+  const column = (above, part) => v_flex().absolute().top(10).left(10).right(10).items_start().children([...above, part]);
+  const ghosts = (withTop) => [...(hasHud ? [hud(true)] : []), ...(withTop && hasTop ? [topRow(true)] : [])];
+  if (hasHud) at.hud = column([], hud(false));
+  if (hasTop) at.top = column(ghosts(false), topRow(false));
   // The zoom label sits between «−» and «+», as the plugin's.
-  const controls = [];
-  ui.controls.items.forEach((b, i) => {
-    const el = toolbarButton(P, b, i + 100);
-    if (el) controls.push(el);
-    if (b.textContent === "−") controls.push(div().min_w(34).text_center().opacity(0.8).child(ui.zoom));
-  });
-  at.controls = (
-    box(P)
-      .right(panelOpen ? 362 : 10)
-      .bottom(10)
+  const controlsBox = (ghost) => {
+    const items = [];
+    ui.controls.items.forEach((b, i) => {
+      const el = ghost ? ghostButton(b) : toolbarButton(P, b, i + 100);
+      if (el) items.push(el);
+      if (b.textContent === "−") items.push(div().min_w(34).text_center().opacity(0.8).child(ui.zoom));
+    });
+    // The shown one may shrink, so its row wraps; the hint's unseen copy keeps its whole width.
+    return box(P)
+      .relative()
       .p(4)
-      .child(h_flex().gap(4).items_center().children(controls))
-  );
+      .when(ghost, (el) => el.flex_none().opacity(0))
+      .when(!ghost, (el) => el.flex_shrink(1).min_w(0))
+      .child(h_flex().flex_wrap().justify_end().gap(4).items_center().children(items));
+  };
+  // QUOTERM: the bottom row. A page narrower than the controls (the right
+  // panel) wraps them instead of cutting them off; the hint (bottom left,
+  // shown from 1150 px) is cut short before the controls' room instead of
+  // running under them.
+  const bottomRow = () => h_flex().absolute().left(10).right(panelOpen ? 362 : 10).bottom(10).items_end().justify_end();
+  if (ui.hint.shown && !panelOpen) {
+    at.hint = bottomRow()
+      .justify_between()
+      .gap(8)
+      .child(box(P).relative().flex_shrink(1).min_w(0).px(8).py(4).opacity(0.75).child(div().truncate().child(ui.hint.text)))
+      .child(controlsBox(true));
+  }
+  at.controls = bottomRow().child(controlsBox(false));
   if (ui.legend) {
-    at.legend = (
+    // The plugin's top 118: 30 px under its buttons' bottom.
+    at.legend = column(ghosts(true), mark("legend",
       box(P, true)
+        .relative()
+        .flex_none()
+        .mt(hasTop ? 30 : 0)
         .id("legend")
-        .top(118)
-        .left(10)
         .w(330)
+        .max_w("100%")
         .px(12)
         .py(10)
         .rounded(8)
         .text_size(11)
         .line_height(1.5)
         .on_mouse_down("left", stop)
-        .child(h_flex().justify_between().child(div().font_weight(700).child("Легенда")).child(div().opacity(0.6).child("клик по «Легенда» — свернуть")))
+        .child(h_flex().flex_wrap().justify_between().gap(8).child(div().font_weight(700).child("Легенда")).child(div().opacity(0.6).child("клик по «Легенда» — свернуть")))
         .children(ui.legend.types.map((t) => h_flex().items_center().child(div().size(10).mr(6).bg(t.color)).child(`${t.name} (${t.type})`)))
         .child(div().mt(6).child("✉ конверт летит от отправителя к адресату, цвет — тип письма."))
         .child(div().child("┄ пунктир — письмо в пути: от отправителя к адресату, пока конверт летит и адресат читает; потом гаснет. Не больше 10 линий сразу, сверх того — число на конверте."))
@@ -606,11 +664,12 @@ export function overlays(o, { previews, plate, badges, avatarOf = null }) {
         .child(div().child("Вход = внешний или неизвестный адрес (правый конец коридора, со знаком «?»)."))
         .child(div().child("Служебные уведомления почты — только строкой в журнале, без линии."))
         .child(div().mt(6).opacity(0.7).child("Наведите на конверт или линию — подсказка «кто → кому · тип»."))
-    );
+    ));
   }
   if (ui.journal) {
-    at.journal = (
-      box(P, true).id("journal").top(84).left(10).bottom(52).w(380).rounded(8).on_mouse_down("left", stop).child(
+    // The plugin's top 84, bottom 52: just under its buttons, down to above the controls.
+    at.journal = column(ghosts(true), mark("journal",
+      box(P, true).relative().flex_1().min_h(0).mt(4).id("journal").w(380).max_w("100%").rounded(8).on_mouse_down("left", stop).child(
         // overflow_y_scrollbar() on the placed box itself takes it out of its place (under the canvas): a column inside scrolls.
         v_flex().id("journal-scroll").size_full().overflow_y_scrollbar()
         .px(12)
@@ -638,7 +697,7 @@ export function overlays(o, { previews, plate, badges, avatarOf = null }) {
             : [muted("сообщений нет")],
         ),
       )
-    );
+    )).bottom(52);
   }
   const side = sidePanel(o, P, previews, plate, badges, avatarOf);
   if (side) {

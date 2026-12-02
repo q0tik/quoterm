@@ -223,8 +223,9 @@ test("the legend draws over the journal, in the plugin's page order", async () =
     s.view.command("journal", s.cx);
     s.view.command("legend", s.cx);
     const tree = nodeOf(s.view.render(s.cx));
-    const layer = calls(tree, "children").map(({ args }) => args[0]).find((kids) => kids.some((n) => n?.id === "legend"));
-    const at = (id) => layer.findIndex((n) => n?.id === id);
+    // The panels over the canvas (each in its place of the left column, so look inside).
+    const layer = calls(tree, "children").map(({ args }) => args[0]).find((kids) => kids.some((n) => byId(n, "legend")) && kids.some((n) => byId(n, "journal")));
+    const at = (id) => layer.findIndex((n) => byId(n, id));
     assert.ok(at("journal") >= 0, "both are open");
     assert.ok(at("legend") > at("journal"), "the legend is later, so on top");
   } finally {
@@ -351,6 +352,103 @@ test("the wheel pans, Cmd+wheel and a pinch zoom: GPUI's events as the browser's
     for (let i = 0; i < 3; i += 1) s.view.pinch({ ...at, delta: -0.5 });
     await wait(30);
     assert.ok(zoom() < zoomedIn, "fingers together zoom out");
+  } finally {
+    await close(s);
+  }
+});
+
+// ---- the office in the app's center (mod.open: a window `in: "tab"`)
+
+test("mod.json opens the office in the app's center, in place of the tab's terminals", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const meta = JSON.parse(await readFile(new URL("../../../defaults/mods/office/mod.json", import.meta.url), "utf8"));
+  assert.equal(meta.overlay.kind, "window");
+  assert.equal(meta.overlay.in, "tab", "drawn in the block showing the tab, not floating");
+  assert.equal(meta.overlay.width, undefined, "as big as that block");
+});
+
+test("a press on the office is the office's: it never reaches the window to drag it, and a drag pans the office", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    const root = byId(nodeOf(s.view.render(s.cx)), "office-root");
+    const stopped = s.cx.stopped;
+    root.handlers.on_mouse_down({ local_position: { x: 400, y: 300 } }, s.cx);
+    root.handlers.on_mouse_up({ local_position: { x: 400, y: 300 } }, s.cx);
+    assert.equal(s.cx.stopped, stopped + 1, "the press stops at the office");
+    // The whole office fits at the start (nothing to pan): closer, around cto.
+    const cto = scan(s, () => tip(s).includes("Kolyamba"));
+    for (let i = 0; i < 3; i += 1) s.view.wheel({ local_position: cto, delta: { x: 0, y: 120 }, modifiers: { platform: true } });
+    await wait(30);
+    const before = scan(s, () => tip(s).includes("Kolyamba"));
+    assert.ok(before, "cto is in the office");
+    // Grab the floor beside cto and drag 120 px right (the office is as tall as the view: no room up or down).
+    const from = { x: before.x - 30, y: before.y };
+    const to = { x: from.x + 120, y: from.y };
+    root.handlers.on_mouse_down({ local_position: from }, s.cx);
+    for (let i = 1; i <= 4; i += 1) root.handlers.on_mouse_move({ local_position: { x: from.x + 30 * i, y: from.y }, pressed_button: "left" }, s.cx);
+    root.handlers.on_mouse_up({ local_position: to }, s.cx);
+    await wait(30);
+    const after = scan(s, () => tip(s).includes("Kolyamba"));
+    assert.ok(after, "cto is still in sight");
+    assert.ok(Math.abs(after.x - before.x - 120) <= 6 && Math.abs(after.y - before.y) <= 6, `the office moved with the pointer: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+  } finally {
+    await close(s);
+  }
+});
+
+test("Esc in the center closes it; with the office's own panel open, that panel first", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    s.view.office.openLook("cto");
+    assert.equal(s.view.office.ui.panel?.kind, "appearance");
+    s.view.key({ key: "escape", modifiers: {} }, s.cx);
+    assert.equal(s.view.office.ui.panel, null, "the panel closed");
+    assert.deepEqual(host.closed, [], "the office stays");
+    const stopped = s.cx.stopped;
+    s.view.key({ key: "escape", modifiers: {} }, s.cx);
+    assert.deepEqual(host.closed, ["o1"], "then Esc closes the office");
+    assert.equal(s.cx.stopped, stopped + 1, "and goes no further");
+  } finally {
+    await close(s);
+  }
+});
+
+test("in the center a click on someone with a pane closes the office, so their pane shows", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    s.view.shim.env.clicked("cto");
+    assert.deepEqual(host.closed, ["o1"]);
+    assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p1" }]);
+    // Without a pane the terminal opens on top of the office, which stays.
+    host.agents = [];
+    await s.tick();
+    s.view.shim.env.clicked("cto");
+    assert.deepEqual(host.closed, ["o1"]);
+    assert.deepEqual(host.runs.at(-1), ["terminal.peek", { terminal: "t1" }]);
+  } finally {
+    await close(s);
+  }
+  const tab = await open({ place: "right" });
+  try {
+    await tab.tick();
+    tab.view.shim.env.clicked("cto");
+    assert.deepEqual(host.closed, [], "the tab's office is beside the panes: nothing to close");
+  } finally {
+    await close(tab);
+  }
+});
+
+test("office.look-<bot> with the office in the center opens the look there, not another window", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    s.view.command("look-cto", s.cx);
+    assert.equal(s.view.office.ui.panel?.kind, "appearance");
+    assert.equal(s.view.office.ui.panel.key, "cto");
+    assert.deepEqual(host.overlays, []);
   } finally {
     await close(s);
   }

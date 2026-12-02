@@ -458,6 +458,13 @@ export interface OverlaySpec {
   /** With `key`: the window also reopens on the next start (and when its layout shows again),
    *  until it's closed. Only the window comes back: a mod keeps its own state (`shared`). */
   keep?: boolean;
+  /** A window in a block: `"tab"` (the block showing the tab's terminals, the app's center) or a
+   *  block id. Drawn in place of what the block shows, as big as it, fixed (nothing drags it);
+   *  has the keyboard while open, as a dialog (Esc is the mod's to close it; the close keys close it;
+   *  `pane.focus` and the agent commands close it to show their pane). One per block: another in the
+   *  same block replaces it. `"tab"` closes when another tab shows. With the block not on screen it
+   *  covers the whole window. width/height/at don't apply. */
+  in?: string;
   /** px, or up to 1: a share of the window. */
   width?: number;
   height?: number;

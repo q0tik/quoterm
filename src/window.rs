@@ -5,6 +5,7 @@
 //! anything: keys, mods, menus and agents all run them.
 
 use crate::hc::Core;
+mod cover;
 mod floats;
 mod movable;
 mod pane_drag;
@@ -363,6 +364,11 @@ struct Overlay {
     /// The app's own screen (a `frame-` mod: What's new, the welcome): only
     /// its own close ends it, never a layout switch.
     frame: bool,
+    /// A window `in` a block (`"tab"`: the one showing the tab's terminals):
+    /// drawn in place of what that block shows, fixed there (`cover.rs`).
+    cover: Option<String>,
+    /// For `in: "tab"`: the tab it covers; showing another tab closes it.
+    cover_tab: Option<String>,
 }
 
 struct Drag {
@@ -430,6 +436,8 @@ pub struct AppWindow {
     /// View placements and link enrollments already offered to a layout.
     seen: BTreeSet<String>,
     bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// Windows drawn in their block this frame (the rest of the `in` ones cover the window).
+    covered: RefCell<HashSet<String>>,
     hidden_fit: pane_size::HiddenFit,
     drag: Option<Drag>,
     written_layout: String,
@@ -564,6 +572,7 @@ impl AppWindow {
             link_tasks: HashMap::new(),
             seen,
             bounds: Default::default(),
+            covered: RefCell::default(),
             hidden_fit: Default::default(),
             drag: None,
             written_layout: String::new(),
@@ -1324,7 +1333,9 @@ impl AppWindow {
                 }
             }
         };
-        for n in self.chrome.visible_blocks() {
+        // What a window in a block hides isn't on screen: its block, or everything under a window covering it all.
+        let (hidden, all) = self.hidden_by_covers();
+        for n in self.chrome.visible_blocks().into_iter().filter(|n| !all && !hidden.contains(&n.id)) {
             visit(n, &mut terms, &mut mods);
             // An agent block with an agent outside every tab gets its own view.
             if matches!(n.content(), Some(Content::Agent { .. }))
@@ -1334,8 +1345,10 @@ impl AppWindow {
                 terms.push((n.id.clone(), addr));
             }
         }
-        stacks(&self.chrome, &mut mods);
-        for n in visible_nodes(&self.chrome) {
+        if !all {
+            stacks(&self.chrome, &mut mods);
+        }
+        for n in visible_nodes(&self.chrome).into_iter().filter(|_| !all) {
             for f in n.floating.iter().filter(|f| !f.hidden) {
                 match &f.content {
                     Content::Mod { name, props } => mods.push(float_mod(&f.id, name, props)),
@@ -1344,7 +1357,8 @@ impl AppWindow {
                 }
             }
         }
-        if self.shows_tab()
+        let tab_shown = !all && self.chrome.visible_blocks().iter().any(|n| matches!(n.content(), Some(Content::Context { .. })) && !hidden.contains(&n.id));
+        if tab_shown
             && let Some(c) = self.model.active_tab()
         {
             let header = self.pane_frame().and_then(|f| f.style.header.as_ref()).and_then(|h| match &h.content {
@@ -1507,7 +1521,8 @@ impl AppWindow {
         // A swapped-in terminal is drawn instead of its pane's own.
         let covered: HashSet<&str> = terms.iter().filter_map(|(slot, _)| slot.strip_suffix(SWAP)).collect();
         let mut out: Vec<String> = terms.iter().filter(|(slot, _)| !covered.contains(slot.as_str())).map(|(_, a)| a.clone()).collect();
-        if self.shows_agent() {
+        let (hidden, all) = self.hidden_by_covers();
+        if !all && self.agent_block().is_some_and(|b| !hidden.contains(&b)) {
             out.extend(self.shown_agent());
         }
         out
@@ -1700,7 +1715,8 @@ impl AppWindow {
         }
         self.synced_model_pane = model_pane;
         self.focused_pane = focused.clone();
-        let no_dialog = !self.overlays.iter().any(|o| o.kind.modal_keys());
+        // A window in a block holds the keys as a dialog does: what it hides can't take them.
+        let no_dialog = self.key_holder().is_none();
         // The tab shown again (`layout.select` back from another stack child): its
         // focused pane gets the keyboard, which went to the window while it was hidden.
         let tab_shown = self.shows_tab();
@@ -1782,7 +1798,8 @@ impl AppWindow {
     /// reload), it goes to the top dialog, else the shown agent or focused pane,
     /// else the window, where the app's keys work.
     fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dialog = self.overlays.iter().rev().find(|o| o.kind.modal_keys()).map(|o| o.focus.clone());
+        // A window in a block stands for what it covers: the keyboard goes to it, not under it.
+        let dialog = self.key_holder().map(|o| o.focus.clone());
         // A dialog whose mod already focused something inside it (its input) keeps that:
         // handing the keyboard to the frame would leave typing with nowhere to go.
         if dialog.as_ref().is_some_and(|d| d.contains_focused(window, cx)) {
@@ -1879,7 +1896,7 @@ impl AppWindow {
     /// Gives the focused pane the keyboard, unless something other than the
     /// window holds it: a dialog, a mod block, an input.
     fn refocus_pane(&self, window: &mut Window, cx: &mut App) {
-        let dialog = self.overlays.iter().any(|o| o.kind.modal_keys());
+        let dialog = self.key_holder().is_some();
         let window_holds_keys = window.focused(cx).is_none() || self.focus.is_focused(window);
         if dialog || self.focused_block.is_some() || !window_holds_keys {
             return;
@@ -3030,8 +3047,8 @@ impl AppWindow {
             "pane.close" => Self::arg(&args, "pane").is_none(),
             _ => false,
         };
-        if implicit_close && self.overlays.iter().any(|o| o.kind.modal_keys())
-        {
+        // A window in a block too: ⌘W closes it, and nothing under it is closed.
+        if implicit_close && self.key_holder().is_some() {
             self.run("overlay.close", json!({}), window, cx);
         } else {
             self.run(name, args, window, cx);
@@ -3359,6 +3376,10 @@ impl AppWindow {
                 }
             }
             "pane.focus" => {
+                // It shows the pane: a window in the center over it closes first.
+                let block = Self::arg(a, "pane").is_none().then(|| Self::arg(a, "terminal")).flatten()
+                    .and_then(|t| self.chrome.visible_blocks().into_iter().find(|n| n.terminal() == Some(t)).map(|n| n.id.clone()));
+                self.uncover(block.as_deref(), window, cx);
                 if Self::arg(a, "pane").is_none()
                     && let Some(terminal) = Self::arg(a, "terminal")
                     && let Some(block) = self.chrome.visible_blocks().into_iter().find(|n| n.terminal() == Some(terminal))
@@ -3367,7 +3388,7 @@ impl AppWindow {
                     self.focused_block = None;
                     self.focused_pane = Some(id.clone());
                     self.synced_model_pane = self.model.focused_pane();
-                    if !self.overlays.iter().any(|o| o.kind.modal_keys()) && let Some(f) = self.pane_focus(&id, cx) {
+                    if self.key_holder().is_none() && let Some(f) = self.pane_focus(&id, cx) {
                         f.focus(window, cx);
                     }
                     self.publish(cx);
@@ -3569,6 +3590,7 @@ impl AppWindow {
                 if !self.live.contains_key(&t) {
                     return self.fail(format!("no running terminal {t:?}"));
                 }
+                self.uncover(self.agent_block().as_deref(), window, cx);
                 self.focus_agent(&t);
             }
             "agent.next" | "agent.prev" => {
@@ -3585,6 +3607,7 @@ impl AppWindow {
                     None => n - 1,
                 };
                 let addr = order[next].clone();
+                self.uncover(self.agent_block().as_deref(), window, cx);
                 self.focus_agent(&addr);
             }
             "agent.select" => {
@@ -3594,6 +3617,7 @@ impl AppWindow {
                 let Some(addr) = usize::try_from(index).ok().and_then(|i| self.agent_order().into_iter().nth(i)) else {
                     return self.fail("no such agent");
                 };
+                self.uncover(self.agent_block().as_deref(), window, cx);
                 self.focus_agent(&addr);
             }
             // ---- layout
@@ -3717,7 +3741,7 @@ impl AppWindow {
                 }
             }
             "overlay.close" => {
-                let id = Self::owned(a, "id").or_else(|| self.overlays.iter().rev().find(|o| o.kind.modal_keys()).map(|o| o.id.clone()));
+                let id = Self::owned(a, "id").or_else(|| self.key_holder().map(|o| o.id.clone()));
                 if let Some(id) = id {
                     self.close_overlay(&id, window, cx);
                 }
@@ -3878,7 +3902,7 @@ impl AppWindow {
         }
         self.focused_block = Some(id.to_owned());
         self.sync(window, cx);
-        if !self.overlays.iter().any(|o| o.kind.modal_keys()) {
+        if self.key_holder().is_none() {
             self.focus.focus(window, cx);
             self.hand_keyboard();
         }
@@ -4018,6 +4042,7 @@ impl AppWindow {
             _ => OverlayKind::Dialog,
         };
         let key = spec.get("key").and_then(Value::as_str).filter(|k| !k.is_empty() && kind == OverlayKind::Window).map(str::to_owned);
+        let cover = spec.get("in").and_then(Value::as_str).filter(|b| !b.is_empty() && kind == OverlayKind::Window).map(str::to_owned);
         // One window per name: opening it again replaces it, in its place.
         let mut place = key.as_deref().and_then(movable::place_of);
         if let Some(k) = &key
@@ -4025,6 +4050,9 @@ impl AppWindow {
         {
             place = old.1.or(place);
             self.remove_overlay(&old.0, window, cx);
+        }
+        if let Some(b) = &cover {
+            self.replace_cover(b, window, cx);
         }
         let layout = spec.get("layout").filter(|_| kind != OverlayKind::Toast).and_then(|l| match serde_json::from_value::<Node>(l.clone()) {
             Ok(n) => Some(overlay_layout(n, &id)),
@@ -4060,7 +4088,8 @@ impl AppWindow {
             _ => self.pointer,
         };
         let top = (spec.get("at").and_then(Value::as_str) == Some("top")).then(|| num("offset", 0.0));
-        let fit = fit_toast || (layout.is_none() && (kind == OverlayKind::Popup || (matches!(kind, OverlayKind::Dialog | OverlayKind::Window) && spec.get("height").is_none())));
+        let fit = fit_toast
+            || (layout.is_none() && cover.is_none() && (kind == OverlayKind::Popup || (matches!(kind, OverlayKind::Dialog | OverlayKind::Window) && spec.get("height").is_none())));
         if kind == OverlayKind::Window && place.is_none() && spec.get("at").is_some_and(|v| v.get("x").is_some()) {
             place = Some(at);
         }
@@ -4070,8 +4099,9 @@ impl AppWindow {
         });
         let slot = format!("overlay:{id}");
         // The frame takes the keyboard first, so a mod that focuses itself while loading wins.
+        // A window in a block too: what it covers isn't shown, so the keys can't go there.
         let focus = cx.focus_handle();
-        if kind.modal_keys() {
+        if kind.modal_keys() || cover.is_some() {
             focus.focus(window, cx);
         }
         if layout.is_none() {
@@ -4102,6 +4132,8 @@ impl AppWindow {
             place,
             key: key.clone(),
             frame: spec.get("mod").and_then(Value::as_str).is_some_and(|m| m.starts_with("frame-")),
+            cover_tab: (cover.as_deref() == Some(cover::TAB)).then(|| self.model.active_tab().map(|t| t.id.clone())).flatten(),
+            cover,
         });
         if let Some(k) = &key {
             if spec.get("keep").and_then(Value::as_bool) == Some(true) {
@@ -4113,7 +4145,8 @@ impl AppWindow {
         if kind == OverlayKind::Toast {
             self.toast_scroll.set_offset(Point::default());
         }
-        if has_layout {
+        // A window in a block hides what it covers: the panes under it aren't looked at.
+        if has_layout || self.overlays.last().is_some_and(|o| o.cover.is_some()) {
             self.sync(window, cx);
             if kind.modal_keys()
                 && let Some(t) = first_term.and_then(|b| self.terms.get(&b))
@@ -4169,7 +4202,7 @@ impl AppWindow {
             }
             self.bounds.borrow_mut().remove(&o.slot);
             self.remove_copy(&o.slot, window, cx);
-            if o.layout.is_some() {
+            if o.layout.is_some() || o.cover.is_some() {
                 self.sync(window, cx);
             } else {
                 self.publish_shown_copies();
@@ -4178,7 +4211,7 @@ impl AppWindow {
             // else the pane, else the window (where the app's keys work). A
             // window in the background had none to give back (one that had it:
             // `restore_focus` runs on its own when its focus goes).
-            if o.kind.modal_keys() {
+            if o.kind.modal_keys() || o.cover.is_some() {
                 self.restore_focus(window, cx);
             }
             cx.notify();
@@ -4496,7 +4529,7 @@ impl AppWindow {
         // A failure in the fresh VM gets reported, not retried forever.
         self.restarting_mods = true;
         // The frame takes the keyboard first, as when it opened.
-        if let Some(focus) = self.overlays.iter().rev().find(|o| o.kind.modal_keys()).map(|o| o.focus.clone()) {
+        if let Some(focus) = self.key_holder().map(|o| o.focus.clone()) {
             focus.focus(window, cx);
         }
         for (slot, inst, fit) in reopen {
@@ -4724,6 +4757,10 @@ impl AppWindow {
             el = self.window_drag(el, cx);
         }
         let el = match &n.kind {
+            // Drawn once: its own layout showing the tab again (`{ tab: "active" }`) gets the tab, not itself.
+            Kind::Block { .. } if let Some(o) = self.cover_of(n) && self.covered.borrow_mut().insert(o.id.clone()) => {
+                el.child(self.render_cover(o, rendered_dividers, cx))
+            }
             Kind::Block { content } => {
                 let inner = self.render_block(n, content, focused, rendered_dividers, cx);
                 match frame.filter(|_| n.is_pane()) {
@@ -5042,6 +5079,13 @@ impl AppWindow {
         let inset = settings::z(16.0);
         let gap = settings::z(8.0);
         for o in &self.overlays {
+            if o.cover.is_some() {
+                // Drawn in its block; with that block not on screen, over the whole window.
+                if !self.covered.borrow().contains(&o.id) && o.cover.as_deref().is_some_and(|b| self.cover_block(b).is_none()) {
+                    windows.push(div().absolute().inset_0().child(self.render_cover(o, rendered_dividers, cx)).into_any_element());
+                }
+                continue;
+            }
             let id = o.id.clone();
             // Up to 1: a share of the window (terminals in overlays want room, not px).
             let span = |v: f32, full: Pixels| if v <= 1.0 { full * v } else { settings::z(v) };
@@ -5813,6 +5857,8 @@ impl Render for AppWindow {
             self.sync_terminal_padding(cx);
         }
         let focused = self.focused_path(window, cx);
+        self.follow_tab(window, cx);
+        self.covered.borrow_mut().clear();
         let mut rendered_dividers = HashSet::new();
         let tree = self.render_node(&self.chrome, &focused, None, &mut rendered_dividers, cx);
         let tree = self.window_frame(tree, window, cx);
@@ -7091,6 +7137,298 @@ mod tests {
         assert!(!pane_focused(cx), "hidden, the pane can't hold the keyboard");
         select("main", cx);
         assert!(pane_focused(cx));
+    }
+
+    #[test]
+    fn a_window_in_the_tab_fills_the_center_and_stays_put() {
+        in_own_process("window_in_the_tab");
+    }
+
+    /// A window `in: "tab"` (the office from ⌘⇧O): drawn in place of the tab's
+    /// terminals, as big as that block; a press and a drag on it are the mod's
+    /// and never move it; it has the keyboard; closing it (or showing another
+    /// tab) gives the center and the keyboard back to the pane. With the tab's
+    /// block not on screen it covers the window, fixed too.
+    #[gpui::test]
+    fn window_in_the_tab(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, MouseButton, point, px};
+        use serde_json::json;
+        if !running_alone("window_in_the_tab") {
+            return;
+        }
+        let probe = r#"import { View, div } from "gpui-kit";
+import { props, setShared, shared } from "herdr";
+const log = (what) => setShared("probe.log", [...(shared("probe.log") ?? []), what]);
+export default class Probe extends View {
+  init(_p, cx) {
+    this.inWindow = Boolean(props()?.overlay);
+    this.focus = cx.focus_handle();
+    if (this.inWindow) this.focus.focus();
+  }
+  render() {
+    if (!this.inWindow) return div().size_full();
+    return div().id("probe").size_full().track_focus(this.focus)
+      .on_mouse_down("left", (e) => log(`down ${Math.round(e.position.x)}`))
+      .on_mouse_move((e) => { if (e.pressed_button === "left") log(`move ${Math.round(e.position.x)}`); })
+      .on_mouse_up("left", (e) => log(`up ${Math.round(e.position.x)}`))
+      .on_key_down((e) => log(`key ${e.key}`));
+  }
+}
+"#;
+        let (view, cx) = open_window(cx, "probe", probe, json!({
+            "id": "root", "type": "row", "children": [
+                { "id": "side", "type": "block", "size": { "px": 120 }, "content": { "mod": "probe" } },
+                { "id": "main", "type": "block", "content": { "tab": "active" } }
+            ]
+        }));
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        };
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("s1", "one", "/tmp", crate::model::Tab::new("a", "a", "pa", "t1"));
+            this.model.add_tab("s1", crate::model::Tab::new("b", "b", "pb", "t2"));
+            this.model.select_tab("a");
+            this.sync(window, cx);
+            this.restore_focus(window, cx);
+        }));
+        draw(cx);
+        let bounds = |id: &str, cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.bounds.borrow().get(id).copied());
+        let main = bounds("main", cx).expect("the tab's block is on screen");
+        let open = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("cover".into(), json!({ "kind": "window", "mod": "probe", "in": "tab" }), window, cx)));
+            draw(cx);
+            draw(cx);
+        };
+        open(cx);
+        assert_eq!(bounds("overlay:cover", cx), Some(main), "in place of the tab's terminals, as big as their block");
+        assert!(view.read_with(cx, |this, _| this.covered.borrow().contains("cover")));
+        let pane_has_keys = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| view.read(cx).pane_focus("pa", cx).is_some_and(|f| f.is_focused(window)));
+        assert!(!pane_has_keys(cx), "the covered pane doesn't get the keys");
+
+        // A press and a drag: the mod hears them, the window stays.
+        let at = main.center();
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+        for step in 1..=4 {
+            cx.simulate_mouse_move(point(at.x + px(30.0 * step as f32), at.y), MouseButton::Left, Modifiers::default());
+        }
+        cx.simulate_mouse_up(point(at.x + px(120.0), at.y), MouseButton::Left, Modifiers::default());
+        draw(cx);
+        assert!(view.read_with(cx, |this, _| this.win_drag.is_none()), "nothing took the press to drag");
+        assert_eq!(bounds("overlay:cover", cx), Some(main), "it hasn't moved");
+        let x = f32::from(at.x).round() as i32;
+        let log: Vec<String> = serde_json::from_value(crate::mods::shared("probe.log").unwrap_or(json!([]))).unwrap();
+        let want: Vec<String> = [format!("down {x}"), format!("move {}", x + 30), format!("move {}", x + 60), format!("move {}", x + 90), format!("move {}", x + 120), format!("up {}", x + 120)].into();
+        assert_eq!(log, want, "the press, the drag and the release went to the mod");
+
+        cx.simulate_keystrokes("q");
+        cx.run_until_parked();
+        let log: Vec<String> = serde_json::from_value(crate::mods::shared("probe.log").unwrap()).unwrap();
+        assert_eq!(log.last().map(String::as_str), Some("key q"), "its keys are its own");
+
+        // The tab's block hidden: the window covers the whole window, still fixed.
+        cx.update(|window, cx| view.update(cx, |this, cx| this.run("layout.hide", json!({ "id": "main" }), window, cx)));
+        draw(cx);
+        draw(cx);
+        let viewport = cx.update(|window, _| window.viewport_size());
+        assert_eq!(bounds("overlay:cover", cx), Some(gpui::Bounds::new(point(px(0.0), px(0.0)), viewport)));
+        cx.update(|window, cx| view.update(cx, |this, cx| this.run("layout.show", json!({ "id": "main" }), window, cx)));
+        draw(cx);
+        draw(cx);
+        assert_eq!(bounds("overlay:cover", cx), Some(main));
+
+        // Closed: the tab shows again and its pane has the keyboard.
+        cx.update(|window, cx| view.update(cx, |this, cx| this.close_overlay("cover", window, cx)));
+        draw(cx);
+        assert!(view.read_with(cx, |this, _| this.overlays.is_empty() && this.covered.borrow().is_empty()));
+        assert!(pane_has_keys(cx), "the pane has the keyboard again");
+
+        // Another tab shown: the window over the first one closes.
+        open(cx);
+        cx.update(|window, cx| view.update(cx, |this, cx| this.dispatch("tab.select", &json!({ "id": "b" }), true, window, cx)));
+        draw(cx);
+        draw(cx);
+        assert!(view.read_with(cx, |this, _| this.overlays.is_empty()), "it stood for tab a");
+    }
+
+    /// A mod that logs its keys, for the windows in the tab below.
+    const COVER_PROBE: &str = r#"import { View, div } from "gpui-kit";
+import { props, setShared, shared } from "herdr";
+const log = (what) => setShared("probe.log", [...(shared("probe.log") ?? []), what]);
+export default class Probe extends View {
+  init(_p, cx) {
+    this.inWindow = Boolean(props()?.overlay);
+    this.focus = cx.focus_handle();
+    if (this.inWindow) this.focus.focus();
+  }
+  render() {
+    if (!this.inWindow) return div().size_full();
+    return div().id("probe").size_full().track_focus(this.focus).on_key_down((e) => log(`key ${e.key}`));
+  }
+}
+"#;
+
+    /// The side and the tab (a: panes pa, pa2; b: pb), with a window `in: "tab"` open over tab a.
+    fn cover_open<'a>(cx: &'a mut gpui::TestAppContext) -> (gpui::Entity<super::AppWindow>, &'a mut gpui::VisualTestContext) {
+        use serde_json::json;
+        let (view, cx) = open_window(cx, "probe", COVER_PROBE, json!({
+            "id": "root", "type": "row", "children": [
+                { "id": "side", "type": "block", "size": { "px": 120 }, "content": { "mod": "probe" } },
+                { "id": "main", "type": "block", "content": { "tab": "active" } }
+            ]
+        }));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("s1", "one", "/tmp", crate::model::Tab::new("a", "a", "pa", "t1"));
+            this.model.split("pa", crate::layout::Axis::Row, "pa2", "t2");
+            this.model.focus_pane("pa");
+            this.model.add_tab("s1", crate::model::Tab::new("b", "b", "pb", "t3"));
+            this.model.select_tab("a");
+            this.sync(window, cx);
+            this.restore_focus(window, cx);
+        }));
+        cover_draw(cx);
+        cover_reopen(&view, cx);
+        (view, cx)
+    }
+
+    fn cover_draw(cx: &mut gpui::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+
+    fn cover_reopen(view: &gpui::Entity<super::AppWindow>, cx: &mut gpui::VisualTestContext) {
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("cover".into(), serde_json::json!({ "kind": "window", "mod": "probe", "in": "tab" }), window, cx)));
+        cover_draw(cx);
+        cover_draw(cx);
+        assert_eq!(view.read_with(cx, |this, _| this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>()), ["cover"]);
+    }
+
+    fn pane_has_keys(view: &gpui::Entity<super::AppWindow>, pane: &str, cx: &mut gpui::VisualTestContext) -> bool {
+        cx.update(|window, cx| view.read(cx).pane_focus(pane, cx).is_some_and(|f| f.is_focused(window)))
+    }
+
+    fn last_probe_key(cx: &mut gpui::VisualTestContext, key: &str) -> Option<String> {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        let log: Vec<String> = serde_json::from_value(crate::mods::shared("probe.log").unwrap_or(serde_json::json!([]))).unwrap();
+        log.last().cloned()
+    }
+
+    #[test]
+    fn a_window_in_the_tab_keeps_the_keys_from_the_panes_under_it() {
+        in_own_process("cover_keeps_keys");
+    }
+
+    /// The office in the center has the keyboard while it's open: a split, an
+    /// agent focusing a pane, `pane.go` move the focused pane under it, never
+    /// the keys. `pane.focus` (a click on an agent in the sidebar) shows the
+    /// pane: the office closes first and the pane has the keys.
+    #[gpui::test]
+    fn cover_keeps_keys(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("cover_keeps_keys") {
+            return;
+        }
+        let (view, cx) = cover_open(cx);
+        assert_eq!(last_probe_key(cx, "q").as_deref(), Some("key q"));
+        // What a split (⌘D) or an agent's `pane.focus` from the core leaves: another focused pane.
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.focus_pane("pa2");
+            this.sync(window, cx);
+        }));
+        cover_draw(cx);
+        assert!(!pane_has_keys(&view, "pa2", cx) && !pane_has_keys(&view, "pa", cx), "a pane under the office got the keys");
+        assert_eq!(last_probe_key(cx, "w").as_deref(), Some("key w"), "the office still has them");
+        cx.update(|window, cx| view.update(cx, |this, cx| this.run("pane.go", json!({ "direction": "left" }), window, cx)));
+        cover_draw(cx);
+        assert!(!pane_has_keys(&view, "pa2", cx) && !pane_has_keys(&view, "pa", cx), "pane.go gave a pane under the office the keys");
+        assert_eq!(last_probe_key(cx, "e").as_deref(), Some("key e"));
+        // A click on an agent in the sidebar: the office closes, the pane shows with the keys.
+        cx.update(|window, cx| view.update(cx, |this, cx| this.run("pane.focus", json!({ "pane": "pa" }), window, cx)));
+        cover_draw(cx);
+        assert!(view.read_with(cx, |this, _| this.overlays.is_empty()), "pane.focus closes the office over its pane");
+        assert!(pane_has_keys(&view, "pa", cx));
+    }
+
+    #[test]
+    fn the_close_keys_close_a_window_in_the_tab_not_the_tab_under_it() {
+        in_own_process("cover_close_keys");
+    }
+
+    /// ⌘W (`tab.close`) and ⌘⇧W (`pane.close`) with the office in the center
+    /// close the office; the tab and the panes under it stay.
+    #[gpui::test]
+    fn cover_close_keys(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("cover_close_keys") {
+            return;
+        }
+        let (view, cx) = cover_open(cx);
+        let count = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| (this.model.tabs().count(), this.model.tab("a").map_or(0, |t| t.root.panes().len())));
+        for name in ["tab.close", "pane.close"] {
+            cx.update(|window, cx| view.update(cx, |this, cx| this.run_key(name, json!({}), window, cx)));
+            cover_draw(cx);
+            assert!(view.read_with(cx, |this, _| this.overlays.is_empty()), "{name} closes the office");
+            assert_eq!(count(cx), (2, 2), "{name} closed nothing under the office");
+            cover_reopen(&view, cx);
+        }
+    }
+
+    #[test]
+    fn panes_under_a_window_in_the_tab_are_not_looked_at() {
+        in_own_process("cover_hides_panes");
+    }
+
+    /// Done stays unread under the office: its panes aren't on screen.
+    #[gpui::test]
+    fn cover_hides_panes(cx: &mut gpui::TestAppContext) {
+        if !running_alone("cover_hides_panes") {
+            return;
+        }
+        let (view, cx) = cover_open(cx);
+        let mut seen = view.read_with(cx, |this, _| this.visible_addresses());
+        seen.sort();
+        assert!(seen.is_empty(), "under the office, looked at: {seen:?}");
+        cx.update(|window, cx| view.update(cx, |this, cx| this.close_overlay("cover", window, cx)));
+        cover_draw(cx);
+        let mut seen = view.read_with(cx, |this, _| this.visible_addresses());
+        seen.sort();
+        assert_eq!(seen, ["t1", "t2"], "closed, the tab is seen again");
+    }
+
+    #[test]
+    fn one_window_per_block_and_its_layout_may_show_the_tab() {
+        in_own_process("cover_one_per_block");
+    }
+
+    /// A second window in the same block replaces the first (`in: "tab"` and
+    /// the block's own id name the same one), and a window whose layout shows
+    /// the tab (`{ tab: "active" }`) draws the tab in it, not itself forever.
+    #[gpui::test]
+    fn cover_one_per_block(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("cover_one_per_block") {
+            return;
+        }
+        let (view, cx) = cover_open(cx);
+        let bounds = |id: &str, cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.bounds.borrow().get(id).copied());
+        let main = bounds("main", cx).expect("the tab's block is on screen");
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("second".into(), json!({ "kind": "window", "mod": "probe", "in": "main" }), window, cx)));
+        cover_draw(cx);
+        cover_draw(cx);
+        assert_eq!(view.read_with(cx, |this, _| this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>()), ["second"]);
+        assert_eq!(bounds("overlay:second", cx), Some(main));
+        assert_eq!(bounds("overlay:cover", cx), None, "the first isn't drawn anywhere");
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("tabbed".into(), json!({
+            "kind": "window", "in": "tab", "layout": { "type": "block", "content": { "tab": "active" } }
+        }), window, cx)));
+        cover_draw(cx);
+        cover_draw(cx);
+        assert_eq!(view.read_with(cx, |this, _| this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>()), ["tabbed"]);
+        assert_eq!(bounds("overlay:tabbed", cx), Some(main));
     }
 
     #[test]

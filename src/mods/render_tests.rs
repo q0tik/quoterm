@@ -742,6 +742,96 @@ fn the_office_tab_is_there_by_default(cx: &mut TestAppContext) {
     }
 }
 
+/// QUOTERM: the office's left column (its HUD, the Журнал / Легенда / Без
+/// стола buttons, the journal and the legend) at the sizes the office shows
+/// in: the right panel at its narrowest and widest, the center of a 1100 and
+/// a 1440 px window, the strip. The buttons sit under the HUD however tall it
+/// wraps, the journal and the legend under the buttons, and the HUD and the
+/// buttons keep clear of the tools in the top right corner. Rectangles are
+/// the laid out ones: each part's `bounds` as the pointer passes over it.
+#[gpui::test]
+fn the_office_buttons_never_cover_its_hud(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, VisualTestContext, point, px, size};
+
+    cx.update(herdr_shell::init);
+    const RESERVE: f32 = 34.0;
+    // The right panel (280: its least, 900: its most), the center at 1100 and 1440 px, the strip.
+    for (width, height) in [(280.0, 640.0), (368.0, 640.0), (900.0, 640.0), (848.0, 700.0), (1188.0, 800.0), (1440.0, 160.0)] {
+        let staged = Staged::new();
+        std::fs::write(staged.0.join("main.js"), format!(r##"
+import {{ View, div }} from "gpui-kit";
+import {{ overlays }} from "./mods/office/lib/panels.js";
+const P = {{ labelBack: "#1b1d22", tagText: "#e8e9eb", tag: "#2b2f37", working: "#5fb3ff", waiting: "#ffb84d" }};
+const button = (textContent, title) => ({{ textContent, title, style: {{ display: "", background: "", color: "" }}, click() {{}} }});
+// The plugin's HUD: its name, the time and theme, the counts, and a line of errors.
+const ui = {{
+  hud: {{ rows: [
+    [{{ text: "Pixel Office", bold: true }}, {{ text: " · вечер · Классика", opacity: 0.7 }}],
+    [{{ text: "🟢 3 работают · 🟡 1 ждут овнера · ботов: 6" }}],
+    [{{ text: "животные: 2 ошибк. (Shift+D)" }}],
+  ] }},
+  top: {{ items: [button("Журнал · 12", "Журнал офиса"), button("Легенда", "Что значат цвета"), button("Без стола: 3", "Сотрудники без стола")] }},
+  controls: {{ items: [] }}, zoom: "2×", hint: {{ shown: false, text: "" }},
+  legend: {{ types: [{{ name: "задача", type: "task", color: "#5fb3ff" }}] }},
+  journal: {{ rows: [], error: null }},
+  panel: null, pinBanner: null, debug: null, tooltip: null, notice: null,
+}};
+const o = {{ palette: P, ui }};
+export default class Probe extends View {{
+  init() {{ this.rects = {{}}; }}
+  render() {{
+    const mark = (name, el) => el.on_mouse_move((e, cx) => {{
+      if (this.rects[name]) return;
+      this.rects[name] = e.bounds;
+      cx.notify();
+    }});
+    return div().w({width}).h({height}).relative().overflow_hidden()
+      .children(overlays(o, {{ previews: new Map(), plate: null, badges: {{ none: () => true, icon: () => div() }}, reserve: {RESERVE}, mark }}))
+      .child(div().absolute().left(0).bottom(0).child(`rects=${{JSON.stringify(this.rects)}}=end`));
+  }}
+}}
+"##)).unwrap();
+        let runtime = ShellRuntime::new_isolated().unwrap();
+        let window = cx.add_window(|window, cx| RootedView(runtime.try_load(&staged.0, window, cx).unwrap()));
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_resize(size(px(1500.0), px(900.0)));
+        context.update(|window, cx| window.draw(cx).clear(cx));
+        let view: gpui::Entity<herdr_shell::ScriptView> =
+            window.root(&mut context).unwrap().read_with(&context, |root, cx| root.0.read(cx).content().clone().downcast().unwrap());
+        // The pointer down the left edge of the column, where every part starts.
+        let mut y = 1.0;
+        while y < height {
+            for x in [14.0, 40.0] {
+                context.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
+            }
+            y += 3.0;
+        }
+        context.run_until_parked();
+        context.update(|window, cx| window.draw(cx).clear(cx));
+        let tree = context.update(|_, cx| view.read(cx).snapshot().map(herdr_shell::RenderSnapshot::debug_tree).unwrap_or_default());
+        let json = tree.split("rects=").nth(1).and_then(|t| t.split("=end").next()).unwrap_or_else(|| panic!("{tree}"));
+        let rects: Value = serde_json::from_str(&json.replace("\\\"", "\"")).unwrap_or_else(|e| panic!("{e}: {json}"));
+        let rect = |name: &str| {
+            let r = rects.get(name).unwrap_or_else(|| panic!("{width}×{height}: no {name} in {rects}"));
+            let n = |k: &str| r[k].as_f64().unwrap() as f32;
+            (n("x"), n("y"), n("x") + n("width"), n("y") + n("height"))
+        };
+        let (hud, top, legend) = (rect("hud"), rect("top"), rect("legend"));
+        // The strip with a three-line HUD leaves the journal (down to 52 px above the bottom) no room at all.
+        let journal = if height < 200.0 && rects.get("journal").is_none() { None } else { Some(rect("journal")) };
+        let apart = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| a.2 <= b.0 || b.2 <= a.0 || a.3 <= b.1 || b.3 <= a.1;
+        let at = format!("{width}×{height}: hud {hud:?} top {top:?} journal {journal:?} legend {legend:?}");
+        assert!(apart(hud, top) && top.1 >= hud.3, "the buttons under the HUD, apart: {at}");
+        if let Some(journal) = journal {
+            assert!(apart(hud, journal) && apart(top, journal) && journal.1 >= top.3, "the journal under the buttons: {at}");
+        }
+        assert!(apart(hud, legend) && apart(top, legend) && legend.1 >= top.3, "the legend under the buttons: {at}");
+        let clear = width - 10.0 - RESERVE + 0.5;
+        assert!(hud.2 <= clear && top.2 <= clear, "the HUD and the buttons keep clear of the tools: {at}");
+        assert!(hud.0 >= 10.0 && hud.1 >= 10.0, "{at}");
+    }
+}
+
 #[gpui::test]
 fn windows_tab_buttons_use_matching_vector_icons(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);

@@ -1150,9 +1150,12 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   answer (the newest conversation in `qc bots --json`, its letters from `qc
   mail ls --conversation`). Places: a tab in the
   right panel (block `office-panel`, the Office button beside Files and
-  Changes), a strip above the status bar (block `office`, ▾ folds it), and a
-  window (`mod.open {name: "office"}`, the palette's Office, Cmd-Shift-O /
-  Ctrl-Shift-Y; ⤢ in the tab and strip). Settings → Office, shared
+  Changes), a strip above the status bar (block `office`, ▾ folds it), and the
+  whole office in the app's center, in place of the tab's terminals (a window
+  `in: "tab"`: `mod.open {name: "office"}`, the palette's Office, Cmd-Shift-O /
+  Ctrl-Shift-Y, ⤢ in the tab and strip; Esc, ✕ or the same key again close
+  it, a click on someone with a pane closes it and shows that pane). A drag
+  on the office moves the office, never a window. Settings → Office, shared
   `"quoterm.office"`: `{ "enabled": true, "place": "right" | "bottom",
   "spaces": "current" | "all", "who": "all" | "bots" }`, applied at once.
   The office's own choices (pins, remembered seats, looks, decor, theme,
@@ -1728,11 +1731,28 @@ All of it is in `herdr.d.ts`. In short:
   by the layout-chosen mod (default: `toast`).
 - Windows (`kind: "window"`): stay open until closed, over the layout and
   under dialogs; a press the mod doesn't stop drags it (stop it on your
-  controls, like a title bar's buttons), it stays where dropped, and the one
-  pressed last is on top. Sized by content unless `width`/`height`; at `at`
-  or centered. `key: "name"` remembers its spot (opening that key again
-  replaces it); `keep: true` with a key reopens it on the next start. A
-  layout switch closes windows; kept ones come back with their layout.
+  controls, like a title bar's buttons, and on anything that drags, like a
+  canvas you pan), it stays where dropped, and the one pressed last is on
+  top. Sized by content unless `width`/`height`; at `at` or centered.
+  `key: "name"` remembers its spot (opening that key again replaces it);
+  `keep: true` with a key reopens it on the next start. A layout switch
+  closes windows; kept ones come back with their layout.
+- A window `in` a block: `in: "tab"` (the block showing the tab's
+  terminals: the app's center) or a block's id. It is drawn in place of
+  what that block shows, as big as the block, and stays there: nothing
+  drags it, its presses are its own. It has the keyboard while it's open,
+  as a dialog does (focus your own handle in `init` to get the keys): a
+  split, `pane.go` or an agent's new pane move the focused pane under it,
+  never the keys, and the close keys (Cmd-W, Cmd-Shift-W) close it, not the
+  tab or pane under it. `pane.focus` and `agent.focus` / `next` / `prev` /
+  `select` show a pane: they close it first. Closed, the keyboard goes back
+  to the pane. Esc is the mod's to close it with
+  (`closeOverlay(props().overlay)`). The block's own content (the
+  terminals) stays as it was under it, unseen: a done agent there stays
+  unread. One window per block: another `in` the same block replaces it.
+  `in: "tab"` closes when another tab is shown. With the block not on
+  screen it covers the whole window.
+  `openOverlay({ mod: "my-board", kind: "window", key: "board", in: "tab" })`.
   A window can hold a layout, terminals too: a terminal keeps its presses
   (selecting text), so give it a mod block to drag by, a title bar:
   `openOverlay({ kind: "window", key: "t7", width: 600, height: 400, layout: { type: "column", children: [{ type: "block", size: { px: 28 }, content: { mod: "my-titlebar" } }, { type: "block", content: { terminal: "t7" } }] } })`.
