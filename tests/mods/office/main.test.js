@@ -273,7 +273,7 @@ test("the legend and the journal open by command (Cmd-Alt-L is office.legend) an
   }
 });
 
-test("Office look: the window opens on the bot's appearance editor; a choice is kept in shared state", async () => {
+test("office.look-<key>: the window opens on the bot's appearance editor; a choice is kept in shared state", async () => {
   const s = await open({ overlay: "o1", look: "bot:cto" });
   try {
     await s.tick();

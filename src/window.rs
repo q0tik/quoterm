@@ -7382,7 +7382,7 @@ export default class Probe extends View {
         in_own_process("cover_close_keys_float");
     }
 
-    /// The bot card's Office look (a floating window) over the office in the
+    /// A floating window (the office's look editor) over the office in the
     /// center: ⌘W closes the look, then the office, then nothing under it.
     #[gpui::test]
     fn cover_close_keys_float(cx: &mut gpui::TestAppContext) {

@@ -4,7 +4,7 @@
 // file only reads the bot, keeps each tab's state and draws the frame.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, nextCommand, openOverlay, qc, home, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
+import { agents, checking, closeOverlay, nextCommand, qc, home, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import { botsRoot, listFolders, readBot, settingsOf, avatarAsset } from "../lib/botfiles.js";
 import { directOf, openDirect } from "../lib/open.js";
 import { openWindow } from "../lib/windows.js";
@@ -176,8 +176,6 @@ export class Card {
           .when(paused && !live, (el) => el.child(tag(t, "paused", t.blocked))))
         .child(div().truncate().text_size(12.5).text_color(t.muted).child(bot.fields?.description || "No purpose yet: Settings → Purpose."))
         .child(div().truncate().text_size(11).text_color(t.dim).child(bot.dir)))
-      // How the bot looks in the office (its character, coat, accessory): the office's window, on its appearance editor.
-      .child(button(t, "bot-card-look", "Office look", () => openOverlay({ mod: "office", kind: "window", key: "office-look", width: 0.9, height: 0.9, props: { look: `bot:${bot.id}` } })))
       .child(button(t, "bot-card-open", live ? "Show" : "Open", (_e, cx) => { cx.spawn(async (next) => this.open(next)); }, { primary: true, disabled: Boolean(bot.error) || (paused && !live) }))
       .child(iconButton(t, "bot-card-close", "mods/workspace-chrome/x.svg", "Close", () => this.dismiss()));
   }

@@ -4,7 +4,7 @@
 import "./stubs/hooks.mjs";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { byId, draw, fakeCx, finish as settle, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
@@ -240,9 +240,17 @@ test("Open from the card and from bots.open-<id> waits for the app to list the t
   assert.ok(peekWhenListed() >= 0);
 });
 
-test("Office look on the card opens the office's look picker for this bot", async () => {
+test("the card knows no mod: no Office look, nothing opens another mod's window", async () => {
   const { tree } = await card();
-  host.overlays.length = 0;
-  byId(tree(), "bot-card-look").handlers.on_click({}, fakeCx());
-  assert.deepEqual(host.overlays.map((o) => [o.mod, o.kind, o.key, o.props.look]), [["office", "window", "office-look", "bot:cto"]]);
+  assert.equal(byId(tree(), "bot-card-look"), null);
+  assert.ok(!texts(tree()).some((x) => /office/i.test(x)), "no office words on the card");
+});
+
+test("the bots mod's code doesn't name the office (a mod over bots, not part of them)", () => {
+  const root = new URL("../../../defaults/mods/bots/", import.meta.url).pathname;
+  const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
+  const hits = files(root).filter((f) => /\.(js|json|sh)$/.test(f))
+    .flatMap((f) => readFileSync(f, "utf8").split("\n").map((line, i) => [f.slice(root.length), i + 1, line]))
+    .filter(([, , line]) => /\boffice\b|look-|office-look/i.test(line));
+  assert.deepEqual(hits, []);
 });
