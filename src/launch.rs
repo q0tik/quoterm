@@ -98,9 +98,58 @@ fn is_name(s: &str) -> bool {
     c.next().is_some_and(|f| f.is_ascii_alphabetic() || f == '_') && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
+/// Words as sh splits them: blanks between, '…' literal, "…" with \\ escapes, \\ outside
+/// quotes takes the next character. None for an unclosed quote.
+fn split(text: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => words.extend(word.take()),
+            '\'' => {
+                let w = word.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        ch => w.push(ch),
+                    }
+                }
+            }
+            '"' => {
+                let w = word.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '\\' => match chars.next()? {
+                            ch @ ('"' | '\\' | '$' | '`') => w.push(ch),
+                            '\n' => {}
+                            ch => {
+                                w.push('\\');
+                                w.push(ch);
+                            }
+                        },
+                        ch => w.push(ch),
+                    }
+                }
+            }
+            '\\' => {
+                if let Some(ch) = chars.next()
+                    && ch != '\n'
+                {
+                    word.get_or_insert_with(String::new).push(ch);
+                }
+            }
+            ch => word.get_or_insert_with(String::new).push(ch),
+        }
+    }
+    words.extend(word);
+    Some(words)
+}
+
 /// Words of `text` as a shell splits them; leading `NAME=value` words are environment.
 pub fn words(text: &str) -> (Vec<(String, String)>, Vec<String>) {
-    let all = shlex::split(text).unwrap_or_else(|| text.split_whitespace().map(str::to_owned).collect());
+    let all = split(text).unwrap_or_else(|| text.split_whitespace().map(str::to_owned).collect());
     let mut env = Vec::new();
     let mut rest = all.into_iter().peekable();
     while let Some(w) = rest.peek() {
@@ -341,6 +390,7 @@ mod tests {
         assert_eq!(words("A=1 B='x y' --f 'a b' C=2"), (vec![("A".into(), "1".into()), ("B".into(), "x y".into())], vec!["--f".into(), "a b".into(), "C=2".into()]));
         assert_eq!(words(""), (vec![], vec![]));
         assert_eq!(words("--unclosed 'quote").1, vec!["--unclosed", "'quote"]);
+        assert_eq!(words(r#"-p "say \"hi\" \$x" a\ b '' c"#).1, vec!["-p", r#"say "hi" $x"#, "a b", "", "c"]);
     }
 
     #[test]
