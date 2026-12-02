@@ -128,7 +128,7 @@ export default {
           .child(avatar.render(bot, { ...ctx, state: state.avatar }))
           .child(v_flex().flex_1().min_w(0)
             .child(row(t, "Name", "Shown in the list; any characters.", field(t, "bot-settings-name", state.inputs.name)))
-            .child(row(t, "Purpose", "One line: what the bot is for.", field(t, "bot-settings-description", state.inputs.description)))
+            .child(row(t, "Purpose", "One line in the bot list; other bots read it to know whom to ask. The character goes in SOUL.", field(t, "bot-settings-description", state.inputs.description)))
             .child(row(t, "Id", "The folder's name; never changes.", div().text_size(12.5).text_color(t.muted).child(bot.id))))))
       .child(section(t, "Agent", ...agentRows(t, bot, state, registry)));
   },
