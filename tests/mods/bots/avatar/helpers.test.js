@@ -193,16 +193,6 @@ test("use refuses anything but a picture number", () => {
   assert.notEqual(avatar(["use", "relative", "1"]).status, 0);
 });
 
-test("import takes a PNG as the avatar, nothing else", () => {
-  const w = botWith(null);
-  const src = join(w.root, "orca.png");
-  writeFileSync(src, png(16, 16));
-  assert.equal(avatar(["import", w.bot, src]).status, 0);
-  assert.deepEqual(readFileSync(join(w.bot, "avatar.png")), readFileSync(src));
-  writeFileSync(src, "not a png");
-  assert.notEqual(avatar(["import", w.bot, src]).status, 0);
-});
-
 test("unset empties New bot's draft (and its previews), and refuses any other folder", () => {
   const w = world();
   const draft = join(w.root, "app", "data", "bots", "new-bot-avatar");

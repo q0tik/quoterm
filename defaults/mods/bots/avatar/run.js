@@ -1,9 +1,8 @@
-// QUOTERM: the mod's calls out: its helpers, Orca's files (read only) and
-// where the core keeps its config. Only `generate` runs an image agent.
-import { appHome, exec, readTextFile } from "herdr";
+// QUOTERM: the mod's calls out: its helpers and where the core keeps its
+// config. Only `generate` runs an image agent.
+import { appHome } from "herdr";
 import { runSh } from "./sh.js";
 import { HELPERS } from "./mod.js";
-import { descriptionFrom, descriptionQuery, orcaBot } from "./orca.js";
 
 // The helper stops the agent at 4 minutes, as Orca does; this is the backstop.
 export const GENERATE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -33,7 +32,7 @@ export async function generate({ provider, prompt, variants, previews, account, 
   }
 }
 
-/** avatar.sh: list, keep, use, restore, drop, import, unset, adopt. */
+/** avatar.sh: list, keep, use, restore, drop, unset, adopt. */
 export async function files(args) {
   try {
     const r = await runSh([helper("avatar.sh"), ...args.map(String)]);
@@ -41,19 +40,4 @@ export async function files(args) {
   } catch {
     return { ok: false, lines: [] };
   }
-}
-
-/** An Orca bot: its bot.json, and the description its avatar was made from (if any). */
-export async function orcaBotInfo(folder, db) {
-  const bot = orcaBot((await readTextFile(`${folder}/bot.json`).catch(() => null)) ?? "");
-  if (!bot) return null;
-  const query = descriptionQuery(bot);
-  let description = null;
-  try {
-    const r = await exec("sqlite3", ["-readonly", "-json", db, query]);
-    if (r.code === 0) description = descriptionFrom(r.stdout);
-  } catch {
-    // No sqlite3, or no Orca profile here: the bot comes without a description.
-  }
-  return { ...bot, description, picture: `${folder}/avatar.png` };
 }

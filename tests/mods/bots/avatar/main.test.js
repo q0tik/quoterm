@@ -111,7 +111,7 @@ test("Generate saves a 512×512 avatar.png in the bot's folder, made from Orca's
   assert.deepEqual(pngSize(readFileSync(join(m.bot, "avatar.png"))), [512, 512]);
   assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), readFileSync(join(m.bot, "avatars", "1.png")));
   const shown = images(w.draw());
-  assert.ok(shown.length >= 2 && shown.every((p) => p.startsWith("data/bots/avatar-preview/cto/")), JSON.stringify(shown));
+  assert.ok(shown.length === 1 && shown.every((p) => p.startsWith("data/bots/avatar-preview/cto/")), JSON.stringify(shown));
 });
 
 test("Another variant adds a picture to the strip; Undo brings the earlier avatar back, then the original", async () => {
@@ -274,4 +274,56 @@ test("two presses of Generate in a row make one picture: the second does nothing
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(agentCalls(m), 1);
   assert.equal(generateRuns(), 1);
+});
+
+// The owner's complaint (02.12): the block said "Picture 1", "Made for this bot
+// (1/20): pick one", offered "Description from Orca" and a line about the limit.
+const JUNK = [/Picture \d/, /Made for this bot/, /Description from Orca/, /Orca bot of that name/, /subscription's limit/, /Pictures you make show here/];
+const noJunk = (t, where) => {
+  for (const re of JUNK) assert.ok(!texts(t).some((x) => re.test(x)), `${where}: no ${re}`);
+};
+
+test("the block is the avatar, its variants and the buttons: no captions, no Orca chip, no limit line", async () => {
+  const m = machine();
+  const w = await opened(m);
+  noJunk(w.draw(), "empty");
+  assert.equal(byId(w.draw(), "bot-avatar-import"), null, "no Orca chip");
+  await press(w, "bot-avatar-generate");
+  noJunk(w.draw(), "one picture");
+  writeFileSync(join(m.root, "made.png"), png(1024, 1024, [200, 60, 60]));
+  await press(w, "bot-avatar-generate");
+  await press(w, "bot-avatar-generate");
+  noJunk(w.draw(), "three pictures");
+  const generate = byId(w.draw(), "bot-avatar-generate");
+  assert.ok(generate.calls.some((c) => c[0] === "tooltip"), "the limit is a hover hint on the button");
+  await block.command(w.view.bot, w.view.ctx, "import-orca", w.cx);
+  await idle(w.cx);
+  noJunk(w.draw(), "after import-orca");
+  assert.equal(w.view.ctx.state.avatar.error, null, "import-orca is no command of the block");
+});
+
+test("the variants row shows from two pictures up, the chosen one marked", async () => {
+  const m = machine();
+  const w = await opened(m);
+  assert.equal(byId(w.draw(), "bot-avatar-variants"), null, "none: no row");
+  await press(w, "bot-avatar-generate");
+  assert.equal(byId(w.draw(), "bot-avatar-variants"), null, "one: it is the avatar already, no row");
+  await press(w, "bot-avatar-generate");
+  await press(w, "bot-avatar-generate");
+  const row = byId(w.draw(), "bot-avatar-variants");
+  assert.ok(row, "three: the row");
+  for (const n of [1, 2, 3]) assert.ok(byId(row, `bot-avatar-pic-${n}`), `picture ${n} in the row`);
+  const border = (n) => byId(w.draw(), `bot-avatar-pic-${n}`).calls.find((c) => c[0] === "border_color")?.[1]?.[0];
+  assert.equal(border(3), "theme.accent", "the avatar is marked");
+  assert.equal(border(1), "theme.background");
+});
+
+test("Undo shows only when there is something to go back to", async () => {
+  const m = machine({ avatar: png(16, 16, [1, 2, 3]) });
+  const w = await opened(m);
+  assert.equal(byId(w.draw(), "bot-avatar-undo"), null, "a fresh card: nothing to undo");
+  await press(w, "bot-avatar-generate");
+  assert.ok(byId(w.draw(), "bot-avatar-undo"), "after a picture: Undo");
+  await press(w, "bot-avatar-undo");
+  assert.equal(byId(w.draw(), "bot-avatar-undo"), null, "back at the start: no Undo");
 });

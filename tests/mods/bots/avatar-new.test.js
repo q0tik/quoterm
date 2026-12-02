@@ -64,7 +64,10 @@ test("New bot shows the avatar block; opening it, typing and choosing run no gen
   const { v, tree } = await view({ new: true });
   const t = tree();
   assert.ok(byId(t, "bots-new-avatar"), "the Avatar section");
-  for (const id of ["bot-avatar-generate", "bot-avatar-provider-codex", "bot-avatar-provider-agy", "bot-avatar-undo"]) assert.ok(byId(t, id), id);
+  for (const id of ["bot-avatar-generate", "bot-avatar-provider-codex", "bot-avatar-provider-agy"]) assert.ok(byId(t, id), id);
+  assert.equal(byId(t, "bot-avatar-undo"), null, "nothing to undo yet");
+  assert.equal(byId(t, "bot-avatar-variants"), null, "no pictures yet");
+  assert.ok(!texts(t).some((x) => /Picture \d|Made for this bot|Description from Orca|subscription's limit/.test(x)), "no captions");
   assert.ok(texts(t).includes("Generate"));
   const st = v.screen.state;
   st.inputs.name.type("[QA] Август", fakeCx());
@@ -187,13 +190,13 @@ test("what a closed New bot drew never reaches the next bot: the form opens on a
   const again = await view({ new: true });
   assert.equal(existsSync(draft), false, "the draft is gone");
   assert.equal(byId(again.tree(), "bot-avatar-pic-1"), null, "no picture in the strip");
-  assert.ok(texts(again.tree()).includes("No avatar yet"));
+  assert.equal(byId(again.tree(), "bot-avatar-variants"), null, "no variants row");
   again.v.screen.state.inputs.name.type("Beta", fakeCx());
   await click(byId(again.tree(), "bots-new-create"));
   assert.equal(existsSync(join(root, "beta/avatar.png")), false, "created without an avatar");
   assert.deepEqual(readdirSync(join(root, "beta/avatars")), [], "and without Alpha's pictures");
   const c = await card("beta");
-  assert.ok(!texts(byId(c.tree(), "bot-avatar")).some((x) => /Made for this bot/.test(x)), "its card's strip is empty");
+  assert.equal(byId(c.tree(), "bot-avatar-pic-1"), null, "its card's strip is empty");
   assert.equal(agentCalls(), 2);
 });
 
