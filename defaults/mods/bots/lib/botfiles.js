@@ -9,7 +9,7 @@
 // The pure half (parse, write, the command an agent runs) takes no host; the
 // rest reads and writes through `herdr` (readTextFile, writeTextFile, exec),
 // so the settings, the importer, "Open" and the panel share one reader.
-import { appHome, exec, home, readTextFile, writeTextFile, window as appWindow } from "herdr";
+import { appHome, exec, home, launchArgv, readTextFile, writeTextFile, window as appWindow } from "herdr";
 import { argvAs, accountsOf, parseRegistry } from "./registry.js";
 import { call, configName, named } from "../conversations/core.js";
 
@@ -19,7 +19,11 @@ export const ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** bot.md's header fields in the order the app writes them; others are kept after them. */
 export const FIELDS = ["name", "description", "command", "cwd", "agent", "model", "effort", "account", "permissions", "paused", "ready", "submit", "stop", "paste_gap_ms"];
 export const AGENTS = ["claude", "codex", "agy", "pi", "other"];
-export const PERMISSIONS = ["ask", "auto", "full"];
+/** A bot's permissions: `inherit` follows Settings → Agents (the app keeps its command in step,
+ *  see syncInherited); the others are its own. bot.md without the field means `ask`, as before. */
+export const PERMISSIONS = ["inherit", "ask", "accept-edits", "auto", "full"];
+/** Each bot permission as a launch mode (launchArgv; programs.json's `permissions`). */
+export const LAUNCH_MODE = { ask: "ask", "accept-edits": "accept-edits", auto: "auto", full: "full-access" };
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 // ---------------------------------------------------------------- bot.md
@@ -107,13 +111,17 @@ export const shJoin = (argv) => argv.map(shQuote).join(" ");
 /**
  * The command the core runs for a bot (`command:` in bot.md), from its
  * settings: `{ agent, model, effort, permissions, account }`. The app builds
- * it; the core knows no vendors. A Codex bot always gets
- * `--disable image_generation`: pictures only come from the owner's button.
- * `account` is an id from Settings → Accounts (`registry`, shared
- * "quoterm.accounts"): its folder goes in through `env`, as the New menu does.
- * `other` keeps `custom` (the command the person typed) as it is.
+ * it; the core knows no vendors. Permission flags, the agent's own arguments
+ * and environment and any command's arguments come from Settings → Agents
+ * through `launch` (the host's launchArgv, as every terminal the app starts
+ * gets them): a bot's own permissions win over the settings' mode, `inherit`
+ * takes it. A Codex bot always gets `--disable image_generation`: pictures
+ * only come from the owner's button. `account` is an id from Settings →
+ * Accounts (`registry`, shared "quoterm.accounts"): its folder goes in through
+ * `env`, as the New menu does. `other` keeps `custom` (the command the person
+ * typed) as it is.
  */
-export function buildCommand(s, registry = null, homeDir = "") {
+export function buildCommand(s, registry = null, homeDir = "", launch = launchArgv) {
   const agent = AGENTS.includes(s?.agent) ? s.agent : "claude";
   const model = oneLine(s?.model);
   const effort = EFFORTS.includes(s?.effort) ? s.effort : "";
@@ -123,23 +131,14 @@ export function buildCommand(s, registry = null, homeDir = "") {
     argv = ["claude"];
     if (model) argv.push("--model", model);
     if (effort) argv.push("--effort", effort);
-    // Always said, so the owner's own default (say, auto) doesn't stand in for "ask".
-    argv.push("--permission-mode", { ask: "manual", auto: "auto", full: "bypassPermissions" }[perm]);
   } else if (agent === "codex") {
     argv = ["codex", "--no-daemon"];
     if (model) argv.push("-m", model);
     if (effort) argv.push("-c", `model_reasoning_effort=${effort}`);
-    // codex 0.172 dropped `-a untrusted`: it reads freely and asks before writing or using the network.
-    if (perm === "ask") argv.push("-a", "on-request", "-s", "read-only");
-    if (perm === "auto") argv.push("-a", "on-request", "-s", "workspace-write");
-    if (perm === "full") argv.push("--dangerously-bypass-approvals-and-sandbox");
-    argv.push("--disable", "image_generation");
   } else if (agent === "agy") {
     argv = ["agy"];
     if (model) argv.push("--model", model);
     if (effort) argv.push("--effort", effort);
-    if (perm === "auto") argv.push("--mode", "auto");
-    if (perm === "full") argv.push("--dangerously-skip-permissions");
   } else if (agent === "pi") {
     argv = ["pi"];
     if (model) argv.push("--model", model);
@@ -148,7 +147,34 @@ export function buildCommand(s, registry = null, homeDir = "") {
   }
   const reg = registry ? parseRegistry(registry) : null;
   const account = s?.account ? accountsOf(reg, agent, { hidden: true }).find((a) => a.id === s.account) : null;
-  return shJoin(account ? argvAs(account, argv, homeDir) : argv);
+  if (account) argv = argvAs(account, argv, homeDir);
+  // Pi has no permission modes; the rest say theirs (a bot's own "ask" stays ask whatever the settings say).
+  const own = agent === "pi" || perm === "inherit" ? null : LAUNCH_MODE[perm];
+  argv = launch(argv, { permissions: own });
+  if (agent === "codex") argv.push("--disable", "image_generation");
+  return shJoin(argv);
+}
+
+/** The program word of a command line (after `env NAME=value ...`), or "". */
+export function programOf(command) {
+  const words = String(command ?? "").trim().split(/\s+/);
+  let i = words[0] === "env" ? 1 : 0;
+  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i += 1;
+  return (words[i] ?? "").replace(/^'|'$/g, "").split("/").pop();
+}
+
+/**
+ * bot.md with its command rebuilt from Settings → Agents, or null when it
+ * stays: only a bot whose permissions are `inherit`, of an agent the app
+ * builds commands for, and whose command still starts that agent (a command
+ * typed by hand to run something else is never touched).
+ */
+export function inheritedUpdate(text, registry, homeDir, launch = launchArgv) {
+  const { fields, error } = parseBotMd(text);
+  if (error || fields.permissions !== "inherit" || !["claude", "codex", "agy"].includes(fields.agent)) return null;
+  if (programOf(fields.command) !== fields.agent) return null;
+  const command = buildCommand(settingsOf(fields), registry, homeDir, launch);
+  return command && command !== fields.command ? updateBotMd(text, { command }) : null;
 }
 
 /** A bot's settings as the screen edits them, from bot.md's fields. */
@@ -325,6 +351,30 @@ export async function createBot(root, id, fields, body) {
   }
   await writeAgentsMd(dir, body ?? defaultBody(fields.name || id));
   return dir;
+}
+
+/**
+ * Rebuilds the command of every bot that follows Settings → Agents
+ * (inheritedUpdate), each only if its bot.md didn't change meanwhile. The
+ * bots panel runs it with each read of the folders (on start, on a change
+ * under them, at least every 15 s) when settings.json or the accounts changed.
+ * `folders`: a listing already read (listFolders). Returns the ids it rewrote.
+ */
+export async function syncInherited(root, registry, homeDir, launch = launchArgv, folders = null) {
+  const changed = [];
+  for (const f of folders ?? (await listFolders(root))) {
+    const text = await readTextFile(join(f.dir, "bot.md")).catch(() => null);
+    if (text == null) continue;
+    const next = inheritedUpdate(text, registry, homeDir, launch);
+    if (!next) continue;
+    try {
+      await saveBotMd(f.dir, next, text);
+      changed.push(f.id);
+    } catch {
+      // Someone wrote it meanwhile: the next pass reads theirs.
+    }
+  }
+  return changed;
 }
 
 // ---------------------------------------------------------------- the avatar on screen

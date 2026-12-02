@@ -28,6 +28,7 @@ mod macos_check;
 mod mods;
 mod mod_files;
 mod process_cwd;
+mod launch;
 mod programs;
 mod remote_shell;
 mod settings;

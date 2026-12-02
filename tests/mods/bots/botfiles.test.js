@@ -65,8 +65,8 @@ test("the command: Claude with model, effort and permissions", () => {
   // Ask is said too (manual): without it the owner's own default (auto, say) would run the bot.
   assert.equal(bf.buildCommand({ agent: "claude" }), "claude --permission-mode manual");
   assert.equal(bf.buildCommand({ agent: "claude", permissions: "ask" }), "claude --permission-mode manual");
-  assert.equal(bf.buildCommand({ agent: "claude", model: "haiku", effort: "high", permissions: "auto" }), "claude --model haiku --effort high --permission-mode auto");
-  assert.equal(bf.buildCommand({ agent: "claude", permissions: "full" }), "claude --permission-mode bypassPermissions");
+  assert.equal(bf.buildCommand({ agent: "claude", model: "haiku", effort: "high", permissions: "auto" }), "claude --permission-mode auto --model haiku --effort high");
+  assert.equal(bf.buildCommand({ agent: "claude", permissions: "full" }), "claude --dangerously-skip-permissions");
 });
 
 test("the command: a Codex bot always gets --disable image_generation", () => {
@@ -75,12 +75,12 @@ test("the command: a Codex bot always gets --disable image_generation", () => {
     assert.match(c, /--disable image_generation$/, c);
   }
   assert.equal(bf.buildCommand({ agent: "codex", effort: "low", permissions: "full" }),
-    "codex --no-daemon -c model_reasoning_effort=low --dangerously-bypass-approvals-and-sandbox --disable image_generation");
+    "codex --dangerously-bypass-approvals-and-sandbox --no-daemon -c model_reasoning_effort=low --disable image_generation");
 });
 
 test("the command: a Codex bot that asks runs read-only and asks on request (codex 0.172 has no -a untrusted)", () => {
-  assert.equal(bf.buildCommand({ agent: "codex", permissions: "ask" }), "codex --no-daemon -a on-request -s read-only --disable image_generation");
-  assert.equal(bf.buildCommand({ agent: "codex", permissions: "auto" }), "codex --no-daemon -a on-request -s workspace-write --disable image_generation");
+  assert.equal(bf.buildCommand({ agent: "codex", permissions: "ask" }), "codex -a on-request -s read-only --no-daemon --disable image_generation");
+  assert.equal(bf.buildCommand({ agent: "codex", permissions: "auto" }), "codex -a on-request -s workspace-write --no-daemon --disable image_generation");
 });
 
 test("the command: an account from Settings → Accounts goes in through env, as the New menu does", () => {
@@ -88,15 +88,15 @@ test("the command: an account from Settings → Accounts goes in through env, as
     { id: "claude-work", provider: "claude", name: "Work", configDir: "/h/.local/share/quoterm/accounts/claude/work", hidden: false },
     { id: "codex-two", provider: "codex", name: "Two", configDir: "/h/.local/share/quoterm/accounts/codex/two", hidden: false }], defaults: {} };
   assert.equal(bf.buildCommand({ agent: "claude", account: "claude-work", model: "sonnet" }, registry, "/h"),
-    "env CLAUDE_CONFIG_DIR=/h/.local/share/quoterm/accounts/claude/work claude --model sonnet --permission-mode manual");
+    "env CLAUDE_CONFIG_DIR=/h/.local/share/quoterm/accounts/claude/work claude --permission-mode manual --model sonnet");
   assert.equal(bf.buildCommand({ agent: "codex", account: "codex-two" }, registry, "/h"),
-    "env CODEX_HOME=/h/.local/share/quoterm/accounts/codex/two codex --no-daemon -a on-request -s read-only --disable image_generation");
+    "env CODEX_HOME=/h/.local/share/quoterm/accounts/codex/two codex -a on-request -s read-only --no-daemon --disable image_generation");
   assert.equal(bf.buildCommand({ agent: "claude", account: "claude" }, registry, "/h"), "claude --permission-mode manual", "the CLI's own login: no env");
   assert.equal(bf.buildCommand({ agent: "claude", account: "gone" }, registry, "/h"), "claude --permission-mode manual", "an account that went away: no env");
 });
 
 test("the command: Antigravity, Pi, and Other as typed; odd words are quoted for sh", () => {
-  assert.equal(bf.buildCommand({ agent: "agy", model: "gemini 3", permissions: "auto" }), "agy --model 'gemini 3' --mode auto");
+  assert.equal(bf.buildCommand({ agent: "agy", model: "gemini 3", permissions: "auto" }), "agy --mode auto --model 'gemini 3'");
   assert.equal(bf.buildCommand({ agent: "pi", model: "x" }), "pi --model x");
   assert.equal(bf.buildCommand({ agent: "other", custom: "my-agent --x 'a b'" }), "my-agent --x 'a b'");
   assert.equal(bf.shQuote("it's"), `'it'\\''s'`);
@@ -106,7 +106,7 @@ test("settings round-trip: bot.md fields → the screen's settings → fields wi
   const s = bf.settingsOf(bf.parseBotMd(BOT).fields);
   assert.deepEqual({ agent: s.agent, model: s.model, permissions: s.permissions, account: s.account }, { agent: "claude", model: "sonnet", permissions: "auto", account: "claude-work" });
   const f = bf.fieldsFor({ ...s, agent: "codex", account: "" }, null, "/h");
-  assert.equal(f.command, "codex --no-daemon -m sonnet -a on-request -s workspace-write --disable image_generation");
+  assert.equal(f.command, "codex -a on-request -s workspace-write --no-daemon -m sonnet --disable image_generation");
   assert.equal(f.account, "");
   assert.equal(bf.settingsOf({ command: "x" }).agent, "other", "a hand-written bot without agent is Other");
 });
@@ -235,4 +235,55 @@ test("coreBots: hc bots --json's list; null from a core without it (an old CLI o
     assert.deepEqual(got, name === "ok" ? [{ id: "cto" }] : null, name);
   }
   assert.deepEqual([...new Set(calls)], ["bots --json"]);
+});
+
+// ---------------------------------------------------------------- Settings → Agents (launchArgv)
+
+test("permissions: a bot set to Settings takes Settings → Agents' mode (full access by default); its own mode wins", () => {
+  assert.equal(bf.buildCommand({ agent: "claude", permissions: "inherit" }), "claude --dangerously-skip-permissions", "nothing set: full access");
+  host.settings = { agents: { permissions: "ask" } };
+  assert.equal(bf.buildCommand({ agent: "claude", permissions: "inherit" }), "claude --permission-mode manual");
+  host.settings = { agents: { permissions: "ask", codex: { permissions: "auto" } } };
+  assert.equal(bf.buildCommand({ agent: "codex", permissions: "inherit" }), "codex -a on-request -s workspace-write --no-daemon --disable image_generation", "the agent's own mode over all agents'");
+  host.settings = { agents: { permissions: "full-access" } };
+  assert.equal(bf.buildCommand({ agent: "claude", permissions: "ask" }), "claude --permission-mode manual", "the bot's own ask is never widened");
+  assert.equal(bf.buildCommand({ agent: "claude", permissions: "accept-edits" }), "claude --permission-mode acceptEdits");
+  assert.equal(bf.buildCommand({ agent: "agy", permissions: "full" }), "agy --dangerously-skip-permissions");
+  assert.deepEqual(host.launches.map(([, mode]) => mode), [null, null, null, "ask", "accept-edits", "full-access"]);
+  assert.equal(bf.buildCommand({ agent: "pi", permissions: "full" }), "pi", "Pi has no modes");
+  assert.equal(host.launches.at(-1)[1], null);
+});
+
+const inheriting = (command, more = "") => `---\nname: Bot\ncommand: ${command}\nagent: claude\npermissions: inherit\n${more}---\nHello.\n`;
+
+test("an inheriting bot's command follows the settings; own modes, other programs and Other bots stay", () => {
+  host.settings = { agents: { permissions: "ask" } };
+  const next = bf.inheritedUpdate(inheriting("claude --dangerously-skip-permissions --model haiku", "model: haiku\n"), null, "/h");
+  assert.equal(bf.parseBotMd(next).fields.command, "claude --permission-mode manual --model haiku");
+  assert.equal(bf.parseBotMd(next).body, "Hello.");
+  assert.equal(bf.inheritedUpdate(next, null, "/h"), null, "already in step: nothing to write");
+  assert.equal(bf.inheritedUpdate(inheriting("my-wrapper claude"), null, "/h"), null, "a hand-made command is left alone");
+  assert.equal(bf.inheritedUpdate(inheriting("claude").replace("permissions: inherit", "permissions: full"), null, "/h"), null, "its own mode");
+  assert.equal(bf.inheritedUpdate(inheriting("claude").replace("agent: claude", "agent: other"), null, "/h"), null, "Other");
+  const withAccount = bf.inheritedUpdate(inheriting("env CLAUDE_CONFIG_DIR=/h/w claude --dangerously-skip-permissions", "account: claude-w\n"),
+    { version: 1, accounts: [{ id: "claude-w", provider: "claude", name: "W", configDir: "/h/w", hidden: false }], defaults: {} }, "/h");
+  assert.equal(bf.parseBotMd(withAccount).fields.command, "env CLAUDE_CONFIG_DIR=/h/w claude --permission-mode manual");
+  assert.equal(bf.programOf("env A=1 B=2 /usr/bin/claude -x"), "claude");
+});
+
+test("syncInherited rewrites only the inheriting bots' bot.md, and AGENTS.md stays in step", async () => {
+  const root = join(home, "bots");
+  const make = (id, text) => { mkdirSync(join(root, id), { recursive: true }); writeFileSync(join(root, id, "bot.md"), text); };
+  make("follow", inheriting("claude --dangerously-skip-permissions"));
+  make("own", inheriting("claude --permission-mode manual").replace("permissions: inherit", "permissions: ask"));
+  make("custom", inheriting("my-wrapper --x"));
+  host.settings = {};
+  assert.deepEqual(await bf.syncInherited(root, null, home), [], "in step with full access");
+  host.settings = { agents: { claude: { permissions: "auto" } } };
+  assert.deepEqual(await bf.syncInherited(root, null, home), ["follow"]);
+  const read = (id) => bf.parseBotMd(readFileSync(join(root, id, "bot.md"), "utf8")).fields.command;
+  assert.equal(read("follow"), "claude --permission-mode auto");
+  assert.equal(read("own"), "claude --permission-mode manual");
+  assert.equal(read("custom"), "my-wrapper --x");
+  assert.match(readFileSync(join(root, "follow", "AGENTS.md"), "utf8"), /Hello\./);
 });

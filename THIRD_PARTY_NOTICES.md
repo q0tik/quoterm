@@ -82,6 +82,19 @@ path short enough for Codex's daemon socket
 links `config.toml` and the other shared settings instead of mirroring them.
 Orca's license is below.
 
+## Orca — agent permission modes
+
+Settings → Agents follows Orca's agent launch defaults
+(`src/shared/agent-launch/permissions/tui-agent-permissions.ts`,
+`tui-agent-permission-choice.ts`, `AgentLaunchDefaultsEditor.tsx`): the
+modes Each agent's own, Ask for approval, Accept edits, Approve for me and
+Full access with their names and descriptions, one mode for all agents with
+each agent's own over it, each agent's arguments and environment, and the
+flags each mode adds per agent (`permissions` in `defaults/programs.json`;
+Claude's Ask uses `--permission-mode manual` and Codex's Ask and Approve
+for me `-a on-request -s read-only` and `-s workspace-write`, as their
+current CLIs take them). No Orca code is copied. Orca's license is below.
+
 ## Orca — the avatar prompt
 
 `defaults/mods/bots/avatar/prompt.js` asks an image agent for a bot's avatar

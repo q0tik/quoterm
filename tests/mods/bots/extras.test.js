@@ -90,12 +90,12 @@ test("New bot: the form makes the folder of §11.1 and opens the new bot's card"
   st.inputs.description.type("Принимает работу", fakeCx());
   await click(byId(tree(), "bots-new-agent-codex"));
   st.inputs.model.type("gpt-5.5", fakeCx());
-  assert.equal(texts(byId(tree(), "bots-new-command")).join(""), "codex --no-daemon -m gpt-5.5 -a on-request -s read-only --disable image_generation");
+  assert.equal(texts(byId(tree(), "bots-new-command")).join(""), "codex --dangerously-bypass-approvals-and-sandbox --no-daemon -m gpt-5.5 --disable image_generation");
   await click(byId(tree(), "bots-new-create"));
   assert.equal(st.error, null);
   const dir = join(root, "qa");
   const b = bf.parseBotMd(readFileSync(join(dir, "bot.md"), "utf8"));
-  assert.deepEqual(b.fields, { name: "[QA] Август", description: "Принимает работу", command: "codex --no-daemon -m gpt-5.5 -a on-request -s read-only --disable image_generation", agent: "codex", model: "gpt-5.5", permissions: "ask" });
+  assert.deepEqual(b.fields, { name: "[QA] Август", description: "Принимает работу", command: "codex --dangerously-bypass-approvals-and-sandbox --no-daemon -m gpt-5.5 --disable image_generation", agent: "codex", model: "gpt-5.5", permissions: "inherit" });
   assert.match(b.body, /You are the bot \[QA\] Август/);
   for (const f of ["SOUL.md", "MEMORY.md", "AGENTS.md", ".agents/mcp.json"]) assert.ok(existsSync(join(dir, f)), f);
   assert.equal(readlinkSync(join(dir, "CLAUDE.md")), "AGENTS.md");
@@ -110,7 +110,7 @@ test("New bot: the form makes the folder of §11.1 and opens the new bot's card"
   third.v.screen.state.inputs.name.type("Seller", fakeCx());
   await click(byId(third.tree(), "bots-new-account-claude-work"));
   await click(byId(third.tree(), "bots-new-create"));
-  assert.equal(bf.parseBotMd(readFileSync(join(root, "seller/bot.md"), "utf8")).fields.command, "env CLAUDE_CONFIG_DIR=/x/work claude --permission-mode manual");
+  assert.equal(bf.parseBotMd(readFileSync(join(root, "seller/bot.md"), "utf8")).fields.command, "env CLAUDE_CONFIG_DIR=/x/work claude --dangerously-skip-permissions");
 });
 
 test("the panel's + and the empty panel's New bot open the form; bots.new too", async () => {

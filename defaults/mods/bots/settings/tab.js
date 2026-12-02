@@ -12,7 +12,9 @@ import { field, mono, row, saveBar, section, segmented } from "../card/kit.js";
 import * as avatar from "../avatar/view.js";
 
 const AGENT_NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", pi: "Pi", other: "Other" };
-const PERMS = [["ask", "Ask"], ["auto", "Auto"], ["full", "Full access"]];
+// "Settings" follows Settings → Agents (its default: full access); Accept edits is Claude's only.
+const PERMS = [["inherit", "Settings"], ["ask", "Ask"], ["accept-edits", "Accept edits"], ["auto", "Auto"], ["full", "Full access (YOLO)"]];
+const permsOf = (agent) => PERMS.filter(([p]) => p !== "accept-edits" || agent === "claude");
 const TEXTS = ["name", "description", "model", "cwd", "custom"];
 
 /** The settings being edited, from the inputs and choices. */
@@ -85,7 +87,8 @@ function agentRows(t, bot, state, registry) {
         accounts.map((a) => [a.primary ? "" : a.id, a.name]), accounts.some((a) => a.id === s.account) ? s.account : "", pick(state, "account"))));
     }
     if (s.agent !== "pi") {
-      rows.push(row(t, "Permissions", "Ask before acting, decide by itself, or full access (no sandbox).", segmented(t, "bot-settings-permissions", PERMS, s.permissions, pick(state, "permissions"))));
+      rows.push(row(t, "Permissions", "Settings: as Settings → Agents says for this agent, and changes with it. Or the bot's own: ask before acting, accept edits, decide by itself, or full access (no sandbox, no questions).",
+        segmented(t, "bot-settings-permissions", permsOf(s.agent), s.permissions === "accept-edits" && s.agent !== "claude" ? "ask" : s.permissions, pick(state, "permissions"))));
     }
   }
   rows.push(row(t, "Working folder", "Empty: the bot's own folder.", field(t, "bot-settings-cwd", state.inputs.cwd)));

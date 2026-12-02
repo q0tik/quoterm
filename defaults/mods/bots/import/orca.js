@@ -29,7 +29,7 @@ export function agentFor(orcaAgent) {
 /** bot.md for an imported bot: Orca's name and agent, the command built from them. */
 export function importedBotMd(orca) {
   const agent = agentFor(orca.agent);
-  return writeBotMd({ name: orca.name, command: buildCommand({ agent, permissions: "ask" }), agent, permissions: "ask" }, defaultBody(orca.name));
+  return writeBotMd({ name: orca.name, command: buildCommand({ agent, permissions: "inherit" }), agent, permissions: "inherit" }, defaultBody(orca.name));
 }
 
 /**

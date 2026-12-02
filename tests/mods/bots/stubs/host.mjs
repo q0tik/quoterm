@@ -13,6 +13,7 @@ const fresh = () => ({
   coreVersion: "qc 0.1.22-qt.7",
   home: "/nonexistent-home", appHome: "/nonexistent-app", execs: [], writes: [], env: {}, pickers: [], picked: null,
   hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
+  settings: {}, launches: [],
 });
 export const host = fresh();
 export const resetHost = () => Object.assign(host, fresh());
@@ -154,6 +155,24 @@ export async function writeTextFile(path, text, expected) {
   renameSync(`${path}.tmp`, path);
   return null;
 }
+// The app's launchArgv (src/launch.rs), reduced to permission modes: the flags of the
+// shipped programs.json, the mode forced (a bot's own) or from host.settings (settings.json:
+// agents.<key>.permissions, agents.permissions, else full access), right after the program.
+const PROGRAMS = JSON.parse(readFileSync(new URL("../../../../defaults/programs.json", import.meta.url), "utf8")).programs;
+export const launchArgv = (argv, o = {}) => {
+  host.launches.push([argv, o?.permissions ?? null]);
+  let at = 0;
+  if (argv[0] === "env") for (at = 1; /^[A-Za-z_]\w*=/.test(argv[at] ?? ""); at += 1);
+  const name = argv[at];
+  const key = Object.keys(PROGRAMS).find((k) => k === name || (PROGRAMS[k].match ?? []).includes(name));
+  const recipes = PROGRAMS[key]?.permissions;
+  if (!recipes) return argv;
+  const s = host.settings?.agents ?? {};
+  const mode = o?.permissions ?? s[key]?.permissions ?? s.permissions ?? "full-access";
+  return [...argv.slice(0, at + 1), ...(recipes[mode] ?? "").split(" ").filter(Boolean), ...argv.slice(at + 1)];
+};
+/** knownAgents(): host.known (the app's startable programs), installed or not. */
+export const knownAgents = async () => host.known ?? [];
 /** host.watch(path) answers a watch when set (a promise); else a watch never fires. */
 export const watchFolder = (path) => {
   const p = host.watch ? host.watch(path) : new Promise(() => {});

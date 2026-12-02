@@ -9,6 +9,8 @@ import { accountsSection } from "./accounts.js";
 import { botsSection } from "./bots.js";
 // QUOTERM: Settings → Office.
 import { officeSection } from "./office.js";
+// QUOTERM: Settings → Agents.
+import { agentsPage, agentsSection } from "./agents.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -19,6 +21,7 @@ const SECTIONS = [
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "updates", title: "Updates", icon: "refresh" },
   { id: "privacy", title: "Privacy", icon: "shield" },
+  { id: "agents", title: "Agents", icon: "agents" }, // QUOTERM
   { id: "accounts", title: "Accounts", icon: "users" }, // QUOTERM
   { id: "bots", title: "Bots", icon: "bot" }, // QUOTERM
   { id: "office", title: "Office", icon: "office" }, // QUOTERM
@@ -53,6 +56,8 @@ export default class Settings extends View {
     // QUOTERM: Accounts → Add Claude account; state can't be made during render.
     this.accountName = InputState.new({ placeholder: "Name, e.g. Work" });
     this.accountName.on("submit", (_e, cx) => this.accounts?.add(cx));
+    // QUOTERM: Settings → Agents' inputs (made here: never during render).
+    this.agentsPage = agentsPage();
     this.renameInput.on("focus", (_e, cx) => { this.renameFocused = true; cx.notify(); });
     this.renameInput.on("blur", (_e, cx) => { this.renameFocused = false; cx.notify(); });
     this.renameInput.on("change", (_e, cx) => { if (this.machineEdit?.action === "rename") this.machineEdit.name = this.renameInput.value(); cx.notify(); });
@@ -1020,6 +1025,8 @@ export default class Settings extends View {
                         ? this.alerts(t)
                         : this.section === "privacy"
                           ? this.privacy(t)
+                        : this.section === "agents" // QUOTERM
+                          ? agentsSection(this, t, cx)
                         : this.section === "accounts" // QUOTERM
                           ? accountsSection(this, t, cx)
                         : this.section === "bots" // QUOTERM

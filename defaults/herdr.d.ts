@@ -39,7 +39,15 @@ export function writeTextFile(path: string, text: string, expected: string | nul
  *  first, and whether each is installed: asked of the shell agents start in (on another machine,
  *  `on`, its login/interactive shell when supported), at most once a minute per machine.
  *  Rejects if the check fails; failed checks are not cached. Start one with its `run` as `argv`. */
-export function knownAgents(options?: { on?: string | null }): Promise<(Program & { run: string[]; installed: boolean })[]>;
+export function knownAgents(options?: { on?: string | null }): Promise<(Program & { run: string[]; installed: boolean; permissions: Partial<Record<"ask" | "accept-edits" | "auto" | "full-access", string>> })[]>;
+
+/** `argv` with the person's launch defaults from settings.json (Settings → Agents): the
+ *  agent's permission flags, its own arguments and environment, any command's arguments; as
+ *  every terminal the app starts from a command (tab.new, space.new, pane.split,
+ *  terminal.open) gets them. `permissions` wins over the settings' mode (a bot's own):
+ *  "own" | "ask" | "accept-edits" | "auto" | "full-access". Environment comes as `env NAME=value`
+ *  in front. Use it for commands the app doesn't start itself (a bot's command). */
+export function launchArgv(argv: string[], options?: { permissions?: string | null }): string[];
 
 /** Opens the system's folder picker (this machine). Resolves with the chosen folder, or null
  *  when the person cancels. `prompt`: the confirm button's text (default "Open"). */

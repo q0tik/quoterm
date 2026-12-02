@@ -33,7 +33,7 @@ export function formOf(state) {
     agent: state.agent,
     account: state.account,
     effort: "",
-    permissions: "ask",
+    permissions: "inherit",
     cwd: "",
   };
 }

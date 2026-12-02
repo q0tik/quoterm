@@ -8,10 +8,11 @@
 // Import from Orca window (props {import: true}).
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, home, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
+import { agents, checking, home, launchArgv, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
-import { avatarAsset, botsRoot, coreBots, initials, listFolders, tint } from "./lib/botfiles.js";
+import { avatarAsset, botsRoot, coreBots, initials, listFolders, syncInherited, tint } from "./lib/botfiles.js";
+import { KEY_ACCOUNTS } from "./lib/registry.js";
 import { Card, openCard } from "./card/card.js";
 import { ImportScreen, openImport } from "./import/screen.js";
 import { NewBotScreen, openNewBot } from "./card/new.js";
@@ -143,6 +144,21 @@ export default class Bots extends View {
     cx.notify();
   }
 
+  // Bots whose permissions follow Settings → Agents: their command rebuilt
+  // when what Settings → Agents gives the bots' agents (launchArgv reads
+  // settings.json) or the accounts changed since the last look, which comes
+  // with each read of the folders (lib/botfiles.js syncInherited). Both
+  // panels may run it; a write checks what it replaces.
+  async followLaunch(root) {
+    const registry = shared(KEY_ACCOUNTS) ?? null;
+    const key = JSON.stringify([launchArgv(["claude"]), launchArgv(["codex", "--no-daemon"]), launchArgv(["agy"]), registry]);
+    if (key === this.launchSeen) return;
+    try {
+      await syncInherited(root, registry, home(), launchArgv, this.folders);
+      this.launchSeen = key;
+    } catch {}
+  }
+
   // The bots' folders and the core's list of them: read now, again on each
   // change under the folders, and at least every FOLDERS_POLL_MS.
   watchFolders(cx) {
@@ -150,6 +166,7 @@ export default class Bots extends View {
       const root = await botsRoot();
       for (;;) {
         await this.readFolders(root);
+        await this.followLaunch(root);
         next.notify();
         // No folder yet (or no watch to be had): look again in a while, never in a busy loop.
         const watch = watchFolder(root);

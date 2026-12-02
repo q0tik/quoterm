@@ -3055,8 +3055,10 @@ impl AppWindow {
         }
     }
 
+    /// A command's `argv`, with the person's launch defaults (Settings → Agents, launch.rs):
+    /// every program the app starts from a command gets them, agents and any command alike.
     fn argv(args: &Value) -> Option<Vec<String>> {
-        args.get("argv").and_then(|v| serde_json::from_value(v.clone()).ok())
+        args.get("argv").and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok()).map(crate::launch::apply)
     }
 
     fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {

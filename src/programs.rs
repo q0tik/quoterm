@@ -43,6 +43,10 @@ struct Entry {
     /// How to start it, for an agent people can start from a menu (`knownAgents()`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     run: Vec<String>,
+    /// What each permission mode adds to the agent's command (launch.rs): `{"full-access":
+    /// "--dangerously-skip-permissions"}`; leading `NAME=value` words are environment.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    permissions: BTreeMap<String, String>,
 }
 
 impl Entry {
@@ -58,6 +62,7 @@ impl Entry {
         if !mine.run.is_empty() {
             self.run = mine.run;
         }
+        self.permissions.extend(mine.permissions);
     }
 }
 
@@ -76,6 +81,7 @@ pub fn startable() -> Vec<Value> {
                 let e = &t.programs[k];
                 let mut v = shown(k, e, None, false, true);
                 v["run"] = json!(e.run);
+                v["permissions"] = json!(e.permissions);
                 v
             })
             .collect()
@@ -195,6 +201,22 @@ pub fn load() -> Result<(), String> {
     };
     TABLE.with(|t| *t.borrow_mut() = table);
     result
+}
+
+/// The agent a command starts (`claude`, `agy`, `/opt/bin/codex`): its key and what each
+/// permission mode adds; None for a program with no permission modes.
+pub fn permission_recipes(command: &str) -> Option<(String, BTreeMap<String, String>)> {
+    TABLE.with(|t| recipes_in(&t.borrow(), command))
+}
+
+fn recipes_in(t: &Table, command: &str) -> Option<(String, BTreeMap<String, String>)> {
+    find(t, base(command)).filter(|(_, e)| !e.permissions.is_empty()).map(|(k, e)| (k.to_owned(), e.permissions.clone()))
+}
+
+/// `permission_recipes` from the shipped table alone, for tests on any thread.
+#[cfg(test)]
+pub fn shipped_recipes(command: &str) -> Option<(String, BTreeMap<String, String>)> {
+    recipes_in(&serde_json::from_str(BUILT_IN).expect("defaults/programs.json"), command)
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the
