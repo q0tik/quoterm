@@ -424,6 +424,8 @@ struct Memory {
     /// Bumped by every change: a picture of an older version is stale.
     version: u64,
     picture: Option<(u64, Rc<Picture>)>,
+    /// The bytes of `picture`.
+    picture_bytes: usize,
     /// Pictures of parts of it (a sprite sheet's tiles), of version `parts_version`.
     parts: HashMap<[u32; 4], Rc<Picture>>,
     parts_version: u64,
@@ -462,7 +464,8 @@ impl Screen {
     /// Adds a draw, letting go of what it covers, and of the oldest past
     /// `MAX_DRAWS`. True when old draws were cut that way.
     fn push(&mut self, draw: Draw, width: u32, height: u32) -> bool {
-        if let Some(cover) = draw.cover() {
+        // Before it is first shown its size is unknown: nothing counts as covering it.
+        if let Some(cover) = draw.cover().filter(|_| width > 0 && height > 0) {
             let whole = cover[0] <= 0.
                 && cover[1] <= 0.
                 && cover[0] + cover[2] >= width as f32
@@ -492,7 +495,8 @@ struct Canvas {
 /// shows, and refusing beats an allocation that takes the app down.
 pub(crate) const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 
-/// All canvases in memory of one runtime together, as QuickJS's own heap limit.
+/// All canvases in memory of one runtime together with the pictures kept of
+/// them for the GPU, as QuickJS's own heap limit.
 pub(crate) const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The biggest side of a picture the GPU shows: GPUI's atlas tops out at 16384
@@ -518,9 +522,6 @@ const COVER_SHARE: f32 = 16.;
 /// The views a shown canvas remembers.
 const MAX_VIEWERS: usize = 8;
 
-/// The pictures of parts of one canvas kept at once.
-const MAX_PARTS_BYTES: usize = 64 * 1024 * 1024;
-
 /// How long a shown canvas may go without being painted, after it changed,
 /// before it counts as hidden.
 const HIDDEN_AFTER: Duration = Duration::from_millis(250);
@@ -530,6 +531,10 @@ pub(crate) struct CanvasStore {
     canvases: RefCell<HashMap<u32, Canvas>>,
     /// The bytes of every canvas in memory.
     bytes: Cell<u64>,
+    /// The bytes of the pictures kept of them (whole and parts).
+    cached: Cell<u64>,
+    /// `MAX_BYTES` (smaller in tests): canvases and kept pictures together.
+    limit: u64,
     next: Cell<u32>,
     notifier: RefCell<Option<async_channel::Sender<EntityId>>>,
     pending: RefCell<Vec<EntityId>>,
@@ -543,6 +548,8 @@ impl Default for CanvasStore {
         Self {
             canvases: RefCell::default(),
             bytes: Cell::new(0),
+            cached: Cell::new(0),
+            limit: MAX_BYTES,
             next: Cell::new(1),
             notifier: RefCell::default(),
             pending: RefCell::default(),
@@ -704,6 +711,7 @@ impl CanvasStore {
                 version: 0,
                 picture: None,
                 parts: HashMap::new(),
+                picture_bytes: 0,
                 parts_version: 0,
                 parts_bytes: 0,
             })
@@ -715,7 +723,16 @@ impl CanvasStore {
         };
         self.resize(&mut canvas, width, height)?;
         self.canvases.borrow_mut().insert(id, canvas);
+        self.fit_cache();
         Ok(id)
+    }
+
+    /// Canvases grew: kept pictures go when they no longer fit beside them.
+    fn fit_cache(&self) {
+        if self.bytes.get() + self.cached.get() > self.limit {
+            Self::uncache_all(&mut self.canvases.borrow_mut());
+            self.cached.set(0);
+        }
     }
 
     /// Frees a canvas the script let go. Its pictures leave the atlas once no
@@ -724,6 +741,7 @@ impl CanvasStore {
         let removed = self.canvases.borrow_mut().remove(&id);
         if let Some(canvas) = &removed {
             self.bytes.set(self.bytes.get() - Self::bytes_of(canvas));
+            self.cached.set(self.cached.get() - Self::cached_of(canvas));
         }
         drop(removed);
     }
@@ -751,10 +769,10 @@ impl CanvasStore {
                     return Err(format!("a canvas of {width}×{height} is too big"));
                 }
                 let total = self.bytes.get() - old + pixels * 4;
-                if total > MAX_BYTES {
+                if total > self.limit {
                     return Err(format!(
                         "a canvas of {width}×{height} would take the mod's canvases past {} MB",
-                        MAX_BYTES >> 20
+                        self.limit >> 20
                     ));
                 }
                 memory.pixmap = sk::Pixmap::new(width, height);
@@ -812,6 +830,7 @@ impl CanvasStore {
                     if let Some(canvas) = self.canvases.borrow_mut().get_mut(&id) {
                         self.resize(canvas, w, h)?;
                     }
+                    self.fit_cache();
                 }
                 op::FILL_RECT => {
                     let rect = (r.f()?, r.f()?, r.f()?, r.f()?);
@@ -1314,7 +1333,9 @@ impl CanvasStore {
 
     /// A picture of a canvas in memory for the GPU, made once per version (or a
     /// part of it, for a source rectangle, once per version and rectangle: the
-    /// same tile of a sprite sheet is the same picture every frame).
+    /// same tile of a sprite sheet is the same picture every frame). Pictures are
+    /// kept within the runtime's budget with the canvases: past it every kept
+    /// picture is let go, and one that doesn't fit even then isn't drawn.
     fn picture(&self, id: u32, part: Option<[f32; 4]>) -> Option<Rc<Picture>> {
         let mut canvases = self.canvases.borrow_mut();
         let Canvas {
@@ -1348,6 +1369,8 @@ impl CanvasStore {
             }
             Some(_) => {
                 if memory.parts_version != memory.version {
+                    self.cached
+                        .set(self.cached.get() - memory.parts_bytes as u64);
                     memory.parts.clear();
                     memory.parts_bytes = 0;
                     memory.parts_version = memory.version;
@@ -1362,8 +1385,26 @@ impl CanvasStore {
             self.warn("drawImage of a picture wider or taller than 8192 pixels is skipped: draw it by parts");
             return None;
         }
+        let size = w as u64 * h as u64 * 4;
+        if self.bytes.get() + self.cached.get() + size > self.limit {
+            Self::uncache_all(&mut canvases);
+            self.cached.set(0);
+            if self.bytes.get() + size > self.limit {
+                drop(canvases);
+                self.warn("drawImage is skipped: the mod's canvases and their pictures would pass its memory limit");
+                return None;
+            }
+        }
+        let Some(Canvas {
+            surface: Surface::Memory(memory),
+            ..
+        }) = canvases.get_mut(&id)
+        else {
+            return None;
+        };
+        let pixmap = memory.pixmap.as_ref()?;
         // GPUI's pictures are BGRA with straight (not premultiplied) alpha.
-        let mut bytes = Vec::with_capacity((w * h * 4) as usize);
+        let mut bytes = Vec::with_capacity(size as usize);
         let mut opaque = true;
         for row in y..y + h {
             for col in x..x + w {
@@ -1372,22 +1413,51 @@ impl CanvasStore {
                 bytes.extend_from_slice(&[p.blue(), p.green(), p.red(), p.alpha()]);
             }
         }
-        let size = bytes.len();
         let buffer = image::RgbaImage::from_raw(w, h, bytes)?;
         let image = Arc::new(RenderImage::new([image::Frame::new(buffer)]));
         let picture = Rc::new(Picture { image, opaque });
         match part {
-            None => memory.picture = Some((memory.version, picture.clone())),
-            Some(_) => {
-                if memory.parts_bytes + size > MAX_PARTS_BYTES {
-                    memory.parts.clear();
-                    memory.parts_bytes = 0;
+            None => {
+                if memory.picture.is_some() {
+                    self.cached
+                        .set(self.cached.get() - memory.picture_bytes as u64);
                 }
-                memory.parts_bytes += size;
+                memory.picture = Some((memory.version, picture.clone()));
+                memory.picture_bytes = size as usize;
+            }
+            Some(_) => {
+                memory.parts_bytes += size as usize;
                 memory.parts.insert(key, picture.clone());
             }
         }
+        self.cached.set(self.cached.get() + size);
         Some(picture)
+    }
+
+    /// Lets go of every kept picture (they stay alive while a shown canvas draws them).
+    fn uncache_all(canvases: &mut HashMap<u32, Canvas>) {
+        for canvas in canvases.values_mut() {
+            if let Surface::Memory(memory) = &mut canvas.surface {
+                memory.picture = None;
+                memory.picture_bytes = 0;
+                memory.parts.clear();
+                memory.parts_bytes = 0;
+            }
+        }
+    }
+
+    /// The bytes of the pictures a canvas keeps.
+    fn cached_of(canvas: &Canvas) -> u64 {
+        match &canvas.surface {
+            Surface::Memory(m) => {
+                (if m.picture.is_some() {
+                    m.picture_bytes
+                } else {
+                    0
+                } + m.parts_bytes) as u64
+            }
+            _ => 0,
+        }
     }
 
     /// `getImageData`: straight RGBA, row by row, zero outside the canvas.
@@ -2050,7 +2120,6 @@ mod tests {
     fn pictures_are_made_once_per_version() {
         let s = store();
         let screen = s.create(0, 0, true).unwrap();
-        sized(&s, screen, 100, 100);
         let sprite = s.create(2, 2, false).unwrap();
         s.apply(
             &[
@@ -2496,6 +2565,249 @@ mod tests {
         assert_eq!(screen.viewers.len(), MAX_VIEWERS);
         assert_eq!(screen.viewers[0], EntityId::from(50), "the latest first");
         assert_eq!(screen.viewers[1], EntityId::from(100));
+    }
+
+    /// A see-through rectangle over all of it covers nothing: what is under it stays.
+    #[test]
+    fn a_see_through_fill_over_all_of_it_keeps_what_is_under_it() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 100, 100);
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                id as f64,
+                10.,
+                10.,
+                5.,
+                5.,
+                RED,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        // Half globalAlpha, then a colour half transparent itself.
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                id as f64,
+                0.,
+                0.,
+                100.,
+                100.,
+                BLUE,
+                0.5,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        let half_blue = 0x0000ff80u32 as f64;
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                id as f64,
+                0.,
+                0.,
+                100.,
+                100.,
+                half_blue,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(draws(&s, id), 3, "the red square still shows through both");
+        // An opaque one over all of it starts over.
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                id as f64,
+                0.,
+                0.,
+                100.,
+                100.,
+                BLUE,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(draws(&s, id), 1);
+    }
+
+    /// Before its first size a shown canvas is 0×0: nothing covers it, nothing is dropped.
+    #[test]
+    fn a_canvas_not_shown_yet_drops_nothing() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        let sprite = s.create(8, 8, false).unwrap();
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                sprite as f64,
+                0.,
+                0.,
+                8.,
+                8.,
+                RED,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                id as f64,
+                0.,
+                0.,
+                200.,
+                100.,
+                BLUE,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                id as f64,
+                50.,
+                50.,
+                10.,
+                10.,
+                RED,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        s.apply(
+            &image_op(id, sprite, [0., 0., 8., 8.], [0., 0., 8., 8.], 1.),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(draws(&s, id), 3);
+    }
+
+    /// The pictures kept for the GPU (whole and parts) count with the canvases
+    /// against one limit: scrolling over many tiles of many sheets stays within
+    /// it, and drawing goes on.
+    #[test]
+    fn kept_pictures_share_the_limit_with_the_canvases() {
+        let s = CanvasStore {
+            limit: 4 * 1024 * 1024,
+            ..CanvasStore::default()
+        };
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 256, 256);
+        let sheets: Vec<u32> = (0..4).map(|_| s.create(256, 256, false).unwrap()).collect();
+        for sheet in &sheets {
+            s.apply(
+                &[
+                    op::FILL_RECT as f64,
+                    *sheet as f64,
+                    0.,
+                    0.,
+                    256.,
+                    256.,
+                    RED,
+                    1.,
+                    0.,
+                ],
+                &[],
+            )
+            .unwrap();
+        }
+        // What the kept pictures really take, counted from them.
+        let kept = |s: &CanvasStore| -> u64 {
+            s.canvases
+                .borrow()
+                .values()
+                .map(|c| match &c.surface {
+                    Surface::Memory(m) => {
+                        let size = |p: &Rc<Picture>| {
+                            let image = &p.image;
+                            (image.size(0).width.0 * image.size(0).height.0 * 4) as u64
+                        };
+                        m.picture.iter().map(|(_, p)| size(p)).sum::<u64>()
+                            + m.parts.values().map(size).sum::<u64>()
+                    }
+                    _ => 0,
+                })
+                .sum()
+        };
+        // 40 frames of a camera scrolling a pixel at a time over 16×16 tiles of every sheet.
+        for frame in 0..40 {
+            let mut ops = vec![
+                op::FILL_RECT as f64,
+                id as f64,
+                0.,
+                0.,
+                256.,
+                256.,
+                BLUE,
+                1.,
+                0.,
+            ];
+            for (i, sheet) in sheets.iter().enumerate() {
+                for t in 0..16 {
+                    let (sx, sy) = ((t * 14 + frame % 16) as f64, (i * 40 + frame) as f64);
+                    ops.extend(image_op(
+                        id,
+                        *sheet,
+                        [sx, sy, 16., 16.],
+                        [t as f64 * 16., 0., 16., 16.],
+                        1.,
+                    ));
+                }
+                // And the whole sheet, small.
+                ops.extend(image_op(
+                    id,
+                    *sheet,
+                    [0., 0., 256., 256.],
+                    [0., 100., 32., 32.],
+                    1.,
+                ));
+            }
+            s.apply(&ops, &[]).unwrap();
+            assert!(
+                s.bytes.get() + kept(&s) <= s.limit,
+                "frame {frame}: canvases {} + pictures {} > {}",
+                s.bytes.get(),
+                kept(&s),
+                s.limit
+            );
+            assert_eq!(s.cached.get(), kept(&s), "the count is what is kept");
+            assert_eq!(draws(&s, id), 1 + 4 * 17, "every draw still made");
+        }
+        // A canvas that grows past what is left lets the kept pictures go.
+        let big = s.create(512, 1024, false).unwrap();
+        assert!(s.bytes.get() + s.cached.get() <= s.limit);
+        s.release(big);
+        s.apply(
+            &image_op(id, sheets[0], [0., 0., 256., 256.], [0., 0., 32., 32.], 1.),
+            &[],
+        )
+        .unwrap();
+        let before = s.cached.get();
+        assert!(before >= 256 * 256 * 4, "the sheet is kept again");
+        s.release(sheets[0]);
+        assert_eq!(
+            s.cached.get(),
+            kept(&s),
+            "a canvas let go takes its pictures along"
+        );
+        assert!(s.cached.get() < before);
     }
 
     #[test]
