@@ -170,10 +170,11 @@ export const hc = qc;
 export function fakeCx() {
   const cx = { pending: [], tasks: [], notified: 0, timers: [], stopped: 0 };
   cx.spawn = (run) => {
-    const task = { done: false, listening: false };
+    const task = { done: false, listening: false, error: null };
     cx.tasks.push(task);
     const p = running.run(task, () => Promise.resolve().then(() => run(cx)));
-    cx.pending.push(p.finally(() => { task.done = true; }));
+    // A failure is kept for finish() to throw, never an unhandled rejection.
+    cx.pending.push(p.then(() => {}, (e) => { task.error = e ?? new Error("rejected"); }).finally(() => { task.done = true; }));
   };
   cx.notify = () => { notWhileRendering("cx.notify"); cx.notified += 1; };
   cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); } };
@@ -192,20 +193,33 @@ export async function settle(cx) {
   }
 }
 
-/** Runs spawned work to the end, however long it takes (no endless loops in it;
- *  a command loop waiting for its next command counts as done). */
-export async function finish(cx) {
-  const busy = () => cx.tasks.some((t) => !t.done && !t.listening);
-  for (let i = 0; i < 50; i += 1) {
-    const now = cx.pending.splice(0);
-    // A bare { pending } (no tasks known): wait for those promises themselves.
-    if (!cx.tasks) {
-      if (!now.length) return;
-      await Promise.all(now);
-      continue;
+/** Runs spawned work to the end (a command loop waiting for its next command
+ *  counts as done). Throws the first task's failure, and after `ms` names what
+ *  still runs instead of hanging the test. */
+export async function finish(cx, ms = 30000) {
+  const end = Date.now() + ms;
+  const late = (what) => new Error(`finish: ${what} still running after ${ms} ms`);
+  // A bare { pending } (no tasks known): wait for those promises themselves.
+  if (!cx.tasks) {
+    while (cx.pending.length) {
+      const now = cx.pending.splice(0);
+      let timer;
+      const out = new Promise((_r, reject) => { timer = setTimeout(() => reject(late(`${now.length} promise(s)`)), Math.max(0, end - Date.now())); });
+      try { await Promise.race([Promise.all(now), out]); } finally { clearTimeout(timer); }
     }
-    if (!now.length && !busy()) return;
-    while (busy()) await new Promise((r) => setTimeout(r, 2));
+    return;
+  }
+  const failed = () => cx.tasks.find((t) => t.error);
+  const busy = () => cx.tasks.filter((t) => !t.done && !t.listening).length;
+  for (;;) {
+    // Each pending promise is its task's (it never rejects: a failure is kept on the
+    // task), so the tasks' state says when they're done; a command loop never settles.
+    cx.pending.splice(0);
+    const bad = failed();
+    if (bad) throw bad.error;
+    if (busy() === 0) return;
+    if (Date.now() > end) throw late(`${busy()} task(s)`);
+    await new Promise((r) => setTimeout(r, 2));
   }
 }
 

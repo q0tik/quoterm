@@ -1,4 +1,4 @@
-// What the bot-avatar mod asks of Quoterm, with `exec` real: its helpers and
+// What the bots mod's avatar block asks of Quoterm, with `exec` real: its helpers and
 // the fake CLIs on PATH run as processes, so their calls can be counted.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -78,7 +78,7 @@ export function exec(cmd, args = [], opts = {}) {
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), clear: () => store.clear() };
 
-/** A mod command (`bot-avatar.generate`) reaches the copy waiting for one. */
+/** A mod command (`bots.bot-cto.avatar-generate`) reaches the copy waiting for one. */
 export async function command(c) {
   for (const resolve of host.waiters.splice(0)) resolve(c);
   await new Promise((r) => setTimeout(r, 0));

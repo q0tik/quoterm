@@ -91,6 +91,8 @@ export class NewBotScreen {
     const st = this.state;
     if (st.busy || st.avatar.state.avatar?.busy) return;
     st.busy = true;
+    // No picture starts while the bot is made: it would cost a generation and land in a draft about to move.
+    st.avatar.locked = true;
     st.error = null;
     next.notify();
     try {
@@ -104,6 +106,7 @@ export class NewBotScreen {
       st.error = String(e?.message ?? e);
     }
     st.busy = false;
+    st.avatar.locked = false;
   }
 
   close() {

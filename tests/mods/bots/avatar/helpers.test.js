@@ -203,21 +203,25 @@ test("import takes a PNG as the avatar, nothing else", () => {
   assert.notEqual(avatar(["import", w.bot, src]).status, 0);
 });
 
-test("unset clears only New bot's draft avatar, and refuses any other folder", () => {
+test("unset empties New bot's draft (and its previews), and refuses any other folder", () => {
   const w = world();
   const draft = join(w.root, "app", "data", "bots", "new-bot-avatar");
+  const previews = join(w.root, "app", "data", "bots", "avatar-preview", "f-draft");
   mkdirSync(join(draft, "avatars"), { recursive: true });
+  mkdirSync(previews, { recursive: true });
   writeFileSync(join(draft, "avatar.png"), png(8, 8));
   writeFileSync(join(draft, "avatar.txt"), "x\n");
   writeFileSync(join(draft, "avatars", "1.png"), png(8, 8));
   writeFileSync(join(draft, "avatars", ".before-none"), "");
-  assert.equal(avatar(["unset", draft]).status, 0);
-  assert.deepEqual(readdirSync(draft).sort(), ["avatars"]);
-  assert.deepEqual(readdirSync(join(draft, "avatars")), ["1.png"], "the pictures made stay");
-  mkdirSync(w.bot, { recursive: true });
+  writeFileSync(join(previews, "1-1.png"), png(8, 8));
+  assert.equal(avatar(["unset", draft, previews]).status, 0);
+  assert.equal(existsSync(draft), false, "a closed form's pictures were for another bot");
+  assert.equal(existsSync(previews), false);
+  mkdirSync(join(w.bot, "avatars"), { recursive: true });
   writeFileSync(join(w.bot, "avatar.png"), png(8, 8));
+  writeFileSync(join(w.bot, "avatars", "1.png"), png(8, 8));
   assert.notEqual(avatar(["unset", w.bot]).status, 0);
-  assert.ok(existsSync(join(w.bot, "avatar.png")), "a bot's own avatar is never touched");
+  assert.ok(existsSync(join(w.bot, "avatar.png")) && existsSync(join(w.bot, "avatars", "1.png")), "a bot's own pictures are never touched");
 });
 
 test("adopt moves the draft's avatar and pictures into the new bot's folder and removes the draft", () => {

@@ -1277,7 +1277,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   Cyrillic spelled in Latin: "[CTO] Колямба" is `cto-kolyamba`; correct it if
   you like), purpose, agent, model and account, and has the avatar block
   (Bot avatars below; optional): what it draws waits in
-  `<app>/data/bots/new-bot-avatar/` and Create moves it into the bot's folder.
+  `<app>/data/bots/new-bot-avatar/` and Create moves it into the bot's folder
+  (a form closed without Create leaves nothing to the next bot; Generate is
+  off while Create runs).
   Create makes the folder and opens its card. Opened with `props: { new: true,
   name?, description? }` the form comes filled in. The card is a window:
   `openOverlay({ mod: "bots", kind: "window", key: "bot-card", props: { bot:

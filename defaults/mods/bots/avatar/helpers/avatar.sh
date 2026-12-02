@@ -7,7 +7,7 @@
 #   avatar.sh restore <bot folder>              the avatar set aside comes back (or none)
 #   avatar.sh drop <bot folder> <n>...          removes pictures past the strip's 20
 #   avatar.sh import <bot folder> <png> [text]  a picture from elsewhere (Orca) becomes avatar.png
-#   avatar.sh unset <draft>                     New bot's draft starts with no avatar (its pictures stay)
+#   avatar.sh unset <draft> [previews]          New bot starts on an empty draft (a closed form's pictures go)
 #   avatar.sh adopt <draft> <bot folder> [previews]  the draft's avatar and pictures move to the new bot
 #
 # A picture's description sits beside it as .txt (bots plan §11.1): avatar.txt,
@@ -107,9 +107,12 @@ case $cmd in
     printf '{"ok":true}\n'
     ;;
   unset)
-    # Only New bot's own draft folder (bots/avatar/paths.js newBotDraft).
+    # Only New bot's own draft folder (bots/avatar/paths.js newBotDraft): what a
+    # closed form drew was for another bot, so none of it comes to the next one.
     case $folder in */data/bots/new-bot-avatar) ;; *) die "not the New bot draft" ;; esac
-    rm -f "$folder/$AVATAR" "$folder/$TEXT" "$folder/$VARIANTS/$BEFORE" "$folder/$VARIANTS/$BEFORE_TEXT" "$folder/$VARIANTS/$NONE"
+    rm -rf "$folder"
+    previews=${3:-}
+    case $previews in */data/bots/avatar-preview/f-*) rm -rf "$previews" ;; esac
     printf '{"ok":true}\n'
     ;;
   adopt)

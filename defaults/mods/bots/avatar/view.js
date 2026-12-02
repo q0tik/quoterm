@@ -131,7 +131,7 @@ export class AvatarPanel {
 
   /** The only way a picture is made: Generate / Another variant, pressed by the owner. */
   async generate(ctx, cx) {
-    if (!this.bot.folder || this.busy) return;
+    if (!this.bot.folder || this.busy || ctx?.locked) return;
     const provider = providerOf(this.provider);
     const description = this.subject();
     this.busy = provider.id;
@@ -176,11 +176,11 @@ export class AvatarPanel {
   }
 
   async undo(ctx) {
-    if (canUndo(this.session) && !this.busy) await this.change(ctx, undone(this.session));
+    if (canUndo(this.session) && !this.busy && !ctx?.locked) await this.change(ctx, undone(this.session));
   }
 
   async choose(ctx, n) {
-    if (!this.busy) await this.change(ctx, chosen(this.session, n));
+    if (!this.busy && !ctx?.locked) await this.change(ctx, chosen(this.session, n));
   }
 
   /** Orca's description for this bot (to make it again), and its picture where there is no avatar yet. */
@@ -241,14 +241,14 @@ function loadOnce(panel, cx) {
   });
 }
 
-/** New bot's block: the draft folder, its avatar cleared (pictures made before stay in the strip). */
+/** New bot's block: on the draft folder. */
 export function draftBot(fields = {}) {
   return { id: null, dir: newBotDraft(appHome()), fields };
 }
 
-/** New bot opens: clears the draft's avatar, then reads its pictures. Files only. */
+/** New bot opens on an empty draft: a closed form's pictures were for another bot. Files only. */
 export async function openDraft(panel) {
-  await files(["unset", panel.bot.folder]);
+  await files(["unset", panel.bot.folder, panel.bot.previews]);
   await panel.load();
 }
 
@@ -353,10 +353,10 @@ function who(panel, t) {
 }
 
 function actions(panel, ctx, t) {
-  const busy = Boolean(panel.busy);
+  const busy = Boolean(panel.busy) || Boolean(ctx.locked);
   return h_flex().gap(8).items_center()
     .child(button(t, "bot-avatar-undo", "Undo", false, later(() => panel.undo(ctx)), canUndo(panel.session) && !busy))
-    .child(busy
+    .child(panel.busy
       ? h_flex().flex_1().gap(6).items_center().text_size(11.5).text_color(t.muted)
         .child(svg(SPINNER).size(12).text_color(t.working).spin(900))
         .child(`Drawing with ${providerOf(panel.busy).name}… up to 4 min`)

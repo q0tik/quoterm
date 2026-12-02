@@ -6,7 +6,7 @@
 import "./stubs/hooks.mjs";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { byId, command, draw, fakeCx, finish, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
@@ -149,17 +149,42 @@ test("commands: bots.new.avatar-generate and bots.new.create; bots.bot-<id>.avat
 /** The closed form's loop still waits in the stub; drop it so only the card answers. */
 const resetCommands = () => { host.waiters.length = 0; };
 
-test("New bot opens without the avatar a closed form left, but keeps its pictures to choose from", async () => {
+test("what a closed New bot drew never reaches the next bot: the form opens on an empty strip", async () => {
   const first = await view({ new: true });
+  first.v.screen.state.inputs.name.type("Alpha", fakeCx());
   await click(byId(first.tree(), "bot-avatar-generate"));
-  assert.ok(existsSync(join(draft, "avatar.png")));
+  await click(byId(first.tree(), "bot-avatar-generate"));
+  assert.ok(existsSync(join(draft, "avatars/2.png")));
+  // Closed without Create; another bot is made without touching the avatar.
   const again = await view({ new: true });
-  assert.equal(existsSync(join(draft, "avatar.png")), false, "no avatar slips into the next bot");
-  assert.ok(byId(again.tree(), "bot-avatar-pic-1"), "the picture made stays in the strip");
-  again.v.screen.state.inputs.name.type("Plain", fakeCx());
+  assert.equal(existsSync(draft), false, "the draft is gone");
+  assert.equal(byId(again.tree(), "bot-avatar-pic-1"), null, "no picture in the strip");
+  assert.ok(texts(again.tree()).includes("No avatar yet"));
+  again.v.screen.state.inputs.name.type("Beta", fakeCx());
   await click(byId(again.tree(), "bots-new-create"));
-  assert.equal(existsSync(join(root, "plain/avatar.png")), false, "created without an avatar");
-  assert.ok(existsSync(join(root, "plain/avatars/1.png")), "the picture comes along to its card's strip");
-  assert.equal(agentCalls(), 1);
+  assert.equal(existsSync(join(root, "beta/avatar.png")), false, "created without an avatar");
+  assert.deepEqual(readdirSync(join(root, "beta/avatars")), [], "and without Alpha's pictures");
+  const c = await card("beta");
+  assert.ok(!texts(byId(c.tree(), "bot-avatar")).some((x) => /Made for this bot/.test(x)), "its card's strip is empty");
+  assert.equal(agentCalls(), 2);
 });
 
+test("while Create runs, Generate is off and its command does nothing: no generation", async () => {
+  const { v, cx: form, tree } = await view({ new: true });
+  const st = v.screen.state;
+  st.inputs.name.type("Gamma", fakeCx());
+  const cx = fakeCx();
+  byId(tree(), "bots-new-create").handlers.on_click({}, cx);
+  for (let i = 0; i < 5 && !st.busy; i += 1) await Promise.resolve();
+  assert.ok(st.busy, "Create has started");
+  const during = tree();
+  assert.equal(byId(during, "bot-avatar-generate").handlers.on_click, undefined, "Generate can't be pressed");
+  assert.equal(byId(during, "bots-new-create").handlers.on_click, undefined);
+  await command("new.avatar-generate");
+  await finish(cx);
+  await finish(form);
+  assert.ok(existsSync(join(root, "gamma/bot.md")), "the bot is made");
+  assert.equal(agentCalls(), 0, "no generation during Create");
+  assert.equal(generateRuns(), 0);
+  assert.equal(existsSync(join(root, "gamma/avatar.png")), false);
+});
