@@ -1617,9 +1617,14 @@ Draw in events, timers and `on_size_change`, not in `render`: the calls are
 queued and sent once after the handler, a frame like the last one draws nothing,
 and the view repaints without running `render`. A shown canvas takes `fillRect`,
 `drawImage` of other canvases (`source-over`; `multiply` on macOS), lines, filled
-paths and `fillText`; `clearRect` clears it only whole. `surface.visible` turns
-false a moment after it stops being painted (hidden block, other tab): stop
-animating then. `release()` frees a canvas at once.
+paths and `fillText`; `clearRect` of a part lets go only of what lies wholly in
+it. It keeps what was drawn until drawn over: start each frame with a
+`clearRect` or an opaque `fillRect`/picture over all of it, or the oldest draws
+go past 16384. `surface.visible` turns false a moment after it stops being
+painted (hidden block, other tab): stop animating then. `release()` frees a
+canvas at once. Limits: 256 MB for all of a mod's canvases in memory, 8192 a side
+for a picture drawn whole (draw a bigger sheet by parts), 16 Mpx per
+`getImageData`, 1024px fonts.
 The full surface is in `gpui-kit.d.ts` next to this file.
 
 ### The `herdr` module

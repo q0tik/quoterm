@@ -18,9 +18,17 @@
 //!   changed.
 //!
 //! A shown canvas keeps what was drawn since it was last cleared whole (a
-//! `clearRect` or an opaque `fillRect` over all of it, or setting its size).
-//! The parts of Canvas 2D it can't do on the GPU are listed where they are
-//! refused, and each is reported once.
+//! `clearRect`, an opaque `fillRect` or opaque picture over all of it, or setting
+//! its size). What an opaque rectangle or picture, or a `clearRect`, covers
+//! wholly is let go, and past `MAX_DRAWS` the oldest draws go, so a canvas never
+//! drawn over whole stays bounded. The parts of Canvas 2D it can't do on the GPU
+//! are listed where they are refused, and each is reported once.
+//!
+//! Limits, so a mod's canvas can't take the app down: `MAX_BYTES` for all
+//! canvases in memory of one runtime, `MAX_PICTURE_SIDE` for a picture the GPU
+//! shows, `MAX_READ_PIXELS` for `getImageData`, `MAX_FONT_PX` for a font, and
+//! `MAX_DASHES` per dashed stroke. Points that aren't finite are skipped, as a
+//! browser does.
 
 use std::{
     cell::{Cell, RefCell},
@@ -170,12 +178,14 @@ impl FontSpec {
                         .parse::<f32>()
                         .ok()
                         .filter(|n| n.is_finite() && *n > 0.)?;
-                    break match unit {
+                    let px = match unit {
                         "px" => n,
                         "pt" => n * 4. / 3.,
                         "em" | "rem" => n * 10.,
                         _ => return None,
                     };
+                    // GPUI would rasterize every glyph at this size into its atlas.
+                    break (px <= MAX_FONT_PX).then_some(px)?;
                 }
             }
         };
@@ -232,6 +242,8 @@ impl FontSpec {
 /// neither of its last two frames drew it (see `Window::draw`).
 pub(crate) struct Picture {
     image: Arc<RenderImage>,
+    /// Every pixel opaque: what it is drawn over can't show through.
+    opaque: bool,
 }
 
 #[derive(Clone)]
@@ -277,6 +289,54 @@ enum Draw {
         rgba: u32,
         alpha: f32,
     },
+}
+
+impl Draw {
+    /// Where it can paint, in canvas pixels (text: unknown).
+    fn bounds(&self) -> Option<[f32; 4]> {
+        let of_path = |path: &[PathPart], pad: f32| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for part in path {
+                if let PathPart::Move(x, y) | PathPart::Line(x, y) = *part {
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                }
+            }
+            (x0 <= x1).then(|| [x0 - pad, y0 - pad, x1 - x0 + 2. * pad, y1 - y0 + 2. * pad])
+        };
+        match self {
+            Draw::Rect { rect, .. } => Some(*rect),
+            Draw::Image { dst, .. } => Some(*dst),
+            // Miter joins reach out to twice the width (lyon's miter limit is 4).
+            Draw::Stroke { path, width, .. } => of_path(path, 2. * width + 1.),
+            Draw::Fill { path, .. } => of_path(path, 1.),
+            Draw::Text { .. } => None,
+        }
+    }
+
+    /// The rectangle it paints over completely: an opaque rectangle or picture.
+    fn cover(&self) -> Option<[f32; 4]> {
+        match self {
+            Draw::Rect { rect, rgba, alpha } if rgba & 0xff == 0xff && *alpha >= 1. => Some(*rect),
+            Draw::Image {
+                picture,
+                dst,
+                alpha,
+                multiply: false,
+                ..
+            } if picture.opaque && *alpha >= 1. => Some(*dst),
+            _ => None,
+        }
+    }
+
+    /// Every pixel it touches lies wholly inside `rect`.
+    fn inside(&self, rect: [f32; 4]) -> bool {
+        self.bounds().is_some_and(|b| {
+            b[0].floor() >= rect[0].ceil()
+                && b[1].floor() >= rect[1].ceil()
+                && (b[0] + b[2]).ceil() <= (rect[0] + rect[2]).floor()
+                && (b[1] + b[3]).ceil() <= (rect[1] + rect[3]).floor()
+        })
+    }
 }
 
 impl Hash for Draw {
@@ -364,11 +424,16 @@ struct Memory {
     /// Bumped by every change: a picture of an older version is stale.
     version: u64,
     picture: Option<(u64, Rc<Picture>)>,
+    /// Pictures of parts of it (a sprite sheet's tiles), of version `parts_version`.
+    parts: HashMap<[u32; 4], Rc<Picture>>,
+    parts_version: u64,
+    parts_bytes: usize,
 }
 
 struct Screen {
     draws: Vec<Draw>,
-    /// The views that showed it: a change asks them for a frame.
+    /// The views that showed it, the latest first (at most `MAX_VIEWERS`): a
+    /// change asks them for a frame.
     viewers: Vec<EntityId>,
     /// The list the views were last asked to show.
     notified: u64,
@@ -386,6 +451,37 @@ enum Surface {
     Screen(Screen),
 }
 
+impl Screen {
+    /// A view showed it: the latest first; a view long gone falls off the end.
+    fn seen_by(&mut self, view: EntityId) {
+        self.viewers.retain(|v| *v != view);
+        self.viewers.insert(0, view);
+        self.viewers.truncate(MAX_VIEWERS);
+    }
+
+    /// Adds a draw, letting go of what it covers, and of the oldest past
+    /// `MAX_DRAWS`. True when old draws were cut that way.
+    fn push(&mut self, draw: Draw, width: u32, height: u32) -> bool {
+        if let Some(cover) = draw.cover() {
+            let whole = cover[0] <= 0.
+                && cover[1] <= 0.
+                && cover[0] + cover[2] >= width as f32
+                && cover[1] + cover[3] >= height as f32;
+            if whole {
+                self.draws.clear();
+            } else if cover[2] * cover[3] * COVER_SHARE >= width as f32 * height as f32 {
+                self.draws.retain(|d| !d.inside(cover));
+            }
+        }
+        self.draws.push(draw);
+        if self.draws.len() > MAX_DRAWS {
+            self.draws.drain(..self.draws.len() - MAX_DRAWS * 3 / 4);
+            return true;
+        }
+        false
+    }
+}
+
 struct Canvas {
     width: u32,
     height: u32,
@@ -396,6 +492,35 @@ struct Canvas {
 /// shows, and refusing beats an allocation that takes the app down.
 pub(crate) const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 
+/// All canvases in memory of one runtime together, as QuickJS's own heap limit.
+pub(crate) const MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The biggest side of a picture the GPU shows: GPUI's atlas tops out at 16384
+/// and makes a texture that big per picture; a sprite sheet larger than this
+/// is drawn by its parts (source rectangles), each of which must fit.
+pub(crate) const MAX_PICTURE_SIDE: u32 = 8192;
+
+/// The most `getImageData` reads at once: 16 Mpx (64 MB).
+pub(crate) const MAX_READ_PIXELS: u64 = 16 * 1024 * 1024;
+
+/// The biggest font, in canvas pixels.
+pub(crate) const MAX_FONT_PX: f32 = 1024.;
+
+/// The most dashes one stroke is cut into; a finer dash is drawn solid.
+pub(crate) const MAX_DASHES: f32 = 4096.;
+
+/// The most draws a shown canvas keeps.
+pub(crate) const MAX_DRAWS: usize = 16384;
+
+/// An opaque draw at least 1/COVER_SHARE of the canvas lets go of what it covers.
+const COVER_SHARE: f32 = 16.;
+
+/// The views a shown canvas remembers.
+const MAX_VIEWERS: usize = 8;
+
+/// The pictures of parts of one canvas kept at once.
+const MAX_PARTS_BYTES: usize = 64 * 1024 * 1024;
+
 /// How long a shown canvas may go without being painted, after it changed,
 /// before it counts as hidden.
 const HIDDEN_AFTER: Duration = Duration::from_millis(250);
@@ -403,6 +528,8 @@ const HIDDEN_AFTER: Duration = Duration::from_millis(250);
 /// Every canvas of one runtime.
 pub(crate) struct CanvasStore {
     canvases: RefCell<HashMap<u32, Canvas>>,
+    /// The bytes of every canvas in memory.
+    bytes: Cell<u64>,
     next: Cell<u32>,
     notifier: RefCell<Option<async_channel::Sender<EntityId>>>,
     pending: RefCell<Vec<EntityId>>,
@@ -415,6 +542,7 @@ impl Default for CanvasStore {
     fn default() -> Self {
         Self {
             canvases: RefCell::default(),
+            bytes: Cell::new(0),
             next: Cell::new(1),
             notifier: RefCell::default(),
             pending: RefCell::default(),
@@ -492,6 +620,10 @@ impl Reader<'_> {
         for _ in 0..n {
             let kind = self.u()?;
             let (x, y) = (self.f()?, self.f()?);
+            // A point that isn't finite is skipped, as moveTo and lineTo skip it.
+            if kind < 2 && !(x.is_finite() && y.is_finite()) {
+                continue;
+            }
             out.push(match kind {
                 0 => PathPart::Move(x, y),
                 1 => PathPart::Line(x, y),
@@ -500,6 +632,43 @@ impl Reader<'_> {
         }
         Ok(out)
     }
+    /// `globalAlpha`: 0 to 1; one that isn't a number is 1, as the setter ignores it.
+    fn alpha(&mut self) -> Result<f32, String> {
+        let v = self.f()?;
+        Ok(if v.is_finite() { v.clamp(0., 1.) } else { 1. })
+    }
+}
+
+/// The dash list a stroke uses: none (solid) when a value is negative or not
+/// finite (setLineDash ignores such a list), when all are zero (Canvas 2D draws
+/// those solid), or when the path would be cut into more than `MAX_DASHES`
+/// dashes (too fine to see, and the tessellator would take forever).
+fn usable_dash(dash: Vec<f32>, path: &[PathPart]) -> (Vec<f32>, bool) {
+    if dash.is_empty() || dash.iter().any(|d| !d.is_finite() || *d < 0.) {
+        return (Vec::new(), false);
+    }
+    let period: f32 = dash.iter().sum();
+    if period <= 0. || !period.is_finite() {
+        return (Vec::new(), false);
+    }
+    let (mut length, mut at, mut start) = (0f32, (0f32, 0f32), (0f32, 0f32));
+    for part in path {
+        match *part {
+            PathPart::Move(x, y) => (at, start) = ((x, y), (x, y)),
+            PathPart::Line(x, y) => {
+                length += (x - at.0).hypot(y - at.1);
+                at = (x, y);
+            }
+            PathPart::Close => {
+                length += (start.0 - at.0).hypot(start.1 - at.1);
+                at = start;
+            }
+        }
+    }
+    if !(length / period * dash.len() as f32 <= MAX_DASHES) {
+        return (Vec::new(), true);
+    }
+    (dash, false)
 }
 
 fn sk_path(parts: &[PathPart]) -> Option<sk::Path> {
@@ -534,6 +703,9 @@ impl CanvasStore {
                 pixmap: None,
                 version: 0,
                 picture: None,
+                parts: HashMap::new(),
+                parts_version: 0,
+                parts_bytes: 0,
             })
         };
         let mut canvas = Canvas {
@@ -541,7 +713,7 @@ impl CanvasStore {
             height: 0,
             surface,
         };
-        Self::resize(&mut canvas, width, height)?;
+        self.resize(&mut canvas, width, height)?;
         self.canvases.borrow_mut().insert(id, canvas);
         Ok(id)
     }
@@ -550,7 +722,19 @@ impl CanvasStore {
     /// shown canvas draws them.
     pub(crate) fn release(&self, id: u32) {
         let removed = self.canvases.borrow_mut().remove(&id);
+        if let Some(canvas) = &removed {
+            self.bytes.set(self.bytes.get() - Self::bytes_of(canvas));
+        }
         drop(removed);
+    }
+
+    fn bytes_of(canvas: &Canvas) -> u64 {
+        match &canvas.surface {
+            Surface::Memory(m) if m.pixmap.is_some() => {
+                canvas.width as u64 * canvas.height as u64 * 4
+            }
+            _ => 0,
+        }
     }
 
     #[cfg(test)]
@@ -558,13 +742,28 @@ impl CanvasStore {
         self.canvases.borrow().len()
     }
 
-    fn resize(canvas: &mut Canvas, width: u32, height: u32) -> Result<(), String> {
+    fn resize(&self, canvas: &mut Canvas, width: u32, height: u32) -> Result<(), String> {
+        let old = Self::bytes_of(canvas);
         match &mut canvas.surface {
             Surface::Memory(memory) => {
-                if width as u64 * height as u64 > MAX_PIXELS {
+                let pixels = width as u64 * height as u64;
+                if pixels > MAX_PIXELS {
                     return Err(format!("a canvas of {width}×{height} is too big"));
                 }
+                let total = self.bytes.get() - old + pixels * 4;
+                if total > MAX_BYTES {
+                    return Err(format!(
+                        "a canvas of {width}×{height} would take the mod's canvases past {} MB",
+                        MAX_BYTES >> 20
+                    ));
+                }
                 memory.pixmap = sk::Pixmap::new(width, height);
+                let new = if memory.pixmap.is_some() {
+                    pixels * 4
+                } else {
+                    0
+                };
+                self.bytes.set(self.bytes.get() - old + new);
                 memory.version += 1;
                 canvas.width = width;
                 canvas.height = height;
@@ -611,13 +810,13 @@ impl CanvasStore {
                 op::SIZE => {
                     let (w, h) = (r.u()?, r.u()?);
                     if let Some(canvas) = self.canvases.borrow_mut().get_mut(&id) {
-                        Self::resize(canvas, w, h)?;
+                        self.resize(canvas, w, h)?;
                     }
                 }
                 op::FILL_RECT => {
                     let rect = (r.f()?, r.f()?, r.f()?, r.f()?);
                     let (rgba, alpha, comp) =
-                        (r.u()?, r.f()?, Composite::from_number(r.f()? as f64));
+                        (r.u()?, r.alpha()?, Composite::from_number(r.f()? as f64));
                     self.fill_rect(id, rect, rgba, alpha, comp);
                 }
                 op::CLEAR_RECT => {
@@ -628,14 +827,17 @@ impl CanvasStore {
                     let source = r.u()?;
                     let src = [r.f()?, r.f()?, r.f()?, r.f()?];
                     let dst = [r.f()?, r.f()?, r.f()?, r.f()?];
-                    let (alpha, comp, smooth) =
-                        (r.f()?, Composite::from_number(r.f()? as f64), r.u()? != 0);
+                    let (alpha, comp, smooth) = (
+                        r.alpha()?,
+                        Composite::from_number(r.f()? as f64),
+                        r.u()? != 0,
+                    );
                     self.draw_image(id, source, src, dst, alpha, comp, smooth);
                 }
                 op::STROKE => {
                     let (rgba, alpha, comp, width) = (
                         r.u()?,
-                        r.f()?,
+                        r.alpha()?,
                         Composite::from_number(r.f()? as f64),
                         r.f()?,
                     );
@@ -649,7 +851,7 @@ impl CanvasStore {
                 }
                 op::FILL_PATH => {
                     let (rgba, alpha, comp) =
-                        (r.u()?, r.f()?, Composite::from_number(r.f()? as f64));
+                        (r.u()?, r.alpha()?, Composite::from_number(r.f()? as f64));
                     let path = r.path()?;
                     self.fill_path(id, path, rgba, alpha, comp);
                 }
@@ -657,8 +859,11 @@ impl CanvasStore {
                     let (text, font) = (r.u()? as usize, r.u()? as usize);
                     let (x, y) = (r.f()?, r.f()?);
                     let (rgba, alpha, comp) =
-                        (r.u()?, r.f()?, Composite::from_number(r.f()? as f64));
+                        (r.u()?, r.alpha()?, Composite::from_number(r.f()? as f64));
                     let (align, baseline) = (r.u()? as u8, r.u()? as u8);
+                    if !(x.is_finite() && y.is_finite()) {
+                        continue;
+                    }
                     let text = strings.get(text).ok_or("fillText: no such text")?;
                     let font = strings.get(font).ok_or("fillText: no such font")?;
                     let Some(font) = self.font(font) else {
@@ -744,6 +949,17 @@ impl CanvasStore {
         }
     }
 
+    /// Adds a draw to a shown canvas (see `Screen::push`).
+    fn push(&self, id: u32, draw: Draw) {
+        let mut cut = false;
+        self.with_screen(id, |screen, width, height| {
+            cut = screen.push(draw, width, height)
+        });
+        if cut {
+            self.warn("a shown canvas keeps its latest draws only; clear it (or draw over it whole) each frame");
+        }
+    }
+
     fn is_screen(&self, id: u32) -> bool {
         matches!(
             self.canvases.borrow().get(&id),
@@ -785,17 +1001,7 @@ impl CanvasStore {
             return;
         };
         if self.is_screen(id) {
-            self.with_screen(id, |screen, width, height| {
-                let opaque = (rgba & 0xff) == 0xff && alpha >= 1.;
-                let covers = rect[0] <= 0.
-                    && rect[1] <= 0.
-                    && rect[0] + rect[2] >= width as f32
-                    && rect[1] + rect[3] >= height as f32;
-                if opaque && covers && comp == Composite::SourceOver {
-                    screen.draws.clear();
-                }
-                screen.draws.push(Draw::Rect { rect, rgba, alpha });
-            });
+            self.push(id, Draw::Rect { rect, rgba, alpha });
             if comp != Composite::SourceOver {
                 self.warn("fillRect on a shown canvas draws over (source-over) whatever globalCompositeOperation says");
             }
@@ -830,13 +1036,20 @@ impl CanvasStore {
                 {
                     screen.draws.clear();
                 } else {
-                    partial = true;
+                    // What lies wholly inside goes; what only overlaps it stays whole.
+                    screen.draws.retain(|d| !d.inside(rect));
+                    partial = screen.draws.iter().any(|d| {
+                        d.bounds().is_none_or(|b| {
+                            b[0] < rect[0] + rect[2]
+                                && rect[0] < b[0] + b[2]
+                                && b[1] < rect[1] + rect[3]
+                                && rect[1] < b[1] + b[3]
+                        })
+                    });
                 }
             });
             if partial {
-                self.warn(
-                    "clearRect on a shown canvas clears only the whole canvas; a part is skipped",
-                );
+                self.warn("clearRect on a shown canvas clears what lies wholly inside it; draws it only overlaps stay");
             }
             return;
         }
@@ -910,15 +1123,16 @@ impl CanvasStore {
             if !matches!(comp, Composite::SourceOver | Composite::Multiply) {
                 self.warn("drawImage on a shown canvas knows source-over and multiply only; others draw over");
             }
-            self.with_screen(id, |screen, _, _| {
-                screen.draws.push(Draw::Image {
+            self.push(
+                id,
+                Draw::Image {
                     picture,
                     dst,
                     nearest: !smooth,
                     alpha,
                     multiply,
-                });
-            });
+                },
+            );
             return;
         }
         // From a canvas in memory to another (or itself: then from a copy).
@@ -1000,22 +1214,27 @@ impl CanvasStore {
         alpha: f32,
         comp: Composite,
     ) {
-        if path.is_empty() || width.is_nan() || width <= 0. {
+        if path.is_empty() || !width.is_finite() || width <= 0. {
             return;
+        }
+        let (dash, too_fine) = usable_dash(dash, &path);
+        if too_fine {
+            self.warn("a dash too fine for its line is drawn solid");
         }
         if self.is_screen(id) {
             if comp != Composite::SourceOver {
                 self.warn("stroke on a shown canvas draws over (source-over) whatever globalCompositeOperation says");
             }
-            self.with_screen(id, |screen, _, _| {
-                screen.draws.push(Draw::Stroke {
+            self.push(
+                id,
+                Draw::Stroke {
                     path,
                     width,
                     dash,
                     rgba,
                     alpha,
-                })
-            });
+                },
+            );
             return;
         }
         self.with_memory(id, |pixmap| {
@@ -1045,9 +1264,7 @@ impl CanvasStore {
             if comp != Composite::SourceOver {
                 self.warn("fill on a shown canvas draws over (source-over) whatever globalCompositeOperation says");
             }
-            self.with_screen(id, |screen, _, _| {
-                screen.draws.push(Draw::Fill { path, rgba, alpha })
-            });
+            self.push(id, Draw::Fill { path, rgba, alpha });
             return;
         }
         self.with_memory(id, |pixmap| {
@@ -1080,8 +1297,9 @@ impl CanvasStore {
             return;
         }
         let text: SharedString = text.replace(['\n', '\r'], " ").into();
-        self.with_screen(id, |screen, _, _| {
-            screen.draws.push(Draw::Text {
+        self.push(
+            id,
+            Draw::Text {
                 text,
                 font,
                 x,
@@ -1090,12 +1308,13 @@ impl CanvasStore {
                 baseline,
                 rgba,
                 alpha,
-            });
-        });
+            },
+        );
     }
 
     /// A picture of a canvas in memory for the GPU, made once per version (or a
-    /// part of it, for a source rectangle).
+    /// part of it, for a source rectangle, once per version and rectangle: the
+    /// same tile of a sprite sheet is the same picture every frame).
     fn picture(&self, id: u32, part: Option<[f32; 4]>) -> Option<Rc<Picture>> {
         let mut canvases = self.canvases.borrow_mut();
         let Canvas {
@@ -1105,12 +1324,6 @@ impl CanvasStore {
         else {
             return None;
         };
-        if part.is_none()
-            && let Some((version, picture)) = &memory.picture
-            && *version == memory.version
-        {
-            return Some(picture.clone());
-        }
         let pixmap = memory.pixmap.as_ref()?;
         let (x, y, w, h) = match part {
             Some([x, y, w, h]) => {
@@ -1124,27 +1337,66 @@ impl CanvasStore {
         if w == 0 || h == 0 {
             return None;
         }
+        let key = [x, y, w, h];
+        match part {
+            None => {
+                if let Some((version, picture)) = &memory.picture
+                    && *version == memory.version
+                {
+                    return Some(picture.clone());
+                }
+            }
+            Some(_) => {
+                if memory.parts_version != memory.version {
+                    memory.parts.clear();
+                    memory.parts_bytes = 0;
+                    memory.parts_version = memory.version;
+                }
+                if let Some(picture) = memory.parts.get(&key) {
+                    return Some(picture.clone());
+                }
+            }
+        }
+        if w > MAX_PICTURE_SIDE || h > MAX_PICTURE_SIDE {
+            drop(canvases);
+            self.warn("drawImage of a picture wider or taller than 8192 pixels is skipped: draw it by parts");
+            return None;
+        }
         // GPUI's pictures are BGRA with straight (not premultiplied) alpha.
         let mut bytes = Vec::with_capacity((w * h * 4) as usize);
+        let mut opaque = true;
         for row in y..y + h {
             for col in x..x + w {
                 let p = pixmap.pixel(col, row)?.demultiply();
+                opaque &= p.alpha() == 255;
                 bytes.extend_from_slice(&[p.blue(), p.green(), p.red(), p.alpha()]);
             }
         }
+        let size = bytes.len();
         let buffer = image::RgbaImage::from_raw(w, h, bytes)?;
         let image = Arc::new(RenderImage::new([image::Frame::new(buffer)]));
-        let picture = Rc::new(Picture { image });
-        if part.is_none() {
-            memory.picture = Some((memory.version, picture.clone()));
+        let picture = Rc::new(Picture { image, opaque });
+        match part {
+            None => memory.picture = Some((memory.version, picture.clone())),
+            Some(_) => {
+                if memory.parts_bytes + size > MAX_PARTS_BYTES {
+                    memory.parts.clear();
+                    memory.parts_bytes = 0;
+                }
+                memory.parts_bytes += size;
+                memory.parts.insert(key, picture.clone());
+            }
         }
         Some(picture)
     }
 
     /// `getImageData`: straight RGBA, row by row, zero outside the canvas.
     pub(crate) fn read(&self, id: u32, x: i32, y: i32, w: u32, h: u32) -> Result<Vec<u8>, String> {
-        if w as u64 * h as u64 > MAX_PIXELS {
-            return Err("getImageData: too big".into());
+        if w as u64 * h as u64 > MAX_READ_PIXELS {
+            return Err(format!(
+                "getImageData: {w}×{h} is more than {} Mpx at once",
+                MAX_READ_PIXELS >> 20
+            ));
         }
         let canvases = self.canvases.borrow();
         let canvas = canvases.get(&id).ok_or("getImageData: no such canvas")?;
@@ -1294,9 +1546,7 @@ impl CanvasStore {
             screen.scale = scale;
             screen.painted = true;
             screen.unpainted_since = None;
-            if !screen.viewers.contains(&view) {
-                screen.viewers.push(view);
-            }
+            screen.seen_by(view);
             let resized = screen.reported != Some((width, height));
             screen.reported = Some((width, height));
             (screen.draws.clone(), resized)
@@ -1507,6 +1757,21 @@ mod tests {
 
     fn store() -> CanvasStore {
         CanvasStore::default()
+    }
+
+    /// A shown canvas as if painted at `w`×`h`.
+    fn sized(s: &CanvasStore, id: u32, w: u32, h: u32) {
+        if let Some(c) = s.canvases.borrow_mut().get_mut(&id) {
+            c.width = w;
+            c.height = h;
+        }
+    }
+
+    fn draws(s: &CanvasStore, id: u32) -> usize {
+        match &s.canvases.borrow()[&id].surface {
+            Surface::Screen(screen) => screen.draws.len(),
+            _ => unreachable!(),
+        }
     }
 
     fn px_at(store: &CanvasStore, id: u32, x: i32, y: i32) -> [u8; 4] {
@@ -1785,6 +2050,7 @@ mod tests {
     fn pictures_are_made_once_per_version() {
         let s = store();
         let screen = s.create(0, 0, true).unwrap();
+        sized(&s, screen, 100, 100);
         let sprite = s.create(2, 2, false).unwrap();
         s.apply(
             &[
@@ -1887,6 +2153,351 @@ mod tests {
         assert_eq!(s.count(), 0);
     }
 
+    fn image_op(screen: u32, source: u32, src: [f64; 4], dst: [f64; 4], alpha: f64) -> Vec<f64> {
+        let mut v = vec![op::DRAW_IMAGE as f64, screen as f64, source as f64];
+        v.extend(src);
+        v.extend(dst);
+        v.extend([alpha, 0., 0.]);
+        v
+    }
+
+    fn stroke_op(id: u32, dash: &[f64], points: &[(f64, f64, f64)]) -> Vec<f64> {
+        let mut v = vec![
+            op::STROKE as f64,
+            id as f64,
+            RED,
+            1.,
+            0.,
+            1.,
+            dash.len() as f64,
+        ];
+        v.extend(dash);
+        v.push(points.len() as f64);
+        for (k, x, y) in points {
+            v.extend([*k, *x, *y]);
+        }
+        v
+    }
+
+    fn stroke_of(s: &CanvasStore, id: u32) -> (Vec<f32>, usize) {
+        match &s.canvases.borrow()[&id].surface {
+            Surface::Screen(screen) => match screen.draws.last() {
+                Some(Draw::Stroke { dash, path, .. }) => (dash.clone(), path.len()),
+                _ => panic!("no stroke"),
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    /// GPUI's dasher walks the line one dash at a time: all-zero dashes would
+    /// never move it, and a dash far finer than its line takes forever.
+    #[test]
+    fn dashes_that_would_stall_the_tessellator_draw_solid() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 100, 100);
+        let line = [(0., 0., 0.), (1., 100., 0.)];
+        s.apply(&stroke_op(id, &[0., 0.], &line), &[]).unwrap();
+        assert_eq!(stroke_of(&s, id).0, Vec::<f32>::new(), "all zero: solid");
+        s.apply(&stroke_op(id, &[1., -1.], &line), &[]).unwrap();
+        assert_eq!(stroke_of(&s, id).0, Vec::<f32>::new(), "negative: ignored");
+        s.apply(&stroke_op(id, &[f64::NAN, 2.], &line), &[])
+            .unwrap();
+        assert_eq!(
+            stroke_of(&s, id).0,
+            Vec::<f32>::new(),
+            "not a number: ignored"
+        );
+        let long = [(0., 0., 0.), (1., 1e7, 0.)];
+        s.apply(&stroke_op(id, &[0.01, 0.01], &long), &[]).unwrap();
+        assert_eq!(
+            stroke_of(&s, id).0,
+            Vec::<f32>::new(),
+            "too fine for its line: solid"
+        );
+        s.apply(&stroke_op(id, &[0., 4.], &line), &[]).unwrap();
+        assert_eq!(
+            stroke_of(&s, id).0,
+            vec![0., 4.],
+            "a zero among others moves on: kept"
+        );
+        s.apply(&stroke_op(id, &[4., 2.], &line), &[]).unwrap();
+        assert_eq!(stroke_of(&s, id).0, vec![4., 2.]);
+    }
+
+    /// lyon panics on a point that isn't finite; a browser skips the call.
+    #[test]
+    fn points_that_arent_finite_are_skipped() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 100, 100);
+        let points = [
+            (0., 0., 0.),
+            (1., f64::NAN, 5.),
+            (1., 5., f64::INFINITY),
+            (1., 10., 10.),
+        ];
+        s.apply(&stroke_op(id, &[], &points), &[]).unwrap();
+        assert_eq!(stroke_of(&s, id).1, 2, "only the finite points");
+        let before = draws(&s, id);
+        let mut fill = vec![op::FILL_PATH as f64, id as f64, RED, 1., 0., 2.];
+        fill.extend([0., f64::NEG_INFINITY, 0., 1., 1., f64::NAN]);
+        s.apply(&fill, &[]).unwrap();
+        assert_eq!(
+            draws(&s, id),
+            before,
+            "nothing finite to fill: nothing drawn"
+        );
+        // A stroke as wide as infinity is no stroke.
+        let mut wide = stroke_op(id, &[], &[(0., 0., 0.), (1., 1., 1.)]);
+        wide[5] = f64::INFINITY;
+        s.apply(&wide, &[]).unwrap();
+        assert_eq!(draws(&s, id), before);
+    }
+
+    /// A shown canvas never drawn over whole stays bounded: what an opaque
+    /// picture or rectangle covers goes, a part cleared lets go of what lies in
+    /// it, and past MAX_DRAWS the oldest go.
+    #[test]
+    fn a_shown_canvas_keeps_a_bounded_list() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 100, 100);
+        let opaque = s.create(10, 10, false).unwrap();
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                opaque as f64,
+                0.,
+                0.,
+                10.,
+                10.,
+                RED,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        let clear = s.create(10, 10, false).unwrap();
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                clear as f64,
+                0.,
+                0.,
+                5.,
+                10.,
+                RED,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        // A frame: an opaque picture over all of it, then a see-through one.
+        for _ in 0..40 {
+            s.apply(
+                &image_op(id, opaque, [0., 0., 10., 10.], [0., 0., 100., 100.], 1.),
+                &[],
+            )
+            .unwrap();
+            s.apply(
+                &image_op(id, clear, [0., 0., 10., 10.], [10., 10., 20., 20.], 1.),
+                &[],
+            )
+            .unwrap();
+        }
+        assert_eq!(draws(&s, id), 2, "each frame starts over the last");
+        // An opaque picture over a quarter: what lies inside it goes, what pokes out stays.
+        s.apply(
+            &image_op(id, clear, [0., 0., 10., 10.], [80., 80., 30., 30.], 1.),
+            &[],
+        )
+        .unwrap();
+        s.apply(
+            &image_op(id, opaque, [0., 0., 10., 10.], [0., 0., 50., 50.], 1.),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            draws(&s, id),
+            3,
+            "background and the inner picture covered: {}",
+            draws(&s, id)
+        );
+        // A see-through picture covers nothing; half alpha neither.
+        s.apply(
+            &image_op(id, opaque, [0., 0., 10., 10.], [0., 0., 50., 50.], 0.5),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(draws(&s, id), 4);
+        // clearRect of a part lets go of what lies wholly inside it.
+        s.apply(&[op::CLEAR_RECT as f64, id as f64, 0., 0., 60., 60.], &[])
+            .unwrap();
+        assert_eq!(
+            draws(&s, id),
+            2,
+            "the background and the picture at 80,80 are left"
+        );
+        // Half-transparent fills forever: the list stays at most MAX_DRAWS.
+        let mut fills = Vec::new();
+        for i in 0..(MAX_DRAWS + 100) {
+            let x = (i % 90) as f64;
+            fills.extend([
+                op::FILL_RECT as f64,
+                id as f64,
+                x,
+                0.,
+                10.,
+                10.,
+                RED,
+                0.5,
+                0.,
+            ]);
+        }
+        s.apply(&fills, &[]).unwrap();
+        assert!(draws(&s, id) <= MAX_DRAWS, "{}", draws(&s, id));
+        assert!(draws(&s, id) >= MAX_DRAWS / 2);
+    }
+
+    /// The same tile of a sprite sheet is the same picture each frame (one
+    /// upload, and a frame like the last asks for no redraw).
+    #[test]
+    fn parts_of_a_picture_are_made_once_per_version() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 100, 100);
+        let sheet = s.create(4, 4, false).unwrap();
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                sheet as f64,
+                0.,
+                0.,
+                4.,
+                4.,
+                RED,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        let tile = |s: &CanvasStore| {
+            s.apply(
+                &image_op(id, sheet, [2., 0., 2., 2.], [0., 0., 8., 8.], 1.),
+                &[],
+            )
+            .unwrap();
+            match &s.canvases.borrow()[&id].surface {
+                Surface::Screen(sc) => match sc.draws.last() {
+                    Some(Draw::Image { picture, .. }) => picture.image.id,
+                    _ => panic!("no picture"),
+                },
+                _ => unreachable!(),
+            }
+        };
+        let first = tile(&s);
+        assert_eq!(tile(&s), first, "the same tile: the same picture");
+        s.apply(
+            &[
+                op::FILL_RECT as f64,
+                sheet as f64,
+                0.,
+                0.,
+                1.,
+                1.,
+                BLUE,
+                1.,
+                0.,
+            ],
+            &[],
+        )
+        .unwrap();
+        assert_ne!(tile(&s), first, "the sheet changed: a new picture");
+    }
+
+    /// GPUI makes a texture per picture as big as it, up to 16384 a side.
+    #[test]
+    fn a_picture_too_big_for_the_gpu_is_skipped_but_its_parts_draw() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 100, 100);
+        let wide = s.create(MAX_PICTURE_SIDE + 1, 1, false).unwrap();
+        s.apply(
+            &image_op(
+                id,
+                wide,
+                [0., 0., (MAX_PICTURE_SIDE + 1) as f64, 1.],
+                [0., 0., 50., 1.],
+                1.,
+            ),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(draws(&s, id), 0, "skipped");
+        s.apply(
+            &image_op(id, wide, [0., 0., 16., 1.], [0., 0., 16., 1.], 1.),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(draws(&s, id), 1, "a part of it draws");
+    }
+
+    /// All canvases of a runtime share MAX_BYTES; getImageData reads at most MAX_READ_PIXELS.
+    #[test]
+    fn canvases_in_memory_share_one_limit() {
+        let s = store();
+        let side = 4096u32;
+        let quarter = (MAX_BYTES / 4 / 4) as u32 / side; // rows of 4096 px in a quarter
+        let ids: Vec<u32> = (0..4)
+            .map(|_| s.create(side, quarter, false).unwrap())
+            .collect();
+        assert!(s.create(1, 1, false).is_err(), "past the limit");
+        // Growing one past it fails too, through the size command.
+        assert!(
+            s.apply(
+                &[
+                    op::SIZE as f64,
+                    ids[0] as f64,
+                    side as f64,
+                    (quarter + 1) as f64
+                ],
+                &[]
+            )
+            .is_err()
+        );
+        s.release(ids[1]);
+        assert!(
+            s.create(1, 1, false).is_ok(),
+            "room again once one is let go"
+        );
+        assert!(
+            s.read(ids[0], 0, 0, 4097, 4097).is_err(),
+            "more than MAX_READ_PIXELS at once"
+        );
+        assert!(s.read(ids[0], 0, 0, 1, 1).is_ok());
+    }
+
+    #[test]
+    fn a_shown_canvas_remembers_its_latest_views_only() {
+        let s = store();
+        let id = s.create(0, 0, true).unwrap();
+        let mut canvases = s.canvases.borrow_mut();
+        let Surface::Screen(screen) = &mut canvases.get_mut(&id).unwrap().surface else {
+            unreachable!()
+        };
+        for v in 0..100u64 {
+            screen.seen_by(EntityId::from(v + 1));
+        }
+        screen.seen_by(EntityId::from(50));
+        assert_eq!(screen.viewers.len(), MAX_VIEWERS);
+        assert_eq!(screen.viewers[0], EntityId::from(50), "the latest first");
+        assert_eq!(screen.viewers[1], EntityId::from(100));
+    }
+
     #[test]
     fn fonts_parse_as_css_names_them() {
         let f = FontSpec::parse(r#"bold 20px ui-monospace, "SF Mono", Menlo, monospace"#).unwrap();
@@ -1898,6 +2509,12 @@ mod tests {
         assert_eq!(g.weight, FontWeight::NORMAL);
         assert_eq!(g.size, 12.);
         assert!(FontSpec::parse("nonsense").is_none());
+        assert!(FontSpec::parse("1024px sans-serif").is_some());
+        assert!(
+            FontSpec::parse("1025px sans-serif").is_none(),
+            "past MAX_FONT_PX"
+        );
+        assert!(FontSpec::parse("200em sans-serif").is_none());
     }
 
     #[test]

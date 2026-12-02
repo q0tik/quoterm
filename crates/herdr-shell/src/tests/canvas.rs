@@ -322,3 +322,64 @@ fn the_context_parses_colors_measures_text_and_reads_pixels(cx: &mut TestAppCont
         "monospace: twice the width: {widths:?}"
     );
 }
+
+/// drawImage's three forms and fillRect land where the transform puts them (their fast path
+/// writes the commands itself).
+#[gpui::test]
+fn draw_image_and_fill_rect_follow_the_arguments_and_the_transform(cx: &mut TestAppContext) {
+    let mut board = Board::open(cx);
+    let pixels: Vec<u8> = board.eval(
+        r##"(() => {
+          const { Canvas } = __canvas_api;
+          const s = new Canvas(2, 1), sc = s.getContext("2d");
+          sc.fillStyle = "#f00"; sc.fillRect(0, 0, 1, 1);
+          sc.fillStyle = "#00f"; sc.fillRect(1, 0, 1, 1);
+          const c = new Canvas(10, 1).getContext("2d");
+          c.imageSmoothingEnabled = false;
+          c.translate(1, 0);
+          c.drawImage(s, 0, 0);                   // 3 arguments: its own size, moved by 1
+          c.drawImage(sc, 2, 0, 2, 1);            // 5 arguments; a context stands for its canvas
+          c.resetTransform();
+          c.drawImage(s, 1, 0, 1, 1, 5, 0, 1, 1); // 9 arguments: only the blue pixel
+          c.scale(2, 1);
+          c.fillStyle = "#0f0"; c.fillRect(3.5, 0, 1, 1); // x 7 and 8
+          return Array.from(c.getImageData(0, 0, 10, 1).data);
+        })()"##,
+    );
+    let px = |x: usize| &pixels[x * 4..x * 4 + 4];
+    let (red, blue, green, none) = (
+        [255, 0, 0, 255],
+        [0, 0, 255, 255],
+        [0, 255, 0, 255],
+        [0, 0, 0, 0],
+    );
+    let want: [[u8; 4]; 10] = [none, red, blue, red, blue, blue, none, green, green, none];
+    for (x, w) in want.iter().enumerate() {
+        assert_eq!(px(x), w, "pixel {x}: {pixels:?}");
+    }
+}
+
+/// Strokes and fills a browser would draw or skip quietly paint without
+/// stalling GPUI's dasher (all-zero dashes, a dash far finer than its line)
+/// and without points lyon can't take (NaN, Infinity).
+#[gpui::test]
+fn odd_strokes_paint_without_stalling_or_panicking(cx: &mut TestAppContext) {
+    let mut board = Board::open(cx);
+    board.eval::<()>(
+        r##"(() => {
+          board.draw = () => {
+            const c = board.screen.getContext("2d");
+            c.strokeStyle = "#fff"; c.fillStyle = "#fff";
+            c.setLineDash([0, 0]); c.beginPath(); c.moveTo(0, 0); c.lineTo(100, 0); c.stroke();
+            c.setLineDash([0.001, 0.001]); c.beginPath(); c.moveTo(0, 0); c.lineTo(1e7, 0); c.stroke();
+            c.setLineDash([]);
+            c.beginPath(); c.moveTo(0, 0); c.lineTo(NaN, 5); c.lineTo(5, Infinity); c.lineTo(10, 10); c.stroke(); c.fill();
+            c.beginPath(); c.arc(NaN, 0, 5, 0, 7); c.rect(0, 0, Infinity, 1); c.fill();
+          };
+          board.draw();
+        })()"##,
+    );
+    board.frame();
+    let visible: bool = board.eval("board.screen.visible");
+    assert!(visible, "painted");
+}

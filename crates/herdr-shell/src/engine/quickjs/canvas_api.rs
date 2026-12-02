@@ -259,6 +259,7 @@ globalThis.__canvas_api = (() => {
     lineWidth: 1, dash: [], font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic",
     m: [1, 0, 0, 1, 0, 0],
   });
+  const finite = (...values) => values.every(Number.isFinite);
   const warned = new Set();
   const warn = (what) => { if (!warned.has(what)) { warned.add(what); console.warn("canvas: " + what); } };
   const measures = new Map();
@@ -317,48 +318,65 @@ globalThis.__canvas_api = (() => {
     _pt(x, y) { const [a, b, c, d, e, f] = this._s.m; return [a * x + c * y + e, b * x + d * y + f]; }
     _straight() { return this._s.m[1] === 0 && this._s.m[2] === 0; }
 
-    _rect(code, x, y, w, h, ...rest) {
-      const [a, , , d, e, f] = this._s.m;
-      put(code, this.canvas.__canvas, a * x + e, d * y + f, a * w, d * h, ...rest);
-    }
+    // fillRect and drawImage run hundreds of times a frame: no rest arguments, destructuring or
+    // spread on their way (QuickJS walks an iterator for each), three times faster.
     fillRect(x, y, w, h) {
-      if (!this._straight()) {
-        this._pathOp(OP.FILL_PATH, [[0, x, y], [1, x + w, y], [1, x + w, y + h], [1, x, y + h], [2, 0, 0]], this._s.fill);
+      const s = this._s, m = s.m;
+      if (m[1] !== 0 || m[2] !== 0) {
+        this._pathOp(OP.FILL_PATH, [[0, x, y], [1, x + w, y], [1, x + w, y + h], [1, x, y + h], [2, 0, 0]], s.fill);
         return;
       }
-      this._rect(OP.FILL_RECT, x, y, w, h, this._s.fill, this._s.globalAlpha, this._s.comp);
+      room(9);
+      buf[n++] = OP.FILL_RECT; buf[n++] = this.canvas.__canvas;
+      buf[n++] = m[0] * x + m[4]; buf[n++] = m[3] * y + m[5]; buf[n++] = m[0] * w; buf[n++] = m[3] * h;
+      buf[n++] = s.fill; buf[n++] = s.globalAlpha; buf[n++] = s.comp;
+      later();
     }
     clearRect(x, y, w, h) {
       if (!this._straight()) return warn("clearRect under a rotation is skipped");
-      this._rect(OP.CLEAR_RECT, x, y, w, h);
+      const m = this._s.m;
+      put(OP.CLEAR_RECT, this.canvas.__canvas, m[0] * x + m[4], m[3] * y + m[5], m[0] * w, m[3] * h);
     }
     strokeRect(x, y, w, h) {
       this._stroke([[0, x, y], [1, x + w, y], [1, x + w, y + h], [1, x, y + h], [2, 0, 0]]);
     }
 
-    drawImage(image, ...a) {
+    drawImage(image, a0, a1, a2, a3, a4, a5, a6, a7) {
       const id = image?.__canvas ?? image?.canvas?.__canvas;
       if (id === undefined) throw new TypeError("drawImage: the source must be a Canvas");
-      const iw = image.width ?? image.canvas.width, ih = image.height ?? image.canvas.height;
+      const source = image.__canvas === undefined ? image.canvas : image;
+      const iw = source.__shown ? source.width : source._w, ih = source.__shown ? source.height : source._h;
       let sx = 0, sy = 0, sw = iw, sh = ih, dx, dy, dw, dh;
-      if (a.length === 2) [dx, dy, dw, dh] = [a[0], a[1], iw, ih];
-      else if (a.length === 4) [dx, dy, dw, dh] = a;
-      else if (a.length === 8) [sx, sy, sw, sh, dx, dy, dw, dh] = a;
+      const count = arguments.length;
+      if (count === 3) { dx = a0; dy = a1; dw = iw; dh = ih; }
+      else if (count === 5) { dx = a0; dy = a1; dw = a2; dh = a3; }
+      else if (count === 9) { sx = a0; sy = a1; sw = a2; sh = a3; dx = a4; dy = a5; dw = a6; dh = a7; }
       else throw new TypeError("drawImage takes 3, 5 or 9 arguments");
-      if (!this._straight()) return warn("drawImage under a rotation is skipped");
-      const [m0, , , m3, m4, m5] = this._s.m;
-      put(OP.DRAW_IMAGE, this.canvas.__canvas, id, sx, sy, sw, sh,
-        m0 * dx + m4, m3 * dy + m5, m0 * dw, m3 * dh,
-        this._s.globalAlpha, this._s.comp, this._s.imageSmoothingEnabled ? 1 : 0);
+      const s = this._s, m = s.m;
+      if (m[1] !== 0 || m[2] !== 0) return warn("drawImage under a rotation is skipped");
+      room(14);
+      buf[n++] = OP.DRAW_IMAGE; buf[n++] = this.canvas.__canvas; buf[n++] = id;
+      buf[n++] = sx; buf[n++] = sy; buf[n++] = sw; buf[n++] = sh;
+      buf[n++] = m[0] * dx + m[4]; buf[n++] = m[3] * dy + m[5]; buf[n++] = m[0] * dw; buf[n++] = m[3] * dh;
+      buf[n++] = s.globalAlpha; buf[n++] = s.comp; buf[n++] = s.imageSmoothingEnabled ? 1 : 0;
+      later();
     }
 
     // Paths: kept as [kind, x, y] already transformed: 0 move, 1 line, 2 close.
+    // Arguments that aren't finite numbers make the call do nothing, as in a browser.
     beginPath() { this._path = []; }
-    moveTo(x, y) { this._path.push([0, ...this._pt(x, y)]); }
-    lineTo(x, y) { if (!this._path.length) this.moveTo(x, y); else this._path.push([1, ...this._pt(x, y)]); }
+    moveTo(x, y) { if (finite(x, y)) this._path.push([0, ...this._pt(x, y)]); }
+    lineTo(x, y) {
+      if (!finite(x, y)) return;
+      if (!this._path.length) this.moveTo(x, y); else this._path.push([1, ...this._pt(x, y)]);
+    }
     closePath() { if (this._path.length) this._path.push([2, 0, 0]); }
-    rect(x, y, w, h) { this.moveTo(x, y); this.lineTo(x + w, y); this.lineTo(x + w, y + h); this.lineTo(x, y + h); this.closePath(); }
+    rect(x, y, w, h) {
+      if (!finite(x, y, w, h)) return;
+      this.moveTo(x, y); this.lineTo(x + w, y); this.lineTo(x + w, y + h); this.lineTo(x, y + h); this.closePath();
+    }
     arc(x, y, r, start, end, ccw = false) {
+      if (!finite(x, y, r, start, end) || r < 0) return;
       let sweep = end - start;
       if (!ccw && sweep < 0) sweep = (sweep % (2 * Math.PI)) + 2 * Math.PI;
       if (ccw && sweep > 0) sweep = (sweep % (2 * Math.PI)) - 2 * Math.PI;

@@ -2197,8 +2197,14 @@ const ELEMENTS: &str = r#"
    * The web's `CanvasRenderingContext2D`, in part. Colours are CSS strings (hex,
    * `rgb()`, `hsl()`, basic names); `drawImage` draws other canvases. On a shown
    * canvas: rectangles, pictures (`source-over`, and `multiply` on macOS), lines,
-   * filled paths and text; `clearRect` clears it whole. In memory: every
-   * composite above, `getImageData`/`putImageData`, but no text.
+   * filled paths and text; `clearRect` of a part lets go only of what lies
+   * wholly inside it. A shown canvas keeps what was drawn until drawn over
+   * whole (a `clearRect` or an opaque `fillRect` or picture over all of it), and
+   * at most the latest 16384 draws. In memory: every composite above,
+   * `getImageData`/`putImageData` (16 Mpx at a time), but no text. All of a
+   * mod's canvases in memory share 256 MB; a picture drawn whole is at most
+   * 8192 a side; fonts at most 1024px; calls with numbers that aren't finite
+   * are skipped, as in a browser.
    */
   export interface CanvasRenderingContext2D {
     readonly canvas: Canvas;
