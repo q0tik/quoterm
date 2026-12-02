@@ -36,6 +36,28 @@ impl From<bool> for PaddedBool32 {
     }
 }
 
+impl PaddedBool32 {
+    /// HERDR: the word as flags, for [`PolychromeSprite::nearest`], which carries
+    /// more than one: see [`SPRITE_NEAREST`], [`SPRITE_MULTIPLY`], [`SPRITE_CLAMP`].
+    pub const fn from_bits(bits: u32) -> Self {
+        PaddedBool32(bits)
+    }
+
+    /// HERDR: the raw word.
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+}
+
+/// HERDR: a polychrome sprite sampled nearest-neighbour when magnified (pixel art).
+pub const SPRITE_NEAREST: u32 = 1;
+/// HERDR: a polychrome sprite multiplied into what is under it (a canvas's
+/// `globalCompositeOperation = "multiply"`). Drawn by its own pipeline; only the
+/// Metal renderer honours it, the others draw it over.
+pub const SPRITE_MULTIPLY: u32 = 2;
+/// HERDR: a smoothed polychrome sprite that never samples past its own tile.
+pub const SPRITE_CLAMP: u32 = 4;
+
 #[derive(Default)]
 #[expect(missing_docs)]
 pub struct Scene {
@@ -427,7 +449,10 @@ impl<'a> Iterator for BatchIterator<'a> {
                 })
             }
             PrimitiveKind::PolychromeSprite => {
-                let texture_id = self.polychrome_sprites_iter.peek().unwrap().tile.texture_id;
+                let first = self.polychrome_sprites_iter.peek().unwrap();
+                let texture_id = first.tile.texture_id;
+                // HERDR: multiplied sprites go in batches of their own: another pipeline.
+                let multiply = first.nearest.bits() & SPRITE_MULTIPLY != 0;
                 let sprites_start = self.polychrome_sprites_start;
                 let mut sprites_end = sprites_start + 1;
                 self.polychrome_sprites_iter.next();
@@ -436,6 +461,7 @@ impl<'a> Iterator for BatchIterator<'a> {
                     .next_if(|sprite| {
                         (sprite.order, batch_kind) < max_order_and_kind
                             && sprite.tile.texture_id == texture_id
+                            && (sprite.nearest.bits() & SPRITE_MULTIPLY != 0) == multiply
                     })
                     .is_some()
                 {
@@ -445,6 +471,7 @@ impl<'a> Iterator for BatchIterator<'a> {
                 Some(PrimitiveBatch::PolychromeSprites {
                     texture_id,
                     range: sprites_start..sprites_end,
+                    multiply,
                 })
             }
             PrimitiveKind::Surface => {
@@ -491,6 +518,8 @@ pub enum PrimitiveBatch {
     PolychromeSprites {
         texture_id: AtlasTextureId,
         range: Range<usize>,
+        /// HERDR: sprites with `SPRITE_MULTIPLY`: multiplied into what is under them.
+        multiply: bool,
     },
     Surfaces(Range<usize>),
 }
@@ -517,7 +546,7 @@ impl PrimitiveBatch {
                     texture_id.index
                 )
             }
-            Self::PolychromeSprites { texture_id, range } => {
+            Self::PolychromeSprites { texture_id, range, .. } => {
                 format!(
                     "polychrome sprites ({}) on atlas {}",
                     range.len(),
@@ -750,7 +779,9 @@ pub struct PolychromeSprite {
     pub order: DrawOrder,
     // HERDR: pixel art: drawn bigger than its raster, sampled nearest-neighbour (it
     // stays sharp); smaller, smoothed; never past its tile. This was the padding
-    // word: the layout is unchanged.
+    // word: the layout is unchanged. Flags: `SPRITE_NEAREST` (the pixel art
+    // above), `SPRITE_MULTIPLY`, `SPRITE_CLAMP`; images other than canvases use
+    // only the first.
     pub nearest: PaddedBool32,
     pub grayscale: PaddedBool32,
     pub opacity: f32,

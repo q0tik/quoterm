@@ -1598,6 +1598,28 @@ indent and the spacing of the indent guides. Set `hard_tabs: true` to insert
 literal tabs. The text renderer chooses the displayed width of tab characters.
 Once a file's style is known, call `state.set_tab_size(4, false)`.
 A viewer opens beside the shell as a pane: `pane.split {direction, mod, props: { file }}`.
+Canvas (a game, a map, pixel art drawn by code): `Canvas` and `canvas` from
+`gpui-kit` are the web's Canvas 2D, in part. `new Canvas(w, h)` lives in memory
+(sprites, tiles; any `globalCompositeOperation`, `getImageData`/`putImageData`,
+no text); `Canvas.screen()` is shown by `canvas(surface)` and is as big as that
+element in device pixels (`surface.width`, `surface.scale`):
+```js
+init() { this.screen = Canvas.screen(); this.tile = new Canvas(16, 16); }
+draw() {
+  const c = this.screen.getContext("2d");
+  c.fillStyle = "#101820"; c.fillRect(0, 0, this.screen.width, this.screen.height);
+  c.imageSmoothingEnabled = false; // hard-edged pixels
+  c.drawImage(this.tile, 0, 0, 16 * 4, 16 * 4);
+}
+render() { return div().size_full().child(canvas(this.screen).size_full().on_size_change(() => this.draw())); }
+```
+Draw in events, timers and `on_size_change`, not in `render`: the calls are
+queued and sent once after the handler, a frame like the last one draws nothing,
+and the view repaints without running `render`. A shown canvas takes `fillRect`,
+`drawImage` of other canvases (`source-over`; `multiply` on macOS), lines, filled
+paths and `fillText`; `clearRect` clears it only whole. `surface.visible` turns
+false a moment after it stops being painted (hidden block, other tab): stop
+animating then. `release()` frees a canvas at once.
 The full surface is in `gpui-kit.d.ts` next to this file.
 
 ### The `herdr` module

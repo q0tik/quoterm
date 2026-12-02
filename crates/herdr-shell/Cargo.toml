@@ -66,6 +66,8 @@ instant = { version = "0.1", features = ["wasm-bindgen"] }
 # Decode only bytes fetched through the document's network grant. Codec features
 # are shared with GPUI, whose image loader previously decoded these documents.
 image = { version = "0.25", default-features = false }
+# Canvases in memory (sprites, scratch pictures) are drawn on the CPU.
+tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", "simd"] }
 schemars = "1"
 semver = "1"
 serde = { version = "1.0.219", features = ["derive"] }

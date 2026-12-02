@@ -23,6 +23,7 @@ use crate::{
     TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
     WindowBounds, WindowControls, WindowDecorations, WindowOptions, WindowParams, WindowTextSystem,
     WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
+    PaddedBool32, SPRITE_CLAMP, SPRITE_MULTIPLY, SPRITE_NEAREST,
 };
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
@@ -4998,8 +4999,15 @@ impl Window {
             .scene
             .polychrome_sprites
             .iter()
-            .map(|sprite| (sprite.nearest == true.into(), sprite.bounds, sprite.tile.bounds.size))
+            .map(|sprite| (sprite.nearest.bits() & SPRITE_NEAREST != 0, sprite.bounds, sprite.tile.bounds.size))
             .collect()
+    }
+
+    /// HERDR: the flags of each polychrome sprite the last drawn frame painted, in order
+    /// (tests: which ones a canvas multiplied).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_sprite_flags(&self) -> Vec<u32> {
+        self.rendered_frame.scene.polychrome_sprites.iter().map(|sprite| sprite.nearest.bits()).collect()
     }
 
     /// Invalidate SVG assets at or beneath this path and redraw their consumers.
@@ -5260,6 +5268,59 @@ impl Window {
             self.image_tiles.remove(&params);
         }
 
+        Ok(())
+    }
+
+    /// HERDR: one picture of a mod's canvas (`drawImage`). Like a pixelated image, its
+    /// whole tile is drawn at `bounds` (whole device pixels) and clipped to the content
+    /// mask; `nearest` samples it nearest-neighbour when it is drawn bigger than its
+    /// raster (`imageSmoothingEnabled = false`), otherwise it is smoothed, never past
+    /// its own tile. `opacity` is the canvas's `globalAlpha`; `multiply` multiplies it
+    /// into what is under it (`globalCompositeOperation = "multiply"`), honoured by the
+    /// Metal renderer only.
+    pub fn paint_canvas_image(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        data: Arc<RenderImage>,
+        nearest: bool,
+        opacity: f32,
+        multiply: bool,
+    ) -> Result<()> {
+        self.invalidator.debug_assert_paint();
+        if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO || opacity <= 0. {
+            return Ok(());
+        }
+        let snapped = self.cover_bounds(bounds);
+        let mut content_mask = self.snapped_content_mask();
+        content_mask.bounds = content_mask.bounds.intersect(&snapped);
+        if content_mask.bounds.is_empty() {
+            return Ok(());
+        }
+        let params = RenderImageParams { image_id: data.id, frame_index: 0 };
+        let tile = self
+            .sprite_atlas
+            .get_or_insert_with(params.clone().into(), &mut || {
+                Ok(Some((
+                    data.size(0),
+                    Cow::Borrowed(data.as_bytes(0).expect("a canvas picture has one frame")),
+                )))
+            })?
+            .expect("Callback above only returns Some");
+        self.image_tiles.insert(params, (tile, Some(data)));
+        let flags = SPRITE_CLAMP
+            | if nearest { SPRITE_NEAREST } else { 0 }
+            | if multiply { SPRITE_MULTIPLY } else { 0 };
+        let opacity = self.element_opacity() * opacity.min(1.);
+        self.next_frame.scene.insert_primitive(PolychromeSprite {
+            order: 0,
+            nearest: PaddedBool32::from_bits(flags),
+            grayscale: false.into(),
+            bounds: snapped,
+            content_mask,
+            corner_radii: Default::default(),
+            tile,
+            opacity,
+        });
         Ok(())
     }
 

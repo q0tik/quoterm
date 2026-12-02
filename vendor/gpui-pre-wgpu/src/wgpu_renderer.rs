@@ -1778,7 +1778,7 @@ impl WgpuRendererCore {
                             &mut pass,
                         )?;
                     }
-                    PrimitiveBatch::PolychromeSprites { texture_id, range } => {
+                    PrimitiveBatch::PolychromeSprites { texture_id, range, .. } => {
                         self.draw_sprites(
                             &instance_bindings.polychrome_sprites,
                             texture_id,

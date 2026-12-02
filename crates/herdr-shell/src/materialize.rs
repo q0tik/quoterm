@@ -1559,6 +1559,27 @@ fn materialize_component(
             image.style().refine(&refinement);
             image.into_any_element()
         }
+        Component::Canvas(surface) => {
+            // The canvas fills the element and sits under its children. Its size
+            // callback fires when the canvas's size in device pixels changes,
+            // which includes a move to a display with another scale.
+            let mut behavior = behavior;
+            let on_resize = behavior.on_size_change.take().filter(|_| !checking()).map(|callback| {
+                let runtime = Rc::downgrade(runtime);
+                Box::new(move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+                    if let Some(runtime) = runtime.upgrade() {
+                        runtime.dispatch_size_change(callback, bounds.size, window, cx);
+                    }
+                }) as Box<dyn Fn(Bounds<Pixels>, &mut Window, &mut App)>
+            });
+            let mut children = children;
+            children.insert(
+                0,
+                crate::canvas::CanvasPaint { store: runtime.canvases().clone(), id: surface, on_resize }
+                    .into_any_element(),
+            );
+            flex_element(runtime, div(), id, refinement, behavior, states, children, window, cx)
+        }
         Component::Path {
             fill,
             background,

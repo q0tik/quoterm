@@ -1305,7 +1305,7 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
     let hi = lo + vec2<f32>(sprite.tile.bounds.size) - vec2<f32>(1.0);
     let magnified = max(texels_per_pixel.x, texels_per_pixel.y) <= 1.0;
     let pixel_texel = clamp(select(texel, floor(texel) + vec2<f32>(0.5), magnified), lo, hi);
-    let tile_position = select(input.tile_position, pixel_texel / atlas_size, sprite.nearest != 0u);
+    let tile_position = select(input.tile_position, pixel_texel / atlas_size, (sprite.nearest & 1u) != 0u);
     let sample = textureSample(t_sprite, s_sprite, tile_position);
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {

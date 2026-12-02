@@ -1103,6 +1103,7 @@ mod standard;
 mod template;
 mod theme_api;
 mod window_api;
+mod canvas_api;
 
 /// The names each built-in module exports.
 ///
@@ -1129,6 +1130,9 @@ pub(crate) mod exports {
         "uniform_list",
         "PathBuilder",
         "Background",
+        // A 2D canvas the runtime draws (`Canvas`) and the element showing one.
+        "Canvas",
+        "canvas",
     ];
 
     /// Components, layout helpers and the theme, all owned by `gpui-base`.
@@ -1393,6 +1397,8 @@ pub struct ShellRuntime {
     /// Declared before `context` for the same reason `callbacks` is: releasing
     /// an entity can run script destructors.
     entities: RefCell<EntityStore>,
+    /// HERDR: the scripts' canvases (`crate::canvas`).
+    canvases: Rc<crate::canvas::CanvasStore>,
     /// Operations requested by a native function are applied immediately
     /// after the enclosing QuickJS entry unlocks the context. The queue is
     /// declared before `context` because it owns persistent JS values.
@@ -1865,6 +1871,7 @@ impl ShellRuntime {
             templates: RefCell::new(Vec::new()),
             discovery: RefCell::new(None),
             entities: RefCell::new(entities),
+            canvases: Rc::default(),
             pending_nested: RefCell::new(VecDeque::new()),
             flushing_nested: Cell::new(false),
             in_flight_nested: RefCell::new(HashMap::new()),
@@ -2231,6 +2238,25 @@ impl ShellRuntime {
     /// interval.
     pub fn read_metrics(&self) -> crate::metrics::RuntimeMetrics {
         self.metrics.read()
+    }
+
+    /// HERDR: the scripts' canvases.
+    pub(crate) fn canvases(&self) -> &Rc<crate::canvas::CanvasStore> {
+        &self.canvases
+    }
+
+    /// Tests: evaluates `source` as an event handler would, then runs what it queued.
+    #[cfg(test)]
+    pub(crate) fn eval_for_test<T: for<'js> rquickjs::FromJs<'js> + 'static>(
+        self: &Rc<Self>,
+        source: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> T {
+        let (_guard, _) = scope::enter_runtime(self, window, cx, ScopePhase::Event, None);
+        let value = self.with_js(|ctx| ctx.eval::<T, _>(source)).expect("eval");
+        scheduler::drain_runtime_jobs(self, window, cx);
+        value
     }
 
     /// This runtime's retained state.
@@ -7161,6 +7187,8 @@ globalThis.__gpui = (() => {
     v_flex: () => element(__v_flex()),
     svg: (path) => element(__svg(String(path))),
     image: (path) => element(__image(String(path))),
+    Canvas: __canvas_api.Canvas,
+    canvas: (surface) => element(__canvas(__canvas_api.idOf(surface))),
     PathBuilder: {
       fill: () => pathBuilder(true, 0),
       stroke: (width) => pathBuilder(false, finitePositive(width, "stroke width")),
@@ -8097,6 +8125,7 @@ impl ShellRuntime {
             // Before the prelude, which builds the `window` object over these.
             overlay::install(ctx, &ctx.globals())?;
             window_api::install(ctx)?;
+            canvas_api::install(ctx, runtime.clone())?;
 
             ctx.eval::<(), _>(PRELUDE)?;
 

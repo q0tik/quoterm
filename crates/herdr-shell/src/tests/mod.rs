@@ -7,6 +7,7 @@
 //! to be able to see them.
 
 mod benchmark;
+mod canvas; // HERDR
 mod dock;
 mod entrance; // QUOTERM
 mod fs;
