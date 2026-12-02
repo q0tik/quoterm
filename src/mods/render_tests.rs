@@ -903,7 +903,7 @@ fn windows_tab_buttons_use_matching_vector_icons(cx: &mut TestAppContext) {
                 }
             } else {
                 assert!(!tree.contains("mods/tabs/win-"), "{tree}");
-                assert!(tree.contains("mods/pane/close.svg"), "{tree}");
+                assert!(tree.contains("icons/ui/close.svg"), "{tree}");
             }
         }
     }

@@ -140,7 +140,7 @@ function pill(t, id, text, tone) {
 }
 
 function dot(t, tone) {
-  if (tone === "working") return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
+  if (tone === "working") return svg("icons/ui/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
   return div().size(7).flex_none().rounded(4).bg(TONE(t, tone));
 }
 
@@ -166,7 +166,7 @@ function row(t, bot, ctx, c, now) {
     .when(c.kind !== "direct", (el) => control(el.cursor_pointer().hover((x) => x.bg(t.hover))
       .on_click((_e, cx) => { toggle(s.open, c.thread); soon(bot, ctx, cx); cx.notify(); })))
     .child(div().w(12).flex_none().text_color(t.dim)
-      .when(c.kind !== "direct", (el) => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11))))
+      .when(c.kind !== "direct", (el) => el.child(svg(`icons/ui/chevron-${open ? "down" : "right"}.svg`).size(11))))
     .child(dot(t, st.tone))
     .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(titleOf(c)))
     .children(badges(c, list).map((b) => pill(t, `${id}-${b.key}`, b.text, b.tone)))

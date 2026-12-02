@@ -21,7 +21,7 @@ export default class WorkspaceStatus extends View {
     const needs = list.filter(a => a.status === "blocked").length;
     // A narrow block (a status row shared with other blocks) cuts its own
     // words short with "…" rather than drawing them over its neighbour.
-    const label = (icon, text) => h_flex().min_w(0).gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).flex_none().size(13)).child(div().min_w(0).truncate().child(text));
+    const label = (icon, text) => h_flex().min_w(0).gap(6).items_center().child(svg(`icons/ui/${icon}.svg`).flex_none().size(13)).child(div().min_w(0).truncate().child(text));
     return h_flex().id("workspace-status").size_full().min_w(0).overflow_hidden().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))

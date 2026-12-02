@@ -5,7 +5,7 @@ import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { spaces, run, theme, props, closeOverlay, setShared, shared, qc, appHome, readTextFile, writeTextFile, settings, layout, keys } from "herdr";
 
 const I = (name) => `frame/welcome/${name}.svg`;
-const W = (name) => `mods/workspace-chrome/${name}.svg`;
+const W = (name) => `icons/ui/${name}.svg`;
 const PAGES = 4;
 const ASK = "Read ~/.config/quoterm/AGENTS.md, then tell me what you can change in Quoterm.";
 const MIGRATE = "Read `herdr-app --skill`, then migrate my keybinds and settings from ~/.config/herdr/config.toml";

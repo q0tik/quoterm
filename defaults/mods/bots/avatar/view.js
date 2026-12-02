@@ -31,7 +31,7 @@ import { PROVIDERS, accountHome, accountsFor, failureText, pickAccount, provider
 import { KEY_ACCOUNTS } from "./registry.js";
 import { files, generate } from "./run.js";
 
-const SPINNER = "mods/workspace-chrome/spinner.svg";
+const SPINNER = "icons/ui/spinner.svg";
 const STORE_PROVIDER = "bots.avatar.provider";
 const STORE_ACCOUNT = "bots.avatar.account";
 
