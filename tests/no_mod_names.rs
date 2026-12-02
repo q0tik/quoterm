@@ -2,12 +2,20 @@
 //! reaches the app only through what any mod has (mod.json, documented
 //! commands, shared state, layout slots), and the app asks nothing of a mod by
 //! its name: not in Rust (src/, tests aside) and not in the app's own windows
-//! (defaults/frame/). Comments may name them; code may not.
+//! (defaults/frame/). Comments may name them, and so may code where the word
+//! means something else (a JS `items` list, the `pane.*` commands): what
+//! counts is a name in a string, which is how code reaches a mod.
 
 use std::path::{Path, PathBuf};
 
-/// Mods and layouts that sit on top of the app.
-const ON_TOP: &[&str] = &["win98"];
+/// Mods and layouts that sit on top of the app. The app's own dialogs and
+/// panels it ships as itself (`prompt`, `confirm`, `help`, `toast`, `menu`,
+/// `picker`, `peek`, `machine-add`, the welcome's Files and Changes, the
+/// `pane.*`/`tab.*`/`space.*` commands) aren't here: they are the app.
+const ON_TOP: &[&str] = &[
+    "win98", "office", "bots", "limits", "mail", "items", "workspace-chrome", "workspace-status", "terminals-pane",
+    "terminals-bar", "new-menu", "worktree",
+];
 
 fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -46,6 +54,29 @@ fn code(path: &Path) -> String {
     out
 }
 
+/// What the string literals of `code` say, one per line (`"…"`, and in JS
+/// `'…'` and `` `…` ``); a quote cut by a removed comment ends at the line.
+fn strings(code: &str, rust: bool) -> String {
+    let mut out = String::new();
+    let mut open: Option<char> = None;
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        match open {
+            None if c == '"' || (!rust && (c == '\'' || c == '`')) => open = Some(c),
+            None => {}
+            Some(q) if c == q || (c == '\n' && q != '`') => {
+                open = None;
+                out.push('\n');
+            }
+            Some(_) if c == '\\' => {
+                chars.next();
+            }
+            Some(_) => out.push(c),
+        }
+    }
+    out
+}
+
 fn names_in(code: &str) -> Vec<&'static str> {
     ON_TOP
         .iter()
@@ -73,7 +104,7 @@ fn the_app_names_no_mod_on_top_of_it() {
         if rel.contains("tests") {
             continue;
         }
-        let names = names_in(&code(path));
+        let names = names_in(&strings(&code(path), rel.ends_with(".rs")));
         if !names.is_empty() {
             found.push(format!("{rel}: {}", names.join(", ")));
         }
@@ -84,7 +115,9 @@ fn the_app_names_no_mod_on_top_of_it() {
 
 #[test]
 fn the_check_finds_a_name_in_code_and_not_in_a_comment() {
-    assert_eq!(names_in("let x = \"win98\";"), ["win98"]);
+    assert_eq!(names_in(&strings("let x = \"win98\"; let items = 1;", true)), ["win98"]);
+    assert_eq!(names_in(&strings("run('bots.card-x'); note.items.map(); `mods/${m}/office.svg`", false)), ["office", "bots"]);
+    assert!(names_in(&strings("a.mail(); \"pane.zoom\"", false)).is_empty());
     assert_eq!(names_in("mods/win98/x.svg"), ["win98"]);
     assert!(names_in("my-win98-copy win98x").is_empty());
     let dir = std::env::temp_dir().join(format!("no-mod-names-{}", std::process::id()));
