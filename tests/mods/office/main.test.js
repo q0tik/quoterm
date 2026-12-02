@@ -95,8 +95,14 @@ test("a click on someone opens their terminal; a bot without one, its card", asy
     host.terminals = [];
     host.agents = [];
     await s.tick();
-    s.view.shim.env.clicked("cto");
-    assert.deepEqual(host.overlays.at(-1).props, { bot: "cto", tab: "settings" });
+    // Its card is the bots mod's, wherever its panel is (or with none on screen: mod.json "commands").
+    const overlays = host.overlays.length;
+    for (const choice of [undefined, { enabled: false }, { enabled: true, place: "right" }]) {
+      host.shared["quoterm.bots"] = choice;
+      s.view.shim.env.clicked("cto");
+      assert.deepEqual(host.runs.at(-1), ["bots.card-cto", undefined]);
+    }
+    assert.equal(host.overlays.length, overlays, "the office opens no card window itself");
   } finally {
     await close(s);
   }
@@ -177,6 +183,12 @@ test("a bot's panel: its picture and its current chat, from the core", async () 
   }
 });
 
+test("the office knows nothing of where the bots panel is: neither its choice nor its blocks", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../../defaults/mods/office/main.js", import.meta.url), "utf8");
+  for (const word of ["quoterm.bots", "bots-panel", '"bots"', "bot-card"]) assert.ok(!src.includes(word), word);
+});
+
 test("the owner's desk opens Items; a bot's plate at its desk, its card", async () => {
   const s = await open();
   try {
@@ -197,7 +209,7 @@ test("the owner's desk opens Items; a bot's plate at its desk, its card", async 
     const plate = scan(s, () => tip(s).includes("карточка бота"), 2);
     assert.ok(plate, "cto's plate says it opens the card");
     click(s, plate);
-    assert.deepEqual(host.overlays.at(-1)?.props, { bot: "cto", tab: "settings" }, "its card (no bots panel here: the card's window)");
+    assert.deepEqual(host.runs.at(-1), ["bots.card-cto", undefined], "its card, from the bots mod (no bots panel here)");
   } finally {
     await close(s);
   }

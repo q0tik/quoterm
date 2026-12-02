@@ -1075,11 +1075,20 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   over a mod named or titled the same, which `"mod:<name>"` still opens. Office,
   Bots and Accounts (the `limits` mod) are such pages.
 
+- `"commands"` in `mod.json` lists the `<mod>.<command>`s that must work with
+  no copy of the mod on screen: `"commands": ["card-*", "new"]` (a trailing `*`
+  takes any command starting so). A listed one that no shown copy takes starts a
+  copy that isn't drawn, with `props().command` set to it; run it there and
+  close the copy with `closeOverlay(props().overlay)` (one left open goes after
+  a minute and meanwhile gets the mod's commands). Other mods then just
+  `run("<mod>.<command>")`: Bots lists its `card-*`, `open-*`, `new` and
+  `import*`, so `run("bots.card-cto")` opens a card wherever the bots are.
+
 - `"palette"` in `mod.json` adds entries each time the command palette opens.
   For example, `"palette": [{ "title": "TUI sessions", "command": "mod.open", "args": { "name": "tui-sessions" }, "words": "agents" }]`.
   Use an app command with its required arguments in `args`, or this mod's own
   `<mod>.<command>` with no arguments. A mod command needs a shown copy listening
-  with `nextCommand()`. Use `mod.open {name}` to open a mod as an overlay, or
+  with `nextCommand()`, or its mod.json `"commands"`. Use `mod.open {name}` to open a mod as an overlay, or
   `tab.new {mod, props}` to open one with props. `group` defaults to "Mod"
   ("Recent" is reserved). `words` is an optional string of search terms.
   Malformed entries and duplicate command and argument pairs are skipped.
@@ -1418,9 +1427,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (a form closed without Create leaves nothing to the next bot; Generate is
   off while Create runs).
   Create makes the folder and opens its card. Opened with `props: { new: true,
-  name?, description? }` the form comes filled in. The card is a window:
-  `openOverlay({ mod: "bots", kind: "window", key: "bot-card", props: { bot:
-  "cto", tab: "settings" } })`. Its header: avatar, name, purpose, running or
+  name?, description? }` the form comes filled in. The card is a window;
+  another mod opens it with `run("bots.card-cto")` (or `bots.card-cto.<tab>`),
+  wherever the bots panel is, or with it off. Its header: avatar, name, purpose, running or
   not, and **Open**: the bot's direct conversation. Until the core runs
   bots itself, Open starts it with `qc run --bg --keep --no-parent --name <id>
   --label bot=<id> --label kind=direct --label conv=direct --cwd <cwd> -- sh -c
@@ -1470,7 +1479,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   The same from a shell or a key: `herdr-app do bots.import` (the window),
   `bots.import-<orca folder>` (that bot at once, then its card),
   `bots.new` (the New bot window), `bots.card-<id>` or `bots.card-<id>.<tab>`,
-  `bots.open-<id>` (Open), `bots.chat-<id>` (its Home Chat) or
+  `bots.open-<id>` (Open) (these work with the panel anywhere or off), `bots.chat-<id>` (its Home Chat) or
   `bots.chat-<id>.<thread>`, `bots.new-chat-<id>`. The open chat window takes
   `bots.chats-type.<text>` (the composer's text), `bots.chats-send`,
   `bots.chats-stop`, `bots.chats-steps` (unfold or fold every run of steps)

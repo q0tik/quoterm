@@ -8,7 +8,7 @@
 // Import from Orca window (props {import: true}).
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, home, launchPermissions, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
+import { agents, checking, closeOverlay, home, launchPermissions, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
 import { avatarAsset, botsRoot, coreBots, initials, listFolders, syncInherited, tint } from "./lib/botfiles.js";
@@ -25,6 +25,9 @@ import { summaryOf } from "./chats/model.js";
 export { openCard, openImport, openNewBot, openChat, newChat };
 /** How often the panel looks at the bots' folders when a watch isn't available. */
 const FOLDERS_POLL_MS = 15000;
+
+/** The copy started for a command draws nothing. */
+const UNSEEN = { render: () => div() };
 
 /** Conversations shown under a bot; the rest are in the Mail window. */
 const THREADS = 3;
@@ -80,6 +83,18 @@ export default class Bots extends View {
       this.screen = new ChatWindow();
       return this.screen.init(p, cx);
     }
+    if (p.command) {
+      // Started by the app for `bots.<command>` while no bots copy shows
+      // (mod.json "commands"): drawn nowhere, runs it, then closes.
+      Object.assign(this, { screen: UNSEEN, runner: true, folders: [], core: null, assets: new Map() });
+      if (!checking()) {
+        cx.spawn(async (next) => {
+          await this.command(p.command, next);
+          closeOverlay(p.overlay);
+        });
+      }
+      return;
+    }
     this.screen = null;
     this.folders = [];
     // `qc bots --json`'s list, or null for a core without it (lib/model.js listBots).
@@ -107,12 +122,13 @@ export default class Bots extends View {
     return this.screen?.close?.(cx);
   }
 
-  /** `bots.<command>` (keys, the palette, `herdr-app do`), for the copy where the bots show:
+  /** `bots.<command>` (keys, the palette, `herdr-app do`), for the copy where the bots show
+   *  (or, for the ones mod.json "commands" lists, the one the app starts when none does):
    *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `new` (the New bot window), `card-<id>[.<tab>]`, `open-<id>`,
    *  `chat-<id>[.<thread>]` (a chat in the center; its Home Chat without a thread), `new-chat-<id>`. */
   async command(c, cx) {
     const choice = pref(shared(PREF));
-    if (!(choice.enabled && choice.place === this.place)) return;
+    if (!this.runner && !(choice.enabled && choice.place === this.place)) return;
     try {
       if (c.startsWith("chat-")) {
         const [id, thread] = c.slice("chat-".length).split(".");

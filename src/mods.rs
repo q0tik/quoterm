@@ -360,6 +360,10 @@ pub struct Hint {
     /// `{ "title", "icon"?, "view"? }`: the mod's page in Settings (see [`SettingsPage`]).
     #[serde(default)]
     pub settings: Option<Value>,
+    /// `["card-*", "new"]`: the `<mod>.<command>`s the mod takes with no copy
+    /// on screen ([`Hint::takes_command`]); the app then starts one for it.
+    #[serde(default)]
+    pub commands: Option<Value>,
 }
 
 /// A mod's page in Settings (mod.json `"settings"`): listed under `title` with
@@ -381,6 +385,18 @@ impl Hint {
         let file = |k: &str| s.get(k).and_then(Value::as_str).map(str::trim).filter(|f| !f.is_empty() && !f.starts_with('/') && !f.split(['/', '\\']).any(|p| p == ".."));
         let view = file("view").unwrap_or("settings.js");
         (!title.is_empty()).then(|| SettingsPage { title: title.to_owned(), icon: file("icon").map(str::to_owned), view: view.to_owned() })
+    }
+}
+
+impl Hint {
+    /// Whether mod.json's `"commands"` lists `command`: by name, or by the
+    /// start of it before a trailing `*` (`"card-*"` takes `card-cto`).
+    pub fn takes_command(&self, command: &str) -> bool {
+        let Some(list) = self.commands.as_ref().and_then(Value::as_array) else { return false };
+        list.iter().filter_map(Value::as_str).any(|p| match p.strip_suffix('*') {
+            Some(start) => command.starts_with(start),
+            None => p == command,
+        })
     }
 }
 
@@ -1654,6 +1670,18 @@ fn picked_files(paths: Option<Vec<PathBuf>>) -> herdr_shell::HostResult {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mod_json_commands_name_a_command_or_the_start_of_one() {
+        let hint: Hint = serde_json::from_str(r#"{ "commands": ["card-*", "new", 3] }"#).unwrap();
+        for (c, takes) in [("card-cto", true), ("card-", true), ("new", true), ("new-chat", false), ("open-cto", false), ("car", false)] {
+            assert_eq!(hint.takes_command(c), takes, "{c}");
+        }
+        assert!(!Hint::default().takes_command("new"));
+        let odd: Hint = serde_json::from_str(r#"{ "place": "left", "commands": "new" }"#).unwrap();
+        assert_eq!(odd.place.as_deref(), Some("left"), "a wrong \"commands\" keeps the rest of mod.json");
+        assert!(!odd.takes_command("new"));
+    }
+
     use super::*;
 
     #[test]
