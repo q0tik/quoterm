@@ -6,7 +6,6 @@
 #   avatar.sh use <bot folder> <n>              avatars/<n>.png (and .txt) becomes avatar.png (.txt)
 #   avatar.sh restore <bot folder>              the avatar set aside comes back (or none)
 #   avatar.sh drop <bot folder> <n>...          removes pictures past the strip's 20
-#   avatar.sh import <bot folder> <png> [text]  a picture from elsewhere (Orca) becomes avatar.png
 #   avatar.sh unset <draft> [previews]          New bot starts on an empty draft (a closed form's pictures go)
 #   avatar.sh adopt <draft> <bot folder> [previews]  the draft's avatar and pictures move to the new bot
 #
@@ -95,15 +94,6 @@ case $cmd in
       case $n in '' | *[!0-9]*) continue ;; esac
       rm -f "$folder/$VARIANTS/$n.png" "$folder/$VARIANTS/$n.txt"
     done
-    printf '{"ok":true}\n'
-    ;;
-  import)
-    src=$3
-    [ -f "$src" ] || die "no picture to import"
-    [ "$(od -An -tx1 -N8 "$src" | tr -d ' \n')" = 89504e470d0a1a0a ] || die "not a PNG"
-    mkdir -p "$folder" || die "can't write to $folder"
-    put "$src" "$folder/$AVATAR" || die "can't write the avatar"
-    if [ -n "${4:-}" ]; then printf '%s\n' "$4" >"$folder/$TEXT"; else rm -f "$folder/$TEXT"; fi
     printf '{"ok":true}\n'
     ;;
   unset)

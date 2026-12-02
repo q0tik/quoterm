@@ -1340,7 +1340,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `bots.open-<id>` (Open). An open New bot window takes `bots.new.create` and
   `bots.new.avatar-<command>`; an open card takes `bots.bot-<id>.avatar-<command>`
   (avatar commands: `generate`, `undo`, `choose-<n>`,
-  `provider-codex`, `provider-agy`, `account-<id>`, `import-orca`).
+  `provider-codex`, `provider-agy`, `account-<id>`).
 
   The card's tabs are modules, so a mod adds one without touching the card
   (`mods/bots/card/tabs.js` has the full contract):
@@ -1377,10 +1377,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   per press (it spends the subscription's limit). The picture is cropped square and saved as a
   512×512 PNG in the bot's folder (`$XDG_CONFIG_HOME/quoterm-core/bots/<id>/`):
   `avatar.png` + `avatar.txt` (its description), every picture made as
-  `avatars/<n>.png` + `<n>.txt` (20 kept); any can be chosen, and Undo puts the
-  earlier avatar back. "Description from Orca" reads the description an Orca
-  bot of the same name was drawn from (Orca's `generatedAvatarDescriptions`,
-  read only) and takes its `avatar.png` where the bot has none. New bot and
+  `avatars/<n>.png` + `<n>.txt` (20 kept). From two pictures up they show as
+  small circles under the avatar, and any can be chosen; Undo (shown once
+  there is something to go back to) puts the earlier avatar back. New bot and
   the card's Settings → Profile embed it (`init`/`tick`/`render`/`close(bot,
   ctx)` in `view.js`); a bot can be made without an avatar and get one later
   in its card. The chosen avatar shows in the bots list, the card's header and

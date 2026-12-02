@@ -205,9 +205,15 @@ test("the avatar block shows the bot's avatar.png as soon as the card opens, win
   writeFileSync(join(root, "cto/avatar.png"), png(512, 512));
   host.window.visible = false;
   const { tree } = await card("settings");
-  const words = texts(tree());
-  assert.ok(words.includes("Current"), words.filter((w) => /avatar|Current/i.test(w)).join("|"));
-  assert.ok(!words.includes("No avatar yet"));
+  const images = (n, out = []) => {
+    if (!n || typeof n !== "object") return out;
+    if (n.kind === "image") out.push(n.args[0]);
+    for (const a of n.args ?? []) images(a, out);
+    for (const [, args] of n.calls ?? []) for (const a of args.flat()) images(a, out);
+    return out;
+  };
+  const shown = images(byId(tree(), "bot-avatar"));
+  assert.ok(shown.some((p) => /avatar-preview\/cto\/avatar-/.test(p)), JSON.stringify(shown));
 });
 
 test("Open from the card and from bots.open-<id> waits for the app to list the terminal (knows)", async () => {

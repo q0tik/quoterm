@@ -1,8 +1,9 @@
 // QUOTERM: a bot's avatar, drawn by an image agent through the owner's own
 // subscription (ChatGPT through Codex, or Google through Antigravity), with
 // Orca's prompt. One picture per press of Generate, never on its own: each
-// spends the subscription's limit. Every picture made stays in a strip beside
-// the avatar; any can be chosen, and Undo puts the earlier avatar back.
+// spends the subscription's limit. Every picture made stays in a row of small
+// circles under the avatar (shown from two up); any can be chosen, and Undo
+// (shown only when there is something to go back to) puts the earlier avatar back.
 //
 // The bot card's Profile section draws it (bots plan §11.6), and so does New
 // bot, before the bot exists: there `bot.dir` is the draft folder
@@ -18,18 +19,17 @@
 // file changed. Handlers use their own `cx`.
 //
 // Mod commands go to `command(bot, ctx, name, cx)`: generate, undo,
-// import-orca, provider-codex|agy, account-<id>, choose-<n>
+// provider-codex|agy, account-<id>, choose-<n>
 // (`bots.new.avatar-<name>` for New bot, `bots.bot-<id>.avatar-<name>` for a card).
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { appHome, home, shared, window } from "herdr";
+import { appHome, home, shared } from "herdr";
 import { MAX_DESCRIPTION_CHARS, subject } from "./prompt.js";
 import { botFolder, isBotId, newBotDraft, previewDir, previewKey, relativeToApp, variantsDir } from "./paths.js";
 import { BEFORE, added, canUndo, chosen, effect, opened, undone } from "./session.js";
 import { PROVIDERS, accountHome, accountsFor, failureText, pickAccount, providerOf } from "./providers.js";
 import { KEY_ACCOUNTS } from "./registry.js";
-import { orcaBotsDir, orcaStateDb } from "./orca.js";
-import { files, generate, orcaBotInfo } from "./run.js";
+import { files, generate } from "./run.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 const STORE_PROVIDER = "bots.avatar.provider";
@@ -60,7 +60,6 @@ export class AvatarPanel {
       id,
       folder,
       name: fields.name || id || String(folder ?? "").split("/").pop(),
-      orca: bot?.orca ?? (id ? `${orcaBotsDir(home())}/${id}` : null),
       previews: folder ? previewDir(appHome(), previewKey(id, folder)) : null,
     };
     this.text = InputState.new({ value: "", placeholder: "Who the bot is: looks, mood, details" });
@@ -72,7 +71,6 @@ export class AvatarPanel {
     this.kept = false;
     this.busy = null;
     this.error = null;
-    this.note = null;
     this.ready = false;
     this.drawn = false;
     this.loading = false;
@@ -126,7 +124,6 @@ export class AvatarPanel {
     const provider = providerOf(this.provider);
     this.busy = provider.id;
     this.error = null;
-    this.note = null;
     cx?.notify();
     const result = await generate({
       provider: provider.id,
@@ -173,31 +170,9 @@ export class AvatarPanel {
     if (!this.busy && !ctx?.locked) await this.change(ctx, chosen(this.session, n));
   }
 
-  /** Orca's description for this bot (to make it again), and its picture where there is no avatar yet. */
-  async importOrca(ctx) {
-    if (!this.bot.orca || !this.bot.folder) return;
-    const info = await orcaBotInfo(this.bot.orca, orcaStateDb(home(), window()?.platform ?? "macos"));
-    if (!info) {
-      this.error = { text: "There's no Orca bot of that name here." };
-      return;
-    }
-    if (info.description) this.text.set_value(info.description.slice(0, MAX_DESCRIPTION_CHARS));
-    let copied = false;
-    if (!this.avatar && this.session.variants.length === 0 && (await files(["import", this.bot.folder, info.picture, info.description ?? ""])).ok) {
-      copied = true;
-      await this.load();
-      ctx?.reload?.();
-    }
-    this.error = null;
-    this.note = info.description
-      ? `Took Orca's description${copied ? " and picture" : ""}.`
-      : `Orca has no description for ${info.name || "this bot"}${copied ? "; took its picture" : ""}.`;
-  }
-
   async command(ctx, c, cx) {
     if (c === "generate" || c === "another") return this.generate(ctx, cx);
     if (c === "undo") return this.undo(ctx);
-    if (c === "import-orca") return this.importOrca(ctx);
     if (c.startsWith("provider-")) return this.setProvider(c.slice(9));
     if (c.startsWith("account-")) return this.setAccount(c.slice(8));
     if (c.startsWith("choose-")) return this.choose(ctx, Number(c.slice(7)));
@@ -307,24 +282,21 @@ function face(panel, t, path, size) {
 function pictures(panel, ctx, t) {
   const s = panel.session;
   const shown = s.current === BEFORE ? panel.avatar : s.variants.find((v) => v.n === s.current)?.preview;
-  const label = s.current === BEFORE ? (panel.avatar ? "Current" : "No avatar yet") : `Picture ${s.current}`;
-  const strip = s.variants.slice().reverse().map((v) => div().id(`bot-avatar-pic-${v.n}`).p(2).rounded(26).border_2()
-    .border_color(v.n === s.current ? t.accent : t.background).cursor_pointer()
-    .on_click(later(() => panel.choose(ctx, v.n)))
-    .child(face(panel, t, v.preview, 44)));
-  return h_flex().gap(16).items_center()
-    .child(v_flex().items_center().gap(6).child(face(panel, t, shown, 104)).child(div().text_size(11).text_color(t.dim).child(label)))
-    .child(v_flex().flex_1().gap(6).min_w(0)
-      .child(div().text_size(11.5).text_color(t.dim).child(s.variants.length ? `Made for this bot (${s.variants.length}/20): pick one` : "Pictures you make show here"))
-      .child(h_flex().gap(4).flex_wrap().children(strip)));
+  // One picture is already the avatar: a row of one has nothing to choose from.
+  const row = s.variants.length > 1
+    ? h_flex().id("bot-avatar-variants").gap(4).flex_wrap().children(s.variants.slice().reverse().map((v) => div().id(`bot-avatar-pic-${v.n}`)
+      .p(2).rounded(22).border_2().border_color(v.n === s.current ? t.accent : t.background).cursor_pointer()
+      .on_click(later(() => panel.choose(ctx, v.n)))
+      .child(face(panel, t, v.preview, 36))))
+    : null;
+  return v_flex().gap(10).items_start().child(face(panel, t, shown, 104)).when(Boolean(row), (el) => el.child(row));
 }
 
-function describe(panel, ctx, t) {
+function describe(panel, t) {
   return v_flex().gap(7)
     .child(div().text_size(11.5).text_color(t.dim).child("How it looks"))
     .child(Input.new(panel.text).h(34).px(10).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(12.8))
-    .child(h_flex().gap(8).items_center()
-      .when(Boolean(panel.bot.orca), (el) => el.child(chip(t, "bot-avatar-import", "Description from Orca", false, later(() => panel.importOrca(ctx)))))
+    .child(h_flex().items_center()
       .child(div().flex_1())
       .child(div().text_size(11).text_color(t.dim).child(`${panel.subject().length}/${MAX_DESCRIPTION_CHARS}`)));
 }
@@ -341,14 +313,15 @@ function actions(panel, ctx, t) {
   const busy = Boolean(panel.busy) || Boolean(ctx.locked);
   const described = Boolean(panel.subject());
   return h_flex().gap(8).items_center()
-    .child(button(t, "bot-avatar-undo", "Undo", false, later(() => panel.undo(ctx)), canUndo(panel.session) && !busy))
+    .when(canUndo(panel.session), (el) => el.child(button(t, "bot-avatar-undo", "Undo", false, later(() => panel.undo(ctx)), !busy)))
     .child(panel.busy
       ? h_flex().flex_1().gap(6).items_center().text_size(11.5).text_color(t.muted)
         .child(svg(SPINNER).size(12).text_color(t.working).spin(900))
         .child(`Drawing with ${providerOf(panel.busy).name}… up to 4 min`)
       : div().id("bot-avatar-hint").flex_1().text_size(11).text_color(t.dim)
-        .child(described ? "One picture per press; it uses your subscription's limit." : "Describe how it looks"))
-    .child(button(t, "bot-avatar-generate", panel.session.variants.length ? "Another variant" : "Generate", true, later((cx) => panel.generate(ctx, cx)), !busy && described && Boolean(panel.bot.folder)));
+        .child(described ? "" : "Describe how it looks"))
+    .child(button(t, "bot-avatar-generate", panel.session.variants.length ? "Another variant" : "Generate", true, later((cx) => panel.generate(ctx, cx)), !busy && described && Boolean(panel.bot.folder))
+      .tooltip("One picture per press: it uses your subscription's limit"));
 }
 
 function failure(panel, t) {
@@ -365,9 +338,8 @@ export function render(bot, ctx) {
   if (bot?.fields?.name) panel.bot.name = bot.fields.name;
   return v_flex().id("bot-avatar").gap(14).text_size(12.5).text_color(t.foreground)
     .child(pictures(panel, ctx, t))
-    .child(describe(panel, ctx, t))
+    .child(describe(panel, t))
     .child(who(panel, t))
     .child(actions(panel, ctx, t))
-    .when(Boolean(panel.error), (el) => el.child(failure(panel, t)))
-    .when(Boolean(panel.note) && !panel.error, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(panel.note)));
+    .when(Boolean(panel.error), (el) => el.child(failure(panel, t)));
 }
