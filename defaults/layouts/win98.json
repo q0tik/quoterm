@@ -1,5 +1,6 @@
 {
   "id": "root",
+  "splash": false,
   "type": "column",
   "children": [
     {

@@ -302,6 +302,8 @@ Properties any node can have:
   settings screen shows for this layout. Draw one when you make a layout;
   without it the person sees a plain frame. New layouts and `themes/*.json`
   show up in settings by themselves.
+- Root only: `"splash": false` for a layout that draws its own start: the
+  Quoterm mark doesn't animate over it (`startup_animation`).
 - Root only: `"terminal_menu": "my-menu"` chooses the mod for terminal
   right-clicks (including Shift+right-click). Omit it for the shipped `menu`;
   an unknown mod logs a warning and falls back to `menu`. Clone a shipped
@@ -968,8 +970,10 @@ What's about the user, never a look:
 - `startup_animation`: `false` turns off the Quoterm mark animating over a
   newly opened window (default `true`; Settings → Look). It lasts under half a
   second, never delays input, and is skipped when the system asks for reduced
-  motion, when an open window is raised again, and on Quoterm 98 (its own
-  boot screen). Welcome and What's New open after it.
+  motion, when an open window is raised again, and on a layout that draws its
+  own start: root `"splash": false` in the layout, or a mod it shows with
+  `"splash": false` in its mod.json (Quoterm 98's boot screen does both).
+  Welcome and What's New open after it.
 - `pane_scrollbars`: `false` hides the scroll position thumb at a terminal
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and

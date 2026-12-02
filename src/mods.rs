@@ -354,6 +354,9 @@ pub struct Hint {
     /// `pane.go` can give it the keyboard.
     #[serde(default)]
     pub focusable: bool,
+    /// `false`: the mod draws its own start, so no startup animation plays over a layout showing it.
+    #[serde(default)]
+    pub splash: Option<bool>,
 }
 
 fn parse_link_rules(source: &std::io::Result<String>, link_manifest: bool) -> Result<Vec<links::Rule>, String> {

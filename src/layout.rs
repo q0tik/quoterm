@@ -418,6 +418,9 @@ pub struct Node {
     /// relative to the app's folder: `layouts/<name>.svg`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// Root only: `false` for a layout that draws its own start (no startup animation over it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub splash: Option<bool>,
     /// Root only: the terminal right-click menu's mod (default: `menu`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_menu: Option<String>,
@@ -469,6 +472,7 @@ impl Node {
             titlebar: None,
             traffic_lights: None,
             preview: None,
+            splash: None,
             terminal_menu: None,
             link_handlers: Vec::new(),
             toast: None,
