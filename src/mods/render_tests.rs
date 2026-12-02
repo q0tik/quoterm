@@ -281,11 +281,8 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 {
                     Some(json!({"code":127,"stdout":"","stderr":""}))
                 }
-                // QUOTERM: the bot avatar window reads where the core keeps its config and
-                // lists the bots (no bots here). Its generate.sh is never allowed: opening runs no agent.
-                "exec" if first == "sh" && a.get(1).map(from_host) == Some(json!(["-c", "printf \"%s\" \"${XDG_CONFIG_HOME:-}\""])) => {
-                    Some(json!({"code":0,"stdout":"","stderr":""}))
-                }
+                // QUOTERM: the bots mod's avatar block reads its pictures with avatar.sh (none here).
+                // Its generate.sh is never allowed: opening runs no agent.
                 "exec"
                     if first == "sh"
                         && a.get(1).map(from_host).and_then(|v| v.get(0).and_then(Value::as_str).map(|p| p == "/fixture/app/mods/bots/avatar/helpers/avatar.sh"))

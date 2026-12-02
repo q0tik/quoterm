@@ -4,7 +4,11 @@
 // spends the subscription's limit. Every picture made stays in a strip beside
 // the avatar; any can be chosen, and Undo puts the earlier avatar back.
 //
-// The bot card's Profile section draws it (bots plan §11.6):
+// The bot card's Profile section draws it (bots plan §11.6), and so does New
+// bot, before the bot exists: there `bot.dir` is the draft folder
+// (paths.js newBotDraft), the block follows the Purpose field until its own
+// text is edited (`follow`), and Create moves what was drawn into the new
+// bot's folder (`adopt`).
 //   init(bot, ctx)      once per bot: reads its pictures when ctx has a cx
 //   tick(bot, ctx, cx)  the card's poll: reads them the first time (files only, no agent)
 //   render(bot, ctx)    each frame; describes, never notifies
@@ -15,12 +19,13 @@
 // file changed. Handlers use their own `cx`.
 //
 // Mod commands go to `command(bot, ctx, name, cx)`: generate, undo,
-// pixel-art, import-orca, provider-codex|agy, account-<id>, choose-<n>.
+// pixel-art, import-orca, provider-codex|agy, account-<id>, choose-<n>
+// (`bots.new.avatar-<name>` for New bot, `bots.bot-<id>.avatar-<name>` for a card).
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { appHome, home, shared, window } from "herdr";
 import { MAX_DESCRIPTION_CHARS, PIXEL_ART, hasStyle, subject } from "./prompt.js";
-import { botFolder, isBotId, previewDir, previewKey, relativeToApp, variantsDir } from "./paths.js";
+import { botFolder, isBotId, newBotDraft, previewDir, previewKey, relativeToApp, variantsDir } from "./paths.js";
 import { BEFORE, added, canUndo, chosen, effect, opened, undone } from "./session.js";
 import { PROVIDERS, accountHome, accountsFor, failureText, pickAccount, providerOf } from "./providers.js";
 import { KEY_ACCOUNTS } from "./registry.js";
@@ -59,7 +64,8 @@ export class AvatarPanel {
       orca: bot?.orca ?? (id ? `${orcaBotsDir(home())}/${id}` : null),
       previews: folder ? previewDir(appHome(), previewKey(id, folder)) : null,
     };
-    this.text = InputState.new({ value: String(fields.description ?? "").slice(0, MAX_DESCRIPTION_CHARS), placeholder: "Who the bot is: looks, mood, details" });
+    this.followed = String(fields.description ?? "").slice(0, MAX_DESCRIPTION_CHARS);
+    this.text = InputState.new({ value: this.followed, placeholder: "Who the bot is: looks, mood, details" });
     this.text.on("change", (_e, next) => { this.error = null; next.notify(); });
     this.pixelArt = true;
     this.provider = providerOf(remembered(STORE_PROVIDER)).id;
@@ -71,6 +77,7 @@ export class AvatarPanel {
     this.error = null;
     this.note = null;
     this.ready = false;
+    this.drawn = false;
     this.loading = false;
   }
 
@@ -83,6 +90,19 @@ export class AvatarPanel {
     this.session = opened(pictures, last.matches);
     this.avatar = last.avatar || null;
     this.ready = true;
+  }
+
+  /** The bot's purpose changed (New bot): the description follows it until it is edited here. */
+  follow(description) {
+    const next = String(description ?? "").slice(0, MAX_DESCRIPTION_CHARS);
+    if (this.text.value() !== this.followed || next === this.followed) return;
+    this.followed = next;
+    this.text.set_value(next);
+  }
+
+  /** Something was drawn or chosen here: a picture in the strip or an avatar. */
+  made() {
+    return this.session.variants.length > 0 || this.session.current !== BEFORE || Boolean(this.avatar);
   }
 
   accounts() {
@@ -206,14 +226,37 @@ const panelOf = (bot, ctx) => {
   return ctx.state.avatar;
 };
 
+// Marked as loading inside the task: a spawn that never runs is tried again on the next tick.
 function loadOnce(panel, cx) {
   if (panel.ready || panel.loading || !cx) return;
-  panel.loading = true;
   cx.spawn(async (next) => {
-    await panel.load();
-    panel.loading = false;
+    if (panel.ready || panel.loading) return;
+    panel.loading = true;
+    try {
+      await panel.load();
+    } finally {
+      panel.loading = false;
+    }
     next.notify();
   });
+}
+
+/** New bot's block: the draft folder, its avatar cleared (pictures made before stay in the strip). */
+export function draftBot(fields = {}) {
+  return { id: null, dir: newBotDraft(appHome()), fields };
+}
+
+/** New bot opens: clears the draft's avatar, then reads its pictures. Files only. */
+export async function openDraft(panel) {
+  await files(["unset", panel.bot.folder]);
+  await panel.load();
+}
+
+/** Create: the draft's avatar and pictures go to the new bot's folder. `{ ok }`; nothing to do when nothing was drawn. */
+export async function adopt(panel, folder) {
+  if (!panel?.made()) return { ok: true, moved: false };
+  const r = await files(["adopt", panel.bot.folder, folder, panel.bot.previews]);
+  return { ok: r.ok, moved: r.ok };
 }
 
 export function init(bot, ctx) {
@@ -223,7 +266,14 @@ export function init(bot, ctx) {
 }
 
 export function tick(bot, ctx, cx) {
-  loadOnce(panelOf(bot, ctx), cx);
+  const panel = panelOf(bot, ctx);
+  loadOnce(panel, cx);
+  // The read's own notify may come from a task the card has finished with; the
+  // card's next tick draws what it read.
+  if (panel.ready && !panel.drawn) {
+    panel.drawn = true;
+    cx?.notify?.();
+  }
 }
 
 export function close(_bot, _ctx) {}
@@ -325,6 +375,7 @@ function failure(panel, t) {
 export function render(bot, ctx) {
   const panel = panelOf(bot, ctx);
   const t = ctx.t;
+  if (bot?.fields?.name) panel.bot.name = bot.fields.name;
   return v_flex().id("bot-avatar").gap(14).text_size(12.5).text_color(t.foreground)
     .child(pictures(panel, ctx, t))
     .child(describe(panel, ctx, t))

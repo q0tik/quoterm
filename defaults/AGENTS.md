@@ -1275,8 +1275,11 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   none, the panel offers New bot. **New bot** (+ in the
   panel's header, the palette, `bots.new`) asks name, id (made from the name,
   Cyrillic spelled in Latin: "[CTO] Колямба" is `cto-kolyamba`; correct it if
-  you like), purpose, agent, model and account, makes the folder and opens
-  its card. The card is a window:
+  you like), purpose, agent, model and account, and has the avatar block
+  (Bot avatars below; optional): what it draws waits in
+  `<app>/data/bots/new-bot-avatar/` and Create moves it into the bot's folder.
+  Create makes the folder and opens its card. Opened with `props: { new: true,
+  name?, description? }` the form comes filled in. The card is a window:
   `openOverlay({ mod: "bots", kind: "window", key: "bot-card", props: { bot:
   "cto", tab: "settings" } })`. Its header: avatar, name, purpose, running or
   not, and **Open**: the bot's direct conversation. Until the core runs
@@ -1321,7 +1324,10 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   The same from a shell or a key: `herdr-app do bots.import` (the window),
   `bots.import-<orca folder>` (that bot at once, then its card),
   `bots.new` (the New bot window), `bots.card-<id>` or `bots.card-<id>.<tab>`,
-  `bots.open-<id>` (Open).
+  `bots.open-<id>` (Open). An open New bot window takes `bots.new.create` and
+  `bots.new.avatar-<command>`; an open card takes `bots.bot-<id>.avatar-<command>`
+  (avatar commands: `generate`, `undo`, `choose-<n>`, `pixel-art`,
+  `provider-codex`, `provider-agy`, `account-<id>`, `import-orca`).
 
   The card's tabs are modules, so a mod adds one without touching the card
   (`mods/bots/card/tabs.js` has the full contract):
@@ -1360,12 +1366,11 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `avatars/<n>.png` + `<n>.txt` (20 kept); any can be chosen, and Undo puts the
   earlier avatar back. "Description from Orca" reads the description an Orca
   bot of the same name was drawn from (Orca's `generatedAvatarDescriptions`,
-  read only) and takes its `avatar.png` where the bot has none. The bot
-  card's Profile section embeds it (`init`/`render`/`close(bot, ctx)` in
-  `view.js`); the palette's "Bot avatar" (`mod.open {name:
-  "bot-avatar"}`) also opens it in a window that lists the bots, and that window
-  takes `bot-avatar.generate`, `.undo`, `.choose-<n>`, `.provider-codex`,
-  `.provider-agy`, `.pick-<quoterm|orca>-<id>`.
+  read only) and takes its `avatar.png` where the bot has none. New bot and
+  the card's Settings → Profile embed it (`init`/`tick`/`render`/`close(bot,
+  ctx)` in `view.js`); a bot can be made without an avatar and get one later
+  in its card. The chosen avatar shows in the bots list, the card's header and
+  the bot's panel in the office.
 
 ### Accounts (Quoterm)
 

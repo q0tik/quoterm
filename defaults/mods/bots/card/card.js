@@ -4,7 +4,7 @@
 // file only reads the bot, keeps each tab's state and draws the frame.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, openOverlay, qc, home, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
+import { agents, checking, closeOverlay, nextCommand, openOverlay, qc, home, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import { botsRoot, listFolders, readBot, settingsOf, avatarAsset } from "../lib/botfiles.js";
 import { directOf, openDirect } from "../lib/open.js";
 import { openWindow } from "../lib/windows.js";
@@ -46,7 +46,25 @@ export class Card {
     this.ctxs = new Map();
     cx.spawn(async (next) => this.load(next));
     // One timer: a reload asked for, and the shown tab's tick (not while the window is hidden).
-    if (!checking()) cx.timer.every(TICK_MS, (next) => this.tick(next));
+    if (checking()) return;
+    cx.timer.every(TICK_MS, (next) => this.tick(next));
+    cx.spawn(async (next) => {
+      for (;;) {
+        await this.command(await nextCommand(), next);
+        next.notify();
+      }
+    });
+  }
+
+  /** `bots.bot-<id>.<command>` for this card's bot: `avatar-<name>` goes to Settings' avatar block. */
+  async command(c, cx) {
+    const prefix = `bot-${this.id}.`;
+    if (!c.startsWith(prefix) || !this.bot) return;
+    const name = c.slice(prefix.length);
+    const tab = tabById("settings");
+    if (!tab?.command) return;
+    this.show(tab.id, cx);
+    await tab.command(this.view(), this.ctxFor(tab), name, cx);
   }
 
   async load(cx) {

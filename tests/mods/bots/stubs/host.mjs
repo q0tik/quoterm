@@ -2,6 +2,7 @@
 // trees, host calls as lists. The mail mod's stub host, with layout() and localStorage.
 // Files and programs are real: exec runs the program, readTextFile/writeTextFile use
 // the disk (tests point home/appHome at a temporary folder).
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 const NODE = Symbol("node");
@@ -106,7 +107,15 @@ export const setBadge = (text) => { host.badges.push(text); return null; };
 export const notify = (n) => { host.notes.push(n); return `n${host.notes.length}`; };
 export const openOverlay = (spec) => { host.overlays.push(spec); return `o${host.overlays.length}`; };
 export const closeOverlay = (id) => { host.closed.push(id); return null; };
-export const nextCommand = () => new Promise((resolve) => { host.waiters.push(resolve); });
+// The task a cx.spawn runs, so a command loop waiting here counts as idle for finish().
+const running = new AsyncLocalStorage();
+export const nextCommand = () => {
+  const task = running.getStore();
+  if (task) task.listening = true;
+  return new Promise((resolve) => {
+    host.waiters.push((c) => { if (task) task.listening = false; resolve(c); });
+  });
+};
 /** A mod command (`mail.open-th2`) reaches every copy that waits for one, as `send_command` does. */
 export async function command(c) {
   const waiting = host.waiters.splice(0);
@@ -159,8 +168,13 @@ export const qc = (args) => {
 export const hc = qc;
 
 export function fakeCx() {
-  const cx = { pending: [], notified: 0, timers: [], stopped: 0 };
-  cx.spawn = (run) => { cx.pending.push(Promise.resolve().then(() => run(cx))); };
+  const cx = { pending: [], tasks: [], notified: 0, timers: [], stopped: 0 };
+  cx.spawn = (run) => {
+    const task = { done: false, listening: false };
+    cx.tasks.push(task);
+    const p = running.run(task, () => Promise.resolve().then(() => run(cx)));
+    cx.pending.push(p.finally(() => { task.done = true; }));
+  };
   cx.notify = () => { notWhileRendering("cx.notify"); cx.notified += 1; };
   cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); } };
   cx.focus_handle = () => ({ focus() {} });
@@ -178,9 +192,21 @@ export async function settle(cx) {
   }
 }
 
-/** Runs spawned work to the end, however long it takes (no endless loops in it). */
+/** Runs spawned work to the end, however long it takes (no endless loops in it;
+ *  a command loop waiting for its next command counts as done). */
 export async function finish(cx) {
-  for (let i = 0; i < 50 && cx.pending.length; i += 1) await Promise.all(cx.pending.splice(0));
+  const busy = () => cx.tasks.some((t) => !t.done && !t.listening);
+  for (let i = 0; i < 50; i += 1) {
+    const now = cx.pending.splice(0);
+    // A bare { pending } (no tasks known): wait for those promises themselves.
+    if (!cx.tasks) {
+      if (!now.length) return;
+      await Promise.all(now);
+      continue;
+    }
+    if (!now.length && !busy()) return;
+    while (busy()) await new Promise((r) => setTimeout(r, 2));
+  }
 }
 
 /** Every string drawn in a tree, in order: what a person reads. */

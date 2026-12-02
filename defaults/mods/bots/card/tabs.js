@@ -13,6 +13,8 @@
 //     tick(bot, ctx, cx) {},        // optional: once right after init (even in a hidden window),
 //                                   //   then about once a second while this tab shows and the window
 //                                   //   is visible; read the core here (cx.spawn, cx.notify)
+//     command(bot, ctx, name, cx) {},  // optional, Settings only for now: `bots.bot-<id>.<name>`
+//                                   //   reaches it (the card shows the tab first)
 //     close(bot, ctx) {},           // optional: when the card closes
 //   };
 //

@@ -39,6 +39,9 @@ export const avatarFile = (folder) => `${folder}/${AVATAR}`;
 export const variantsDir = (folder) => `${folder}/${VARIANTS}`;
 export const variantFile = (folder, n) => `${variantsDir(folder)}/${n}.png`;
 
+/** Where New bot keeps the avatar it draws before the bot exists; Create moves it into the bot's folder. */
+export const newBotDraft = (appHome) => `${appHome}/data/bots/new-bot-avatar`;
+
 /** Images show only from the app's folder: the mod keeps copies of a bot's pictures there. */
 export const previewDir = (appHome, key) => `${appHome}/data/bots/avatar-preview/${key}`;
 /** The preview folder's name for a bot folder: its id, or a safe name made of its path. */

@@ -7,10 +7,11 @@
 #   avatar.sh restore <bot folder>              the avatar set aside comes back (or none)
 #   avatar.sh drop <bot folder> <n>...          removes pictures past the strip's 20
 #   avatar.sh import <bot folder> <png> [text]  a picture from elsewhere (Orca) becomes avatar.png
+#   avatar.sh unset <draft>                     New bot's draft starts with no avatar (its pictures stay)
+#   avatar.sh adopt <draft> <bot folder> [previews]  the draft's avatar and pictures move to the new bot
 #
 # A picture's description sits beside it as .txt (bots plan §11.1): avatar.txt,
 # avatars/<n>.txt.
-#   avatar.sh bots <bots root> [orca bots dir]  the bots to choose from
 #
 # Prints JSON lines. avatar.png is replaced atomically (copy, then rename).
 cmd=$1
@@ -105,20 +106,30 @@ case $cmd in
     if [ -n "${4:-}" ]; then printf '%s\n' "$4" >"$folder/$TEXT"; else rm -f "$folder/$TEXT"; fi
     printf '{"ok":true}\n'
     ;;
-  bots)
-    orca=${3:-}
-    for dir in "$folder"/*/; do
-      [ -d "$dir" ] || continue
-      id=$(basename "$dir")
-      printf '{"source":"quoterm","id":"%s","folder":"%s"}\n' "$(json_text "$id")" "$(json_text "${dir%/}")"
+  unset)
+    # Only New bot's own draft folder (bots/avatar/paths.js newBotDraft).
+    case $folder in */data/bots/new-bot-avatar) ;; *) die "not the New bot draft" ;; esac
+    rm -f "$folder/$AVATAR" "$folder/$TEXT" "$folder/$VARIANTS/$BEFORE" "$folder/$VARIANTS/$BEFORE_TEXT" "$folder/$VARIANTS/$NONE"
+    printf '{"ok":true}\n'
+    ;;
+  adopt)
+    case $folder in */data/bots/new-bot-avatar) ;; *) die "not the New bot draft" ;; esac
+    bot=${3:-}
+    case $bot in /*) ;; *) die "the bot folder must be absolute" ;; esac
+    [ -d "$bot" ] || die "no bot folder $bot"
+    mkdir -p "$bot/$VARIANTS" || die "can't write to $bot"
+    for n in $(ls "$folder/$VARIANTS" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.png$/\1/p' | sort -n); do
+      put "$folder/$VARIANTS/$n.png" "$bot/$VARIANTS/$n.png" || die "can't copy picture $n"
+      text_from "$folder/$VARIANTS/$n.txt" "$bot/$VARIANTS/$n.txt"
     done
-    if [ -n "$orca" ]; then
-      for dir in "$orca"/*/; do
-        [ -f "$dir/bot.json" ] || continue
-        id=$(basename "$dir")
-        printf '{"source":"orca","id":"%s","folder":"%s"}\n' "$(json_text "$id")" "$(json_text "${dir%/}")"
-      done
+    if [ -f "$folder/$AVATAR" ]; then
+      put "$folder/$AVATAR" "$bot/$AVATAR" || die "can't write the avatar"
+      text_from "$folder/$TEXT" "$bot/$TEXT"
     fi
+    rm -rf "$folder"
+    previews=${4:-}
+    case $previews in */data/bots/avatar-preview/f-*) rm -rf "$previews" ;; esac
+    printf '{"ok":true}\n'
     ;;
   *) die "unknown command: $cmd" ;;
 esac

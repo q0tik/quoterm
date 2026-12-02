@@ -203,14 +203,43 @@ test("import takes a PNG as the avatar, nothing else", () => {
   assert.notEqual(avatar(["import", w.bot, src]).status, 0);
 });
 
-test("bots: the core's bot folders, then Orca's bots that have a bot.json", () => {
+test("unset clears only New bot's draft avatar, and refuses any other folder", () => {
   const w = world();
-  const root = join(w.root, "bots");
-  mkdirSync(join(root, "cto"), { recursive: true });
-  const orca = join(w.root, "orca");
-  mkdirSync(join(orca, "qa"), { recursive: true });
-  writeFileSync(join(orca, "qa", "bot.json"), "{}");
-  mkdirSync(join(orca, "empty"), { recursive: true });
-  const { lines } = avatar(["bots", root, orca]);
-  assert.deepEqual(lines.map((l) => `${l.source}:${l.id}`), ["quoterm:cto", "orca:qa"]);
+  const draft = join(w.root, "app", "data", "bots", "new-bot-avatar");
+  mkdirSync(join(draft, "avatars"), { recursive: true });
+  writeFileSync(join(draft, "avatar.png"), png(8, 8));
+  writeFileSync(join(draft, "avatar.txt"), "x\n");
+  writeFileSync(join(draft, "avatars", "1.png"), png(8, 8));
+  writeFileSync(join(draft, "avatars", ".before-none"), "");
+  assert.equal(avatar(["unset", draft]).status, 0);
+  assert.deepEqual(readdirSync(draft).sort(), ["avatars"]);
+  assert.deepEqual(readdirSync(join(draft, "avatars")), ["1.png"], "the pictures made stay");
+  mkdirSync(w.bot, { recursive: true });
+  writeFileSync(join(w.bot, "avatar.png"), png(8, 8));
+  assert.notEqual(avatar(["unset", w.bot]).status, 0);
+  assert.ok(existsSync(join(w.bot, "avatar.png")), "a bot's own avatar is never touched");
+});
+
+test("adopt moves the draft's avatar and pictures into the new bot's folder and removes the draft", () => {
+  const w = world();
+  const draft = join(w.root, "app", "data", "bots", "new-bot-avatar");
+  const previews = join(w.root, "app", "data", "bots", "avatar-preview", "f-draft");
+  mkdirSync(join(draft, "avatars"), { recursive: true });
+  mkdirSync(previews, { recursive: true });
+  const one = png(8, 8, [1, 1, 1]);
+  const two = png(8, 8, [2, 2, 2]);
+  writeFileSync(join(draft, "avatars", "1.png"), one);
+  writeFileSync(join(draft, "avatars", "1.txt"), "first\n");
+  writeFileSync(join(draft, "avatars", "2.png"), two);
+  writeFileSync(join(draft, "avatars", ".before-none"), "");
+  writeFileSync(join(draft, "avatar.png"), two);
+  mkdirSync(join(w.bot, "avatars"), { recursive: true });
+  assert.equal(avatar(["adopt", draft, w.bot, previews]).status, 0);
+  assert.deepEqual(readFileSync(join(w.bot, "avatar.png")), two);
+  assert.deepEqual(readFileSync(join(w.bot, "avatars", "1.png")), one);
+  assert.equal(readFileSync(join(w.bot, "avatars", "1.txt"), "utf8"), "first\n");
+  assert.deepEqual(readdirSync(join(w.bot, "avatars")).sort(), ["1.png", "1.txt", "2.png"], "no Undo marker comes along");
+  assert.equal(existsSync(draft), false);
+  assert.equal(existsSync(previews), false);
+  assert.notEqual(avatar(["adopt", w.bot, draft]).status, 0, "only from the draft folder");
 });
