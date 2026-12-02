@@ -191,22 +191,3 @@ export function peers(data) {
     })),
   };
 }
-
-/** The owner's part of `mail ls --all`: what `--mailbox owner` answers, the
- *  mail to or from the owner (the core's notices to them included). */
-export function ownerPart(data) {
-  const messages = (data?.messages ?? []).filter((m) => m.from === OWNER || m.to === OWNER);
-  const ids = new Set(messages.map((m) => m.thread));
-  return { ...data, messages, threads: (data?.threads ?? []).filter((t) => ids.has(t.id)) };
-}
-
-/** How many letters the summary for other mods keeps. */
-export const LETTERS_KEEP = 50;
-
-/** The latest letters between anyone, for other mods (the office reads it
- *  from shared "quoterm.mail.letters"): who wrote to whom and when, oldest
- *  first, never the text; not the core's own notices. */
-export function letters(data) {
-  const list = (data?.messages ?? []).filter((m) => m.from !== NOTICE && m.to !== NOTICE).sort(byTime);
-  return { letters: list.slice(-LETTERS_KEEP).map((m) => ({ id: m.id, from: m.from, to: m.to, at: m.created_ms })) };
-}
