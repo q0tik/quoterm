@@ -723,11 +723,16 @@ fragment float4 polychrome_sprite_fragment(
       float2(atlas_texture.get_width(), atlas_texture.get_height());
   float2 texel = tile_position * atlas_size;
   float2 texels_per_pixel = fwidth(texel);
-  if (sprite.nearest) {
+  // HERDR: `nearest` carries flags: 1 nearest (pixel art), 2 multiply (drawn by its
+  // own pipeline, premultiplied below), 4 clamp (a smoothed canvas picture: never
+  // past its tile either).
+  uint flags = sprite.nearest;
+  if ((flags & 5u) != 0u) {
     float2 lo = float2(sprite.tile.bounds.origin.x, sprite.tile.bounds.origin.y) + 0.5;
     float2 hi = lo + float2(sprite.tile.bounds.size.width, sprite.tile.bounds.size.height) - 1.0;
     bool magnified = max(texels_per_pixel.x, texels_per_pixel.y) <= 1.0;
-    texel = clamp(magnified ? floor(texel) + 0.5 : texel, lo, hi);
+    bool nearest = (flags & 1u) != 0u;
+    texel = clamp(nearest && magnified ? floor(texel) + 0.5 : texel, lo, hi);
     tile_position = texel / atlas_size;
   }
   float4 sample = atlas_texture.sample(atlas_texture_sampler, tile_position);
@@ -742,6 +747,11 @@ fragment float4 polychrome_sprite_fragment(
     color.b = grayscale;
   }
   color.a *= sprite.opacity * saturate(0.5 - distance);
+  // HERDR: multiplied (a canvas's "multiply"): the pipeline blends with the
+  // destination colour, so the colour leaves premultiplied.
+  if ((flags & 2u) != 0u) {
+    color.rgb *= color.a;
+  }
   return color;
 }
 

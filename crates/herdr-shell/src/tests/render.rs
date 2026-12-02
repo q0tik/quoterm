@@ -5870,7 +5870,13 @@ export default class Code extends View {
         })
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
-    context.simulate_keystrokes("ctrl-c");
+    // Copy is Cmd-C on macOS (the editor binds the platform's key there).
+    let copy = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
+    context.simulate_keystrokes(copy);
     context.update(|_, cx| {
         assert_eq!(
             cx.read_from_clipboard()

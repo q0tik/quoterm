@@ -2154,6 +2154,109 @@ const ELEMENTS: &str = r#"
    */
   export function image(path: string): NativeElement;
 
+  /**
+   * A 2D canvas: the part of the web's Canvas 2D the runtime draws.
+   *
+   * `new Canvas(w, h)` is a canvas in memory (sprites, tiles, scratch pictures),
+   * drawn on the CPU. `Canvas.screen()` is one the window shows: put it in the
+   * layout with `canvas(surface)`; it is as big as that element in device pixels,
+   * and its draws go to the GPU. A context's calls are queued and sent once,
+   * after the handler that made them; a frame that is the same as the last one
+   * draws nothing.
+   */
+  export class Canvas {
+    constructor(width?: number, height?: number);
+    /** A canvas the window shows through `canvas(surface)`. */
+    static screen(): Canvas;
+    /** In its own pixels: device pixels for a shown canvas, set by its element. */
+    width: number;
+    height: number;
+    /** Device pixels per window pixel where it is shown; 1 in memory. */
+    readonly scale: number;
+    /** Shown, and painted since it last changed (false a moment after it leaves the layout). */
+    readonly visible: boolean;
+    readonly shown: boolean;
+    getContext(kind: "2d"): CanvasRenderingContext2D;
+    /** Lets it go now rather than when it is collected. */
+    release(): void;
+  }
+
+  /** What the canvas supports of the web's `ImageData`. */
+  export interface CanvasImageData {
+    width: number;
+    height: number;
+    data: Uint8ClampedArray;
+  }
+
+  export type CanvasComposite =
+    | "source-over" | "multiply" | "destination-in" | "destination-out" | "source-in"
+    | "source-atop" | "destination-over" | "copy" | "lighter" | "xor" | "screen"
+    | "darken" | "lighten" | "destination-atop" | "source-out";
+
+  /**
+   * The web's `CanvasRenderingContext2D`, in part. Colours are CSS strings (hex,
+   * `rgb()`, `hsl()`, basic names); `drawImage` draws other canvases. On a shown
+   * canvas: rectangles, pictures (`source-over`, and `multiply` on macOS), lines,
+   * filled paths and text; `clearRect` of a part lets go only of what lies wholly
+   * inside it. A shown canvas keeps what was drawn until drawn over whole (a
+   * `clearRect` or an opaque `fillRect` or picture over all of it), and at most
+   * the latest 16384 draws. In memory: every composite above,
+   * `getImageData`/`putImageData` (16 Mpx at a time), but no text. All of a mod's
+   * canvases in memory and the pictures kept of them share 256 MB; a picture
+   * drawn whole is at most 8192 a side; fonts at most 1024px; calls with numbers
+   * that aren't finite are skipped, as in a browser.
+   */
+  export interface CanvasRenderingContext2D {
+    readonly canvas: Canvas;
+    fillStyle: string;
+    strokeStyle: string;
+    globalAlpha: number;
+    globalCompositeOperation: CanvasComposite;
+    imageSmoothingEnabled: boolean;
+    lineWidth: number;
+    /** CSS shorthand: `[style] [weight] <size>px <family>[, family]`. */
+    font: string;
+    textAlign: "left" | "right" | "center" | "start" | "end";
+    textBaseline: "alphabetic" | "top" | "middle" | "bottom" | "hanging" | "ideographic";
+    save(): void;
+    restore(): void;
+    translate(x: number, y: number): void;
+    scale(x: number, y: number): void;
+    rotate(angle: number): void;
+    transform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+    setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+    resetTransform(): void;
+    getTransform(): { a: number; b: number; c: number; d: number; e: number; f: number };
+    fillRect(x: number, y: number, w: number, h: number): void;
+    strokeRect(x: number, y: number, w: number, h: number): void;
+    clearRect(x: number, y: number, w: number, h: number): void;
+    drawImage(image: Canvas, dx: number, dy: number): void;
+    drawImage(image: Canvas, dx: number, dy: number, dw: number, dh: number): void;
+    drawImage(image: Canvas, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
+    beginPath(): void;
+    moveTo(x: number, y: number): void;
+    lineTo(x: number, y: number): void;
+    rect(x: number, y: number, w: number, h: number): void;
+    arc(x: number, y: number, radius: number, start: number, end: number, counterclockwise?: boolean): void;
+    closePath(): void;
+    fill(): void;
+    stroke(): void;
+    setLineDash(segments: number[]): void;
+    getLineDash(): number[];
+    fillText(text: string, x: number, y: number): void;
+    measureText(text: string): { width: number };
+    createImageData(width: number, height: number): CanvasImageData;
+    getImageData(x: number, y: number, w: number, h: number): CanvasImageData;
+    putImageData(image: CanvasImageData, x: number, y: number): void;
+  }
+
+  /**
+   * Shows a `Canvas.screen()`: it fills this element, under its children. The
+   * element's `on_size_change` fires when the canvas's size in device pixels
+   * changes (also on a display with another scale); draw it again there.
+   */
+  export function canvas(surface: Canvas): NativeElement;
+
   /** The visible items, as a half-open `[start, end)` interval. */
   export interface ItemRange {
     start: number;

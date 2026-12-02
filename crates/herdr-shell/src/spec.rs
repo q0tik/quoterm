@@ -314,6 +314,8 @@ pub(crate) enum Component {
     AvatarFallback,
     /// A full-color image, loaded from the application's own directory.
     Image(String),
+    /// HERDR: a shown canvas (`crate::canvas`), by its id in the runtime's store.
+    Canvas(u32),
     /// A native GPUI path. Its geometry is retained in method operations and
     /// resolved against final element bounds during prepaint.
     Path {
@@ -692,6 +694,7 @@ impl Component {
             Component::OtpInput(_) => "OtpInput",
             Component::Svg(_) => "svg",
             Component::Image(_) => "image",
+            Component::Canvas(_) => "canvas",
             Component::Accordion(_) => "Accordion",
             Component::AccordionItem => "AccordionItem",
             Component::AccordionHeader => "AccordionHeader",
@@ -1374,6 +1377,7 @@ impl SpecArena {
             // The path is what an avatar image *is*; without it the dump says
             // an image is there but not which one.
             Component::AvatarImage(path) => out.push_str(&format!(" {path:?}")),
+            Component::Canvas(id) => out.push_str(&format!(" #{id}")),
             // The item count, not the item sizes: a dump of a hundred thousand
             // extents is not something a test reads, and the count is the part
             // that says what the list is.

@@ -1291,7 +1291,7 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
     t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
     float2 texel = tile_position * atlas_size;
     float2 texels_per_pixel = fwidth(texel);
-    if (sprite.nearest != 0u) {
+    if ((sprite.nearest & 1u) != 0u) {
         float2 lo = float2(sprite.tile.bounds.origin) + 0.5;
         float2 hi = lo + float2(sprite.tile.bounds.size) - 1.0;
         bool magnified = max(texels_per_pixel.x, texels_per_pixel.y) <= 1.0;

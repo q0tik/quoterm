@@ -164,6 +164,10 @@ if step "Build tests" "${cargo[@]}" test "${flags[@]}" --no-run; then
 
   if [[ $os == macos ]]; then
     step "Screenshot pixels" env HERDR_SHOT_NATIVE_TEST=1 "${cargo[@]}" test "${flags[@]}" --test shot_pixels
+    # herdr-shell's own tests (the mods' runtime, the canvas) pass on macOS too.
+    step "Shell tests" "${cargo[@]}" test --locked -p herdr-shell \
+      --config 'profile.dev.package."*".opt-level=0' \
+      --config 'profile.dev.package.herdr-shell.opt-level=0'
   fi
 fi
 

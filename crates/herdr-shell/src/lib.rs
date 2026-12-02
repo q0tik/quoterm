@@ -56,6 +56,7 @@ pub(crate) mod a11y;
 pub mod action;
 pub(crate) mod assets;
 pub(crate) mod capability;
+pub(crate) mod canvas;
 mod component;
 mod component_registry;
 mod input_tokens;

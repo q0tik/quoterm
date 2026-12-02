@@ -556,16 +556,7 @@ fn websocket_sends_ordinary_and_custom_protocol_headers(cx: &mut TestAppContext)
         .expect("nonblocking listener");
     let address = listener.local_addr().expect("listener address");
     let server = thread::spawn(move || {
-        let mut stream = (0..50)
-            .find_map(|_| match listener.accept() {
-                Ok((stream, _)) => Some(stream),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(10));
-                    None
-                }
-                Err(error) => panic!("WebSocket accept failed: {error}"),
-            })
-            .expect("WebSocket connection");
+        let mut stream = accept_within(&listener, Duration::from_secs(30));
         let mut request = [0; 4096];
         let count = stream.read(&mut request).expect("handshake request");
         let request = String::from_utf8_lossy(&request[..count]).to_ascii_lowercase();
@@ -590,11 +581,37 @@ fn websocket_sends_ordinary_and_custom_protocol_headers(cx: &mut TestAppContext)
               "X-Protocol-Region": "us"
             }"#,
         );
+    // A client that connects late (a loaded machine) is still answered.
+    thread::sleep(Duration::from_millis(600));
     let (_runtime, view, mut context) = probe(cx, &source);
     context.run_until_parked();
     draw(&mut context, &view);
     assert!(snapshot(&mut context, &view).contains("rejected:"));
     server.join().expect("WebSocket server");
+}
+
+/// The first connection to a non-blocking listener within `limit`, as a
+/// blocking stream (macOS hands an accepted socket the listener's
+/// non-blocking mode) that gives up reading after `limit` too.
+fn accept_within(listener: &TcpListener, limit: Duration) -> std::net::TcpStream {
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).expect("blocking stream");
+                stream.set_read_timeout(Some(limit)).expect("read timeout");
+                return stream;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "no WebSocket connection within {limit:?}"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("WebSocket accept failed: {error}"),
+        }
+    }
 }
 
 #[gpui::test]
