@@ -19,7 +19,7 @@ import { copyScript, importOne, listOrca } from "./import/orca.js";
 import { openDirect } from "./lib/open.js";
 import { readBot } from "./lib/botfiles.js";
 import { ChatWindow, newChat, openChat } from "./chats/window.js";
-import { chatRows, chatsFor, followChats, newChatButton } from "./chats/sidebar.js";
+import { chatRows, chatsFor, chatsProblem, followChats, newChatButton } from "./chats/sidebar.js";
 import { summaryOf } from "./chats/model.js";
 
 export { openCard, openImport, openNewBot, openChat, newChat };
@@ -458,6 +458,6 @@ export default class Bots extends View {
       .when(this.place === "left", (el) => el.border_b(1).border_color(t.border))
       .child(header)
       .when(bots.length === 0, (el) => el.child(empty))
-      .child(v_flex().id("bots-list").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children(bots.flatMap((b) => this.rows(t, b))));
+      .child(v_flex().id("bots-list").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children([...chatsProblem(t, this), ...bots.flatMap((b) => this.rows(t, b))]));
   }
 }

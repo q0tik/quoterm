@@ -3,10 +3,11 @@
 // (a spinner while the bot replies, a dot while it waits for you), its title
 // (bold while unread) and its age. A click opens the chat in the center; "+"
 // on the bot starts a new one. The list reads the core itself (`readChats`,
-// every POLL_MS), so it needs nothing from other mods.
+// every POLL_MS, one read shared with the chat window; none while the app's
+// window is hidden), so it needs nothing from other mods.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { shared } from "herdr";
+import { shared, window as appWindow } from "herdr";
 import { readChats, POLL_MS } from "./core.js";
 import { KEY_TABS, WORDS, chatsOf, shortAgo, tabsOf } from "./model.js";
 import { newChat, openChat } from "./window.js";
@@ -18,21 +19,24 @@ const ICON = (name) => `mods/bots/chats/icons/${name}.svg`;
 const KIND_ICON = { direct: "house", task: "list-todo", routine: "calendar-clock" };
 
 /**
- * Keeps `view.chats` (`{ bots, titles }`) fresh: reads the core now and every
- * POLL_MS while `shown()`, redrawing after each read. `bots` stays null for a core without bots.
+ * Keeps `view.chats` (`{ bots, titles, error }`) fresh: reads the core now and
+ * every POLL_MS while `shown()` and the app's window is visible, redrawing after
+ * each read. `bots` stays null for a core without bots.
  */
 export function followChats(view, cx, shown = () => true) {
-  view.chats ??= { bots: null, titles: {} };
+  view.chats ??= { bots: null, titles: {}, error: null };
   cx.spawn(async (next) => {
     for (;;) {
-      // A copy whose list isn't shown (the bots are in the other place) reads nothing.
-      if (!shown()) {
+      // A copy whose list isn't shown (the bots are in the other place) reads nothing; nor
+      // does any while the app's window is hidden.
+      if (!shown() || appWindow()?.visible === false) {
         await next.sleep(POLL_MS);
         continue;
       }
-      const r = await readChats().catch(() => null);
+      const r = await readChats().catch((e) => ({ bots: null, titles: null, error: String(e?.message ?? e) }));
       if (r?.bots) view.chats.bots = r.bots;
       if (r?.titles) view.chats.titles = r.titles;
+      view.chats.error = r?.error ?? null;
       next.notify();
       await next.sleep(POLL_MS);
     }
@@ -43,6 +47,15 @@ export function followChats(view, cx, shown = () => true) {
 export function chatsFor(view, botId) {
   const b = (view.chats?.bots ?? []).find((x) => x.id === botId);
   return b ? chatsOf(b, view.chats.titles ?? {}) : null;
+}
+
+/** The line under the bots when the core couldn't be read: what it said (none when all is well). */
+export function chatsProblem(t, view) {
+  const error = view.chats?.error;
+  if (!error) return [];
+  return [h_flex().id("bot-chats-error").px(8).py(4).gap(6).flex_none().items_center()
+    .child(div().size(6).flex_none().rounded(3).bg(t.blocked))
+    .child(div().min_w(0).truncate().text_size(11.5).text_color(t.blocked).tooltip(error).child(`Chats: ${error}`))];
 }
 
 /** The tab in front of the chat window, if any (its row reads as current). */

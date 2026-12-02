@@ -9,12 +9,13 @@
 // switches its tab. One window at a time; module state is every copy's.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState, TextView } from "gpui-base";
-import { agents, checking, closeOverlay, nextCommand, openOverlay, pickFiles, run, setShared, shared, theme, window as appWindow } from "herdr";
+import { agents, checking, closeOverlay, nextCommand, openOverlay, pickFiles, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import { botsRoot, initials, readBot, tint } from "../lib/botfiles.js";
 import * as core from "./core.js";
 import {
-  KEY_TABS, NOTICE, OWNER, WORDS, ICONS, callLabel, category, chatsOf, feedOf, isImage, lettersOf, markOf, parseTranscript,
-  runKey, runSentence, sentDraft, splitAttachments, tabKey, tabsOf, unreadIds, withAttachments, withChat, withDraft, withoutTab, workingFor,
+  KEY_TABS, NOTICE, OWNER, WORDS, ICONS, callLabel, category, chatsOf, feedOf, isImage, lettersOf, markOf, noticeOf, parseInto,
+  readPlan, runKey, runSentence, sentDraft, splitAttachments, tabKey, tabsOf, transcriptState, typedOf, unreadIds, wholeLines,
+  withAttachments, withChat, withDraft, withoutTab, withTyped, workingFor,
 } from "./model.js";
 
 /** The window: in the center, one at a time (its key). */
@@ -24,6 +25,12 @@ const COLUMN = 760;
 /** How often the window looks whether another chat was opened (the sidebar, a command). */
 const TICK_MS = 250;
 const TRANSPARENT = "#00000000";
+/** The longest wait between looks for a chat's transcript while none is found. */
+const SEARCH_MAX_MS = 60_000;
+
+/** Whether the chat shows the bot's agent's steps: Claude Code's transcript is read; other
+ *  agents' steps are in their terminal. */
+export const stepsShown = (bot) => !bot?.agent || bot.agent === "claude";
 
 /** The chat windows alive now (0 or 1): opening a chat only switches its tab then. */
 const alive = new Set();
@@ -58,13 +65,13 @@ export class ChatWindow {
     this.bots = null;
     this.titles = {};
     this.error = null;
-    // Per chat (tab key): { mail, events, transcripts, foundFor, error, acked }.
+    // Per chat (tab key): its letters, its agent's steps and where they were read from (stateOf).
     this.chat = new Map();
     // The bots' files (their cwd), read once.
     this.botFiles = new Map();
-    // Per tab: the draft's text and attached files, while another tab shows.
-    this.drafts = new Map();
+    // The tab the composer shows; each tab's unsent text and files are kept in its tab (KEY_TABS).
     this.shownKey = null;
+    this.typedDirty = false;
     // Runs of steps unfolded or folded by hand: runKey → open.
     this.runs = new Map();
     this.sending = false;
@@ -75,7 +82,7 @@ export class ChatWindow {
     this.draft = TextareaState.new({ placeholder: WORDS.placeholder, rows: 2 });
     this.draft.set_auto_grow?.(2, 10);
     this.draft.on("submit", (e, next) => { if (e?.secondary) this.submit(next); });
-    this.draft.on("change", (_e, next) => next.notify());
+    this.draft.on("change", (_e, next) => { this.typedDirty = true; next.notify(); });
     this.sendKey = appWindow()?.platform === "macos" ? "⌘↩" : "Ctrl+Enter";
     this.swapDraft();
     if (checking()) return;
@@ -95,6 +102,8 @@ export class ChatWindow {
 
   close() {
     alive.delete(this);
+    // What is typed stays with its tab for the next time the window opens.
+    this.saveTyped();
   }
 
   /** Brought forward again (a chat opened from the sidebar): the composer takes the keyboard. */
@@ -115,6 +124,7 @@ export class ChatWindow {
     }
     if (c.startsWith("chats-type.")) {
       this.draft.set_value(c.slice("chats-type.".length));
+      this.saveTyped();
       return null;
     }
     if (c === "chats-close-tab" && this.active()) return this.closeTab(tabKey(this.active()));
@@ -139,8 +149,16 @@ export class ChatWindow {
     return bot ? chatsOf(bot, this.titles).find((c) => c.thread === tab.thread) ?? null : null;
   }
 
+  /** A chat's state: its letters (`mail`), what reading it said (`error`), the letters acked;
+   *  its transcripts (`found`), how far each was read (`seen`), the steps parsed from them
+   *  (`parse`, `events`), and when to look for its transcript again (`searchSig`, `retryAt`). */
   stateOf(key) {
-    if (!this.chat.has(key)) this.chat.set(key, { mail: null, events: [], transcripts: [], foundFor: -1, error: null, acked: new Set() });
+    if (!this.chat.has(key)) {
+      this.chat.set(key, {
+        mail: null, error: null, acked: new Set(),
+        found: [], seen: new Map(), parse: transcriptState(), events: [], searchSig: null, retryAt: 0, backoff: 0, searches: 0,
+      });
+    }
     return this.chat.get(key);
   }
 
@@ -162,6 +180,9 @@ export class ChatWindow {
 
   tick(cx) {
     const now = Date.now();
+    if (this.typedDirty) this.saveTyped();
+    // Nobody sees the chat while the app's window is hidden: nothing is read.
+    if (appWindow()?.visible === false) return;
     // Another chat opened from outside: its draft, its feed now, at its end.
     if (this.swapDraft()) {
       cx.spawn(async (next) => this.poll(next, true));
@@ -176,15 +197,15 @@ export class ChatWindow {
   }
 
   /** Rereads the bots and the shown chat: its letters and its agent's steps; acks what you now see. */
-  async poll(cx, first = false) {
+  async poll(cx, first = false, fresh = false) {
     if (this.polling) return;
     this.polling = true;
     this.lastPoll = Date.now();
     try {
-      const r = await core.readChats();
+      const r = await core.readChats(undefined, { fresh });
       if (r.bots) this.bots = r.bots;
       if (r.titles) this.titles = r.titles;
-      this.error = r.bots ? null : r.error;
+      this.error = r.error ?? null;
       const tab = this.active();
       const chat = this.chatOf(tab);
       if (chat) await this.readChat(tab, chat);
@@ -209,25 +230,50 @@ export class ChatWindow {
     // Read by opening: the bot's letters to you in this chat, while the window shows it.
     const ids = unreadIds(letters).filter((id) => !st.acked.has(id));
     if (ids.length && appWindow()?.visible !== false) {
-      for (const id of ids) st.acked.add(id);
-      await core.ack(ids);
+      // Marked acked once the core says so; else the next look tries again.
+      const r = await core.ack(ids);
+      if (r.ok) for (const id of ids) st.acked.add(id);
+      st.ackError = r.ok ? null : r.error;
     }
     await this.readSteps(tab, chat, st, letters);
     for (const l of letters) for (const f of splitAttachments(l.text).files) if (isImage(f) && !this.media?.has(f)) await this.copyMedia(f);
   }
 
+  /**
+   * The agent's steps from its transcripts. They are looked for when a letter
+   * comes or the agent's status changes (a woken agent starts a new one); while
+   * none is found, again after a wait that doubles up to SEARCH_MAX_MS. Each
+   * transcript found is read once (its last TRANSCRIPT_TAIL bytes), then only
+   * what is written to it after.
+   */
   async readSteps(tab, chat, st, letters) {
     const bot = this.botOf(tab.bot);
-    if (!bot || (bot.agent && bot.agent !== "claude")) return;
+    if (!bot || !stepsShown(bot)) return;
     if (!this.botFiles.has(bot.id)) this.botFiles.set(bot.id, await botsRoot().then((root) => readBot(root, bot.id)).catch(() => null));
-    // Look for its transcripts again when a letter came (a woken agent may have started a new one).
-    if (st.foundFor !== letters.length || !st.transcripts.length) {
-      st.transcripts = await core.findTranscripts(bot, this.botFiles.get(bot.id), chat.address, letters);
-      st.foundFor = letters.length;
+    const now = Date.now();
+    const sig = `${letters.length}|${chat.status ?? ""}|${chat.terminal ?? ""}`;
+    if (sig !== st.searchSig || (!st.found.length && now >= st.retryAt)) {
+      const terminalCwd = (terminals() ?? []).find((x) => x.address === chat.terminal)?.cwd ?? null;
+      const found = await core.findTranscripts(bot, this.botFiles.get(bot.id), chat.address, letters, { terminalCwd });
+      st.searchSig = sig;
+      st.searches += 1;
+      st.found = [...new Set([...st.found, ...found.map((f) => f.path)])];
+      if (found.length) st.backoff = 0;
+      else {
+        st.backoff = Math.min(Math.max(core.POLL_MS * 2, st.backoff * 2), SEARCH_MAX_MS);
+        st.retryAt = now + st.backoff;
+      }
     }
-    if (!st.transcripts.length) return;
-    const texts = await Promise.all(st.transcripts.map((f) => core.readTranscript(f)));
-    st.events = parseTranscript(texts.join("\n"));
+    if (!st.found.length) return;
+    for (const f of await core.statFiles(st.found)) {
+      const plan = readPlan(st.seen.get(f.path), f.size, core.TRANSCRIPT_TAIL);
+      if (!plan) continue;
+      const chunk = await core.readChunk(f.path, plan.from, plan.length);
+      const { text, offset } = wholeLines(chunk, plan.from, plan.length);
+      parseInto(st.parse, text);
+      st.seen.set(f.path, { offset });
+    }
+    st.events = st.parse.events;
   }
 
   async copyMedia(file) {
@@ -241,17 +287,29 @@ export class ChatWindow {
     this.wantBottom = true;
   }
 
-  /** The composer keeps each tab's draft: a tab switch puts the shown one away and takes the new one's. */
+  /** The composer keeps each tab's draft in its tab: a tab switch puts the shown one away and takes the new one's. */
   swapDraft() {
     const key = this.active() ? tabKey(this.active()) : null;
     if (key === this.shownKey) return false;
-    if (this.shownKey) this.drafts.set(this.shownKey, { text: this.draft.value(), files: this.attached ?? [] });
-    const d = this.drafts.get(key) ?? { text: "", files: [] };
+    this.saveTyped();
+    const d = key ? typedOf(shared(KEY_TABS), key) : { text: "", files: [] };
     this.draft.set_value(d.text);
     this.attached = d.files;
     this.shownKey = key;
     this.note = null;
     return true;
+  }
+
+  /** The shown tab's unsent text and files into its tab (shared), so a closed window keeps them. */
+  saveTyped() {
+    this.typedDirty = false;
+    if (!this.shownKey) return;
+    const value = shared(KEY_TABS);
+    const kept = typedOf(value, this.shownKey);
+    const text = this.draft.value();
+    const files = this.attached ?? [];
+    if (kept.text === text && kept.files.length === files.length && kept.files.every((f, i) => f === files[i])) return;
+    setShared(KEY_TABS, withTyped(value, this.shownKey, text, files));
   }
 
   // ------------------------------------------------------------ acting
@@ -263,7 +321,6 @@ export class ChatWindow {
 
   closeTab(key) {
     const next = withoutTab(shared(KEY_TABS), key);
-    this.drafts.delete(key);
     if (key === this.shownKey) this.shownKey = null;
     setShared(KEY_TABS, next);
     if (!next.tabs.length && this.overlay) closeOverlay(this.overlay);
@@ -275,6 +332,7 @@ export class ChatWindow {
       const files = await pickFiles({ prompt: "Attach", multiple: true }).catch(() => null);
       if (files?.length) {
         this.attached = [...new Set([...(this.attached ?? []), ...files])];
+        this.saveTyped();
         for (const f of files) if (isImage(f)) await this.copyMedia(f);
       }
       next.notify();
@@ -300,17 +358,25 @@ export class ChatWindow {
       else r = await core.send(chat?.address ?? `bot:${tab.bot}#${tab.thread}`, letter);
       this.sending = false;
       if (r.ok) {
-        this.draft.set_value("");
-        this.attached = [];
+        // The tab it was sent from: shown, its composer empties (unless typed on since);
+        // put away (another tab picked meanwhile), its kept draft does.
+        const shown = this.shownKey === key;
+        if (shown) {
+          if (this.draft.value().trim() === text) this.draft.set_value("");
+          this.attached = (this.attached ?? []).filter((f) => !files.includes(f));
+          this.saveTyped();
+        } else {
+          const kept = typedOf(shared(KEY_TABS), key);
+          if (kept.text.trim() === text) setShared(KEY_TABS, withTyped(shared(KEY_TABS), key, "", kept.files.filter((f) => !files.includes(f))));
+        }
         const thread = core.threadOf(r.json);
         if (!tab.thread && thread) {
-          this.drafts.delete(key);
           setShared(KEY_TABS, sentDraft(shared(KEY_TABS), key, thread));
-          this.shownKey = tabKey({ bot: tab.bot, thread });
+          if (shown) this.shownKey = tabKey({ bot: tab.bot, thread });
         }
         this.atBottom = true;
-        await this.poll(next);
-        this.toBottom();
+        await this.poll(next, false, true);
+        if (shown) this.toBottom();
       } else {
         this.note = { level: "error", text: r.error ? `Not sent: ${r.error}` : "Message not sent" };
       }
@@ -453,8 +519,15 @@ export class ChatWindow {
     const { text, files } = splitAttachments(l.text);
     const at = timeOf(l.created_ms, now);
     if (l.from === NOTICE) {
-      return h_flex().id(id).w_full().py(4).justify_center()
-        .child(div().max_w(520).px(10).py(4).rounded(7).bg(t.raised).text_size(11.5).text_color(t.muted).child(text));
+      // The core's own line (a turn ended unanswered, a letter returned): a note, not a bubble.
+      const n = noticeOf(text, this.botOf(chat.bot)?.name ?? chat.bot);
+      return h_flex().id(id).w_full().py(4).gap(8).items_center()
+        .child(div().flex_1().h(1).bg(t.border))
+        .child(h_flex().id(`${id}-notice`).flex_none().max_w(520).gap(6).items_center().text_size(11.5)
+          .text_color(n.kind === "unanswered" ? t.blocked : t.muted)
+          .child(div().min_w(0).truncate().child(n.text))
+          .child(div().flex_none().text_color(t.dim).child(at)))
+        .child(div().flex_1().h(1).bg(t.border));
     }
     if (l.from === OWNER) {
       const mark = markOf(l);
@@ -519,6 +592,12 @@ export class ChatWindow {
           .child(loading ? "Loading…" : st?.error ? `Can't read this chat: ${st.error}` : `Ask ${name} anything. It remembers what matters across chats.`)));
     }
     for (const it of items) rows.push(it.type === "letter" ? this.letter(t, it.letter, chat, now) : this.steps(t, it));
+    if (chat && bot && !stepsShown(bot) && items.length) {
+      // Only Claude Code's transcript is read: other agents' work is in their terminal.
+      rows.push(h_flex().id("chat-steps-elsewhere").py(4).gap(7).items_center()
+        .child(svg(ICON("square-terminal")).size(12).flex_none().text_color(t.dim))
+        .child(div().text_size(12).text_color(t.dim).child(`${bot.name ?? bot.id}'s steps are in its terminal (Terminal, above): this chat shows them for Claude agents only.`)));
+    }
     if (chat?.live === "replying") {
       const since = (agents() ?? []).find((a) => a.address === chat.terminal)?.since ?? null;
       const stopping = this.stopping === chat.key;
@@ -560,7 +639,7 @@ export class ChatWindow {
             .child(div().max_w(220).truncate().text_size(11.5).text_color(t.muted).child(f.split("/").pop()))
             .child(control(div().id(`chat-attached-${i}-x`).size(16).rounded(4).flex().items_center().justify_center().cursor_pointer()
               .hover((x) => x.bg(t.hover)).tooltip("Remove attachment")
-              .on_click((_e, cx) => { this.attached = files.filter((x) => x !== f); cx.notify(); })
+              .on_click((_e, cx) => { this.attached = files.filter((x) => x !== f); this.saveTyped(); cx.notify(); })
               .child(svg(ICON("x")).size(10).text_color(t.dim))))))))
         .child(control(div().w_full().child(Textarea.new(this.draft).w_full().text_size(13.5).text_color(t.foreground).bg(TRANSPARENT).border_0())))
         .child(h_flex().gap(8).items_center()
@@ -590,7 +669,23 @@ export class ChatWindow {
       return root.child(v_flex().flex_1().items_center().justify_center()
         .child(div().text_size(13).text_color(t.dim).child(`${tab.bot} has no chat ${tab.thread} any more.`)));
     }
-    return root.child(this.head(t, tab, chat)).child(this.feedView(t, tab, chat, now)).child(this.composer(t, tab, chat));
+    return root.child(this.head(t, tab, chat)).when(Boolean(this.problem(tab)), (el) => el.child(this.problemLine(t, tab)))
+      .child(this.feedView(t, tab, chat, now)).child(this.composer(t, tab, chat));
+  }
+
+  /** What went wrong reading the chat: the core's own words, or null. */
+  problem(tab) {
+    if (this.error) return `The core: ${this.error}`;
+    const st = tab && this.chat.get(tabKey(tab));
+    if (st?.error && st.mail) return `Can't read this chat: ${st.error}`;
+    if (st?.ackError) return `Can't mark it read: ${st.ackError}`;
+    return null;
+  }
+
+  problemLine(t, tab) {
+    return h_flex().id("chat-error").flex_none().w_full().px(18).py(5).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(div().size(6).flex_none().rounded(3).bg(t.blocked))
+      .child(div().min_w(0).truncate().text_size(11.5).text_color(t.blocked).child(this.problem(tab)));
   }
 }
 

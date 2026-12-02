@@ -5,7 +5,7 @@
 import "./stubs/hooks.mjs";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { byId, draw, fakeCx, finish, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
@@ -14,6 +14,7 @@ const model = await import("../../../defaults/mods/bots/chats/model.js");
 const { ChatWindow, openChat, newChat } = await import("../../../defaults/mods/bots/chats/window.js");
 const { chatRows, chatsFor } = await import("../../../defaults/mods/bots/chats/sidebar.js");
 const { default: Bots } = await import("../../../defaults/mods/bots/main.js");
+const chatCore = await import("../../../defaults/mods/bots/chats/core.js");
 
 const NOW = 1796100700000;
 const conv = (thread, kind, extra = {}) => ({ thread, kind, address: `bot:cto#${thread}`, terminal: null, state: "asleep", status: null, turns: 1, unread: 0, owed: 0, at_ms: NOW - 3600000, ...extra });
@@ -51,6 +52,7 @@ function core(over = {}) {
 
 beforeEach(() => {
   resetHost();
+  chatCore.forgetChats?.();
   core();
   host.home = mkdtempSync(join(tmpdir(), "chats-home-"));
   host.appHome = mkdtempSync(join(tmpdir(), "chats-app-"));
@@ -291,3 +293,170 @@ test("a picture sent with a letter shows in the chat: copied into the app's fold
   assert.deepEqual(texts(byId(t, "chat-letter-m9")).filter((w) => w.includes("Attached")), [], "the Attached lines aren't text");
 });
 
+
+// ---------------------------------------------------------------- review, round 1
+
+const failed = (kind, message) => ({ code: 1, stdout: "", stderr: JSON.stringify({ error: { kind, message } }) });
+const ENDED = { id: "m3", thread: "th9", from: "mail", to: "owner", text: "bot:cto#th9 ended its turn without answering m1", state: "delivered", created_ms: NOW - 100000 };
+
+test("the core's notice that the bot ended its turn unanswered is unread too: opening the chat acks it, and it shows as a note, not a bubble", async () => {
+  assert.deepEqual(model.unreadIds([...MAIL_TH9.messages, ENDED]), ["m2", "m3"]);
+  assert.deepEqual(model.noticeOf(ENDED.text, "CTO"), { kind: "unanswered", text: "CTO ended its turn without answering", about: "m1" });
+  core({ "mail ls --conversation bot:cto#th9": ok({ messages: [...MAIL_TH9.messages, ENDED], threads: [] }) });
+  const { tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  assert.deepEqual(calls("mail ack"), [["mail", "ack", "m2", "m3", "--json"]]);
+  const t = tree();
+  const note = byId(t, "chat-letter-m3-notice");
+  assert.ok(note && texts(note).includes("CTO ended its turn without answering"), texts(byId(t, "chat-letter-m3") ?? {}).join("|"));
+  assert.equal(byId(t, "chat-letter-m3-mark"), null, "no bubble with a mark");
+  assert.equal(byId(t, "chat-letter-m3-text"), null, "no markdown bubble");
+});
+
+test("an ack the core refuses is tried again on the next look, and said in the window; an ack that went through isn't sent again", async () => {
+  let n = 0;
+  core({ "mail ack": () => (++n === 1 ? failed("busy", "the mail book is busy") : ok({ messages: [] })) });
+  const { w, cx, tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  assert.equal(calls("mail ack").length, 1);
+  assert.ok(texts(byId(tree(), "chat-error")).some((x) => x.includes("the mail book is busy")));
+  await w.poll(cx);
+  assert.equal(calls("mail ack").length, 2, "tried again");
+  assert.equal(byId(tree(), "chat-error"), null);
+  await w.poll(cx);
+  assert.equal(calls("mail ack").length, 2, "acked once it went through");
+});
+
+test("a core that can't be read is said in the chat window and under the bots", async () => {
+  core({ bots: failed("io", "no holder: holder did not start") });
+  const { tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  assert.ok(texts(byId(tree(), "chat-error")).some((x) => x.includes("no holder")), texts(tree()).join("|"));
+  chatCore.forgetChats?.();
+  host.props = { place: "left" };
+  const view = new Bots();
+  const cx = fakeCx();
+  view.init(host.props, cx);
+  for (let i = 0; i < 20 && !view.chats?.error; i += 1) await new Promise((r) => setTimeout(r, 5));
+  view.core = [CTO];
+  assert.ok(texts(byId(nodeOf(draw(view, cx)), "bot-chats-error")).some((x) => x.includes("no holder")));
+});
+
+test("the sidebar and the chat window share one read of the core; titles are read once; nothing is read while the app's window is hidden", async () => {
+  host.props = { place: "left" };
+  const view = new Bots();
+  view.init(host.props, fakeCx());
+  for (let i = 0; i < 20 && !view.chats?.bots; i += 1) await new Promise((r) => setTimeout(r, 5));
+  // The list's own read of the bots' folders (`coreBots`) is another matter: count from here.
+  const before = calls("bots").length;
+  const { w, cx } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  await w.poll(cx);
+  assert.equal(calls("bots").length, before, "the sidebar's read serves the window");
+  assert.equal(calls("mail ls --label").length, 1);
+  await w.poll(cx, false, true);
+  assert.equal(calls("bots").length, before + 1, "a fresh read after a letter");
+  assert.equal(calls("mail ls --label").length, 1, "titles known: not read again");
+  host.window.visible = false;
+  await w.poll(cx, false, true);
+  w.tick(cx);
+  await finish(cx);
+  assert.equal(calls("bots").length, before + 1, "hidden: nothing read");
+});
+
+test("the transcript is looked for when a letter comes or the status changes, not on every look; found through a link to the bot's folder", async () => {
+  // The bot's folder is a link; Claude Code names the project after the real folder.
+  const real = realpathSync(mkdtempSync(join(tmpdir(), "chats-real-")));
+  const link = join(mkdtempSync(join(tmpdir(), "chats-link-")), "cto");
+  symlinkSync(real, link);
+  const bot = { ...CTO, dir: link };
+  const dir = join(host.home, ".claude", "projects", model.projectDir(real));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "other.jsonl"), `${line({ type: "user", uuid: "o1", message: { content: "another chat" } })}\n`);
+  const at = new Date(NOW) / 1000;
+  utimesSync(join(dir, "other.jsonl"), at, at);
+  let mail = MAIL_TH9;
+  core({ bots: () => ok({ bots: [bot] }), "mail ls --conversation bot:cto#th9": () => ok(mail) });
+  const { w, cx } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  const greps = () => host.execs.filter(([c]) => c === "grep").length;
+  assert.equal(greps(), 1);
+  await w.poll(cx);
+  await w.poll(cx);
+  assert.equal(greps(), 1, "not found: not looked for again on every look");
+  // The bot answers: a letter, and its transcript now.
+  writeFileSync(join(dir, "s1.jsonl"), `${TRANSCRIPT}\n`);
+  utimesSync(join(dir, "s1.jsonl"), at, at);
+  mail = { ...MAIL_TH9, messages: [...MAIL_TH9.messages, { id: "m4", thread: "th9", from: "bot:cto#th9", to: "owner", text: "more", state: "read", created_ms: NOW - 50000 }] };
+  await w.poll(cx);
+  assert.equal(greps(), 2, "a new letter: looked for again");
+  assert.deepEqual(w.stateOf("cto#th9").events.map((e) => e.id), ["x1", "x2", "x3", "x5"], "found under the real folder's name");
+  assert.deepEqual(chatCore.botCwds({ dir: "/b/cto" }, { fields: { cwd: "work" } }), ["/b/cto/work", "/b/cto"], "a relative cwd is the bot folder's");
+});
+
+test("a transcript is read once, then only what is written to it after", async () => {
+  const dir = join(host.home, ".claude", "projects", model.projectDir(CTO.dir));
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "s1.jsonl");
+  writeFileSync(file, `${TRANSCRIPT}\n`);
+  const { w, cx } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  const tails = () => host.execs.filter(([c, a]) => c === "sh" && String(a[1]).startsWith("tail -c"));
+  assert.equal(tails().length, 1);
+  assert.equal(w.stateOf("cto#th9").events.length, 4);
+  await w.poll(cx);
+  assert.equal(tails().length, 1, "nothing new: not read again");
+  const size = statSync(file).size;
+  appendFileSync(file, `${line({ type: "assistant", uuid: "a6", timestamp: new Date(NOW - 50000).toISOString(), message: { content: [{ type: "tool_use", id: "x6", name: "Edit", input: { file_path: "/repo/a.js" } }] } })}\n`);
+  await w.poll(cx);
+  assert.equal(tails().length, 2);
+  assert.equal(tails()[1][1][4], String(size + 1), "read from where the last read ended");
+  assert.deepEqual(w.stateOf("cto#th9").events.map((e) => e.id), ["x1", "x2", "x3", "x5", "x6"]);
+  // A line still being written is read again whole next time.
+  assert.deepEqual(model.wholeLines('{"a":1}\n{"b":', 10, 13), { text: '{"a":1}\n', offset: 18 });
+  assert.equal(model.utf8Length("я→😀"), 2 + 3 + 4);
+  assert.deepEqual(model.readPlan(null, 10 * 1024 * 1024, 4 * 1024 * 1024), { from: 6 * 1024 * 1024, length: 4 * 1024 * 1024, fresh: true });
+  assert.equal(model.readPlan({ offset: 10 }, 10, 100), null);
+});
+
+test("a picture's size is its pixels, not a JPEG's density", () => {
+  assert.deepEqual(chatCore.sizeOf("JPEG image data, JFIF standard 1.01, resolution (DPI), density 72x72, segment length 16, baseline, precision 8, 640x480, components 3"), { w: 640, h: 480 });
+  assert.deepEqual(chatCore.sizeOf("/x/a.jpg\n  pixelWidth: 1600\n  pixelHeight: 1200\n"), { w: 1600, h: 1200 });
+  assert.deepEqual(chatCore.sizeOf("PNG image data, 1280 x 820, 8-bit/color RGBA, non-interlaced"), { w: 1280, h: 820 });
+  assert.equal(chatCore.sizeOf("ASCII text"), null);
+});
+
+test("what is typed and attached stays with its tab when the window closes, and comes back when it opens", async () => {
+  const first = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  first.w.draft.type("half a thought", first.cx);
+  host.pickedFiles = ["/tmp/notes.txt"];
+  first.w.attach(first.cx);
+  await finish(first.cx);
+  first.w.close();
+  assert.deepEqual(host.shared[model.KEY_TABS].tabs[0], { bot: "cto", thread: "th9", text: "half a thought", files: ["/tmp/notes.txt"] });
+  const again = await windowOn(host.shared[model.KEY_TABS]);
+  assert.equal(again.w.draft.value(), "half a thought");
+  assert.deepEqual(again.w.attached, ["/tmp/notes.txt"]);
+  assert.ok(byId(again.tree(), "chat-attached-0"));
+});
+
+test("a letter sent from a new chat's tab empties that tab, not the one picked while it went, and doesn't pull it to the front", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  core({ "mail send": () => gate.then(() => ok({ id: "m50", thread: "th40", state: "queued" })) });
+  const { w, cx, tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }, { bot: "cto", thread: null, draft: "d1" }], active: "cto#d1" });
+  w.draft.set_value("Plan the release");
+  w.submit(cx);
+  byId(tree(), "chat-tab-cto#th9").handlers.on_click({}, cx);
+  w.draft.type("about th9", cx);
+  release();
+  await finish(cx);
+  const tabs = host.shared[model.KEY_TABS];
+  assert.equal(tabs.active, "cto#th9", "the tab picked meanwhile stays in front");
+  assert.equal(w.draft.value(), "about th9", "its text stays");
+  assert.deepEqual(tabs.tabs.map((x) => x.thread), ["th9", "th40"]);
+  assert.equal(tabs.tabs[1].text, undefined, "the sent tab is empty");
+  assert.equal(w.shownKey, "cto#th9");
+});
+
+test("a codex or agy bot's chat says its steps are in its terminal, and reads no transcript", async () => {
+  core({ bots: ok({ bots: [{ ...CTO, agent: "codex" }] }) });
+  const { tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  const note = byId(tree(), "chat-steps-elsewhere");
+  assert.ok(note && texts(note).some((x) => x.includes("in its terminal")));
+  assert.equal(host.execs.filter(([c]) => c === "grep").length, 0);
+});

@@ -146,9 +146,21 @@ export function lettersOf(mail, address, thread) {
   return mine.sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0) || num(a.id) - num(b.id));
 }
 
-/** The bot's letters to the owner in this chat not read yet: what opening the chat acks. */
+/** The letters to the owner in this chat not read yet: what opening the chat acks. The core's
+ *  notices count (a turn ended unanswered, a letter returned): `qc bots` counts them as unread too. */
 export function unreadIds(letters) {
-  return letters.filter((m) => m.to === OWNER && m.from !== NOTICE && !settled(m)).map((m) => m.id);
+  return letters.filter((m) => m.to === OWNER && !settled(m)).map((m) => m.id);
+}
+
+/** The core's "<address> ended its turn without answering <id>". */
+const ENDED = /^(\S+) ended its turn without answering (\S+?)\.?\s*$/;
+
+/** A notice's line in the feed: what the core said, in the chat's words (`name`: the bot's). */
+export function noticeOf(text, name) {
+  const s = `${text ?? ""}`.trim();
+  const ended = ENDED.exec(s);
+  if (ended) return { kind: "unanswered", text: `${name} ended its turn without answering`, about: ended[2] };
+  return { kind: "notice", text: s, about: null };
 }
 
 /** The mark under the owner's letter (Orca's sent / delivered, the core's ✓ marks). */
@@ -216,9 +228,16 @@ const time = (iso) => {
  * left out; so is what was typed into it (the letters show that).
  */
 export function parseTranscript(jsonl) {
-  const events = [];
-  const byId = new Map();
-  const seen = new Set();
+  return parseInto(transcriptState(), jsonl).events;
+}
+
+/** What parsing a chat's transcripts has gathered so far; parseInto adds to it as they grow. */
+export const transcriptState = () => ({ events: [], byId: new Map(), seen: new Set() });
+
+/** Adds transcript lines (whole JSONL lines; a cut one is skipped) to `st`: the same agent's
+ *  lines in several files (a resumed session repeats them) count once, by their uuid. */
+export function parseInto(st, jsonl) {
+  const { events, byId, seen } = st;
   for (const line of String(jsonl ?? "").split("\n")) {
     if (!line.trim()) continue;
     let d;
@@ -245,7 +264,38 @@ export function parseTranscript(jsonl) {
       }
     }
   }
-  return events;
+  return st;
+}
+
+/** A string's length in UTF-8 bytes: how far into a file the text read from it reaches. */
+export function utf8Length(text) {
+  let n = 0;
+  for (const ch of String(text ?? "")) {
+    const c = ch.codePointAt(0);
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+/** Where a transcript is read from next: `{ from, length }` bytes, or null with nothing new.
+ *  `seen` is what was read of it (`{ offset }`); a new file starts at its last `tail` bytes. */
+export function readPlan(seen, size, tail) {
+  const offset = seen?.offset ?? null;
+  if (offset != null && size === offset) return null;
+  if (offset == null || size < offset) {
+    const from = Math.max(0, size - tail);
+    return { from, length: size - from, fresh: true };
+  }
+  return { from: offset, length: size - offset, fresh: false };
+}
+
+/** The whole lines of a chunk read at `from` (`length` bytes): the text to parse and where the
+ *  next read starts (a line still being written is read again next time). */
+export function wholeLines(chunk, from, length) {
+  const text = String(chunk ?? "");
+  const cut = text.lastIndexOf("\n");
+  const rest = text.slice(cut + 1);
+  return { text: text.slice(0, cut + 1), offset: from + length - utf8Length(rest) };
 }
 
 /** Commands whose effect the chat shows itself: the bot's answer and its acks. */
@@ -376,19 +426,30 @@ export const runKey = (run) => `${run.calls[0]?.id ?? run.notes[0]?.at ?? run.at
 
 // ---------------------------------------------------------------- open tabs
 
-/** Where the open chats are kept (shared, persisted): `{ tabs: [{ bot, thread, draft, home }], active }`.
+/** Where the open chats are kept (shared, persisted):
+ *  `{ tabs: [{ bot, thread, draft, home, text, files }], active }`.
  *  `thread` null with a `draft` id: a new chat not sent yet (`home`: the bot's first Home Chat).
- *  `active` is a tab's key. */
+ *  `text` and `files`: what is typed and attached in its composer, not sent yet (kept while the
+ *  window is closed). `active` is a tab's key. */
 export const KEY_TABS = "quoterm.bots.chats";
 
 export const tabKey = (tab) => `${tab.bot}#${tab.thread ?? tab.draft}`;
+
+/** A tab's unsent text and files, as kept (only what there is). */
+const typed = (t) => {
+  const out = {};
+  if (typeof t.text === "string" && t.text) out.text = t.text;
+  const files = Array.isArray(t.files) ? t.files.filter((f) => typeof f === "string" && f) : [];
+  if (files.length) out.files = files;
+  return out;
+};
 
 /** The kept tabs, always valid. */
 export function tabsOf(value) {
   const v = value && typeof value === "object" ? value : {};
   const tabs = (Array.isArray(v.tabs) ? v.tabs : [])
     .filter((t) => t && typeof t.bot === "string" && t.bot && (typeof t.thread === "string" || typeof t.draft === "string"))
-    .map((t) => (t.thread ? { bot: t.bot, thread: t.thread } : { bot: t.bot, thread: null, draft: t.draft, ...(t.home ? { home: true } : {}) }));
+    .map((t) => (t.thread ? { bot: t.bot, thread: t.thread, ...typed(t) } : { bot: t.bot, thread: null, draft: t.draft, ...(t.home ? { home: true } : {}), ...typed(t) }));
   const unique = [];
   const keys = new Set();
   for (const t of tabs) if (!keys.has(tabKey(t))) { keys.add(tabKey(t)); unique.push(t); }
@@ -414,16 +475,34 @@ export function withDraft(value, bot, id, home = false) {
   return { tabs: s.tabs, active: tabKey(tab) };
 }
 
-/** The draft became a chat: its tab now shows that thread, in its place. */
+/** A tab's unsent text and files (none: nothing kept). */
+export function withTyped(value, key, text, files = []) {
+  const s = tabsOf(value);
+  const tabs = s.tabs.map((t) => {
+    if (tabKey(t) !== key) return t;
+    const { text: _t, files: _f, ...rest } = t;
+    return { ...rest, ...typed({ text, files }) };
+  });
+  return { tabs, active: s.active };
+}
+
+/** What a tab keeps typed: `{ text, files }`. */
+export function typedOf(value, key) {
+  const t = tabsOf(value).tabs.find((x) => tabKey(x) === key);
+  return { text: t?.text ?? "", files: t?.files ?? [] };
+}
+
+/** The draft became a chat: its tab now shows that thread, in its place. The tab in front
+ *  stays in front (another one may have been picked while the letter went). */
 export function sentDraft(value, key, thread) {
   const s = tabsOf(value);
   const at = s.tabs.findIndex((t) => tabKey(t) === key);
-  if (at < 0) return withChat(value, key.split("#")[0], thread);
-  const bot = s.tabs[at].bot;
-  const tab = { bot, thread };
+  if (at < 0) return s;
+  const { draft: _d, home: _h, ...kept } = s.tabs[at];
+  const tab = { ...kept, thread };
   const tabs = s.tabs.filter((t, j) => j === at || tabKey(t) !== tabKey(tab));
   tabs[tabs.findIndex((t) => tabKey(t) === key)] = tab;
-  return { tabs, active: tabKey(tab) };
+  return { tabs, active: s.active === key ? tabKey(tab) : s.active };
 }
 
 /** Closes a tab: its neighbour shows (the one after it, else before). */

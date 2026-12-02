@@ -16,11 +16,12 @@
 // Last line: `cli-smoke: <date> claude=<v> codex=<v> agy=<v> PASS|FAIL <failed>`;
 // the line before it, where the JSON report is.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as flags from "./flags.mjs";
+import { transcriptOf, transcriptProblems } from "./transcript.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CHECKS = ["flags", "limits", "accounts", "status", "bot"];
@@ -94,13 +95,14 @@ async function modCode(app) {
   // stub host its own tests use.
   await import(join(app, "tests/mods/bots/stubs/hooks.mjs"));
   const d = (p) => import(join(app, "defaults", p));
-  const [botfiles, claudeLimits, codexLimits, accounts] = await Promise.all([
+  const [botfiles, claudeLimits, codexLimits, accounts, chats] = await Promise.all([
     d("mods/bots/lib/botfiles.js"),
     d("mods/limits/providers/claude.js"),
     d("mods/limits/providers/codex.js"),
     d("frame/settings/accounts/model.js"),
+    d("mods/bots/chats/model.js"),
   ]);
-  return { botfiles, claudeLimits, codexLimits, accounts, defaults: join(app, "defaults"), helper: (p) => join(app, "defaults", "mods", p) };
+  return { botfiles, claudeLimits, codexLimits, accounts, chats, defaults: join(app, "defaults"), helper: (p) => join(app, "defaults", "mods", p) };
 }
 
 // The argv the bots mod builds for each agent, for every permission setting.
@@ -413,8 +415,38 @@ async function checkBot(core, mods) {
   else if (!answer.text.includes(nonce)) problems.push(`the answer doesn't say ${nonce}: ${answer.text.slice(0, 80)}`);
   else if (!String(answer.from).startsWith("bot:smoke")) problems.push(`the answer came from ${answer.from}, not the bot`);
   if (mine && answer && mine.state !== "answered") problems.push(`the letter is ${mine.state}, not answered`);
+  // The bot chats read the agent's steps from this session's Claude Code transcript: its format still as they expect.
+  if (answer) {
+    const t = await checkTranscript(dir, id, mods.chats);
+    out.transcript = t.file;
+    problems.push(...t.problems.map((p) => `transcript (the bot chats' steps): ${p}`));
+  }
   if (problems.length && thread?.terminal) out.screen = (await run(core.qc, ["read", thread.terminal], { env: core.env, cwd: "/" })).stdout.split("\n").filter((l) => l.trim()).slice(-15);
   return { ok: problems.length === 0, ...out, problems };
+}
+
+/**
+ * The bot's Claude Code transcript (in its folder's project, as Claude Code names it)
+ * that holds letter `id`, checked for what the bot chats read: `{ file, problems }`.
+ * The reply's result lands a moment after the core sees the answer: tried for 30 s.
+ */
+async function checkTranscript(dir, id, model) {
+  const names = new Set([dir, realpathSync(dir)].map((d) => model.projectDir(d)));
+  const t0 = Date.now();
+  let last = { file: null, problems: [`no transcript under ~/.claude/projects/{${[...names].join(",")}} holds the letter ${id}`] };
+  while (Date.now() - t0 < 30_000) {
+    const files = [];
+    for (const n of names) {
+      const p = join(HOME, ".claude", "projects", n);
+      if (!existsSync(p)) continue;
+      for (const f of readdirSync(p).filter((x) => x.endsWith(".jsonl"))) files.push({ path: join(p, f), text: readFileSync(join(p, f), "utf8") });
+    }
+    const found = transcriptOf(files, id, model);
+    if (found) last = { file: found.path, problems: transcriptProblems(found.text, id, model) };
+    if (found && !last.problems.length) break;
+    await sleep(2000);
+  }
+  return last;
 }
 
 // ------------------------------------------------------------ Haiku spent

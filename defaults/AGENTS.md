@@ -1210,25 +1210,36 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   its Home Chat (a new chat before it has one), on a chat that chat, the
   pen on the bot's row a new chat: one click each. Chats open in the
   center (a window `in: "tab"`, `key: "bot-chats"`), as tabs: the chats
-  you opened stay open, each with its own draft. The chat window, after
+  you opened stay open, each with its own draft and attachments, kept when
+  the window closes. The chat window, after
   Orca's chat: its head (the bot, the chat, Replying / Waiting for you /
-  Idle / Asleep, Terminal: its pane, a peek, or wake it), your letters on
-  the right with their ✓ marks, the bot's on the left in Markdown, and
+  Idle / Asleep, Terminal: its pane, a peek, or wake it), a red line when
+  the core can't be read (also under the bots in the sidebar), your letters on
+  the right with their ✓ marks, the bot's on the left in Markdown, the
+  core's notices as a line across the feed ("CTO ended its turn without
+  answering"; unread like letters until the chat is opened), and
   between them the agent's work as folded steps ("Ran 2 commands and read 1
   file"; a click lists each call; read from the agent's Claude Code
-  transcript, the bot's account's folder or `~/.claude`), "Working for 12s"
+  transcript, the bot's account's folder or `~/.claude`; Codex and agy
+  bots' steps are in their terminal, which the chat says), "Working for 12s"
   while it works; the composer: attach files (sent as `Attached: <path>`
   lines; pictures show in the chat), send (⌘↩ / Ctrl+Enter), and Stop
   while the agent works (`qc interrupt <terminal>`). What it asks of the
-  core: `qc bots` and `qc mail ls --label from=owner` (titles) every 3 s,
+  core: `qc bots` every 3 s (one read for the sidebar and the window, none
+  while the app's window is hidden), `qc mail ls --label from=owner` when a
+  chat you started has no title known yet,
   the open chat's `qc mail ls --conversation bot:<id>#<thread>`, a letter
   `qc mail send bot:<id>#<thread> "…"`, a new chat's first letter `qc mail
   send bot:<id> "…" --new --label title=<its first line>` (an ask from you,
-  its own conversation), and opening a chat marks the bot's letters in it
-  read (`qc mail ack <m>…`). The open chats are shared
-  `"quoterm.bots.chats"`: `{ "tabs": [{ "bot": "cto", "thread": "th12" },
+  its own conversation), and opening a chat marks what came to you in it
+  read (`qc mail ack <m>…`). The transcript is looked for when a letter
+  comes or the agent's status changes, among the transcripts written since
+  the chat began, then read only as it grows. The open chats are shared
+  `"quoterm.bots.chats"`: `{ "tabs": [{ "bot": "cto", "thread": "th12",
+  "text": "half a thought", "files": ["/tmp/a.png"] },
   { "bot": "cto", "thread": null, "draft": "new-…" }], "active": "cto#th12"
-  }` (a draft: a new chat with nothing sent yet); another mod opens a chat
+  }` (a draft: a new chat with nothing sent yet; `text`, `files`: typed and
+  attached, not sent); another mod opens a chat
   with `run("bots.chat-<id>.<thread>")`. With an older core, the
   rows show the bot's conversations from the `mail` mod's bar (shared
   `"quoterm.mail.peers"`), opened in the Mail window, and a click on the
