@@ -7,8 +7,6 @@ import { qc, run, theme, themes, fonts, updates, telemetry, settings, layouts, s
 import { accountsSection } from "./accounts.js";
 // QUOTERM: Settings → Bots.
 import { botsSection } from "./bots.js";
-// QUOTERM: Settings → Office.
-import { officeSection } from "./office.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -21,7 +19,6 @@ const SECTIONS = [
   { id: "privacy", title: "Privacy", icon: "shield" },
   { id: "accounts", title: "Accounts", icon: "users" }, // QUOTERM
   { id: "bots", title: "Bots", icon: "bot" }, // QUOTERM
-  { id: "office", title: "Office", icon: "office" }, // QUOTERM
 ];
 
 const LOOKS = { main: "Quoterm", terminals: "Terminals", win98: "Quoterm 98" };
@@ -1024,8 +1021,6 @@ export default class Settings extends View {
                           ? accountsSection(this, t, cx)
                         : this.section === "bots" // QUOTERM
                           ? botsSection(this, t, cx)
-                        : this.section === "office" // QUOTERM
-                          ? officeSection(this, t, cx)
                           : this.updates(t),
                   ),
               ),
