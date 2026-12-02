@@ -146,16 +146,10 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
     Some(if tail.is_empty() { format!("Exit code {code}") } else { format!("Exit code {code}\n{tail}") })
 }
 
-/// The shipped layouts (defaults/layouts): `main` is Herdr's window (spaces
-/// sidebar, tab bar).
-const LAYOUTS: &[(&str, &str)] = &[
-    ("main", include_str!("../defaults/layouts/main.json")),
-    ("terminals", include_str!("../defaults/layouts/terminals.json")),
-    ("win98", include_str!("../defaults/layouts/win98.json")),
-];
-
-/// Pictures shipped layouts name as their `preview`, written beside them.
-const LAYOUT_PREVIEWS: &[(&str, &str)] = &[("win98.svg", include_str!("../defaults/layouts/win98.svg"))];
+// The shipped layouts (defaults/layouts/*.json, LAYOUTS; `main` first, Herdr's
+// window: spaces sidebar, tab bar) and the pictures they name as their
+// `preview` (defaults/layouts/*.svg, LAYOUT_PREVIEWS), written beside them.
+include!(concat!(env!("OUT_DIR"), "/shipped_layouts.rs"));
 
 pub fn shipped_layouts() -> Vec<&'static str> {
     LAYOUTS.iter().map(|(n, _)| *n).collect()

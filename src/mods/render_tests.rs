@@ -254,9 +254,10 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                     let path = first.as_str().unwrap().trim_start_matches("/fixture/app/mods/");
                     Some(DEFAULT_MODS.iter().find(|(p, _)| *p == path).map_or(Value::Null, |(_, b)| json!(String::from_utf8_lossy(b))))
                 }
+                // A shipped layout (the palette and Settings read their titles), in any app folder a test gives.
                 "readTextFile" => first
                     .as_str()
-                    .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
+                    .and_then(|p| p.rsplit_once("/layouts/").map(|(_, n)| n))
                     .and_then(|p| p.strip_suffix(".json"))
                     .filter(|n| crate::window::shipped_layouts().contains(n))
                     .map(|_| json!("{}")),
