@@ -240,6 +240,12 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "readTextFile" if first == "/fixture/.claude.json" => Some(Value::Null),
                 // QUOTERM: the New menu and Settings read the accounts registry; none added.
                 "readTextFile" if first == "/fixture/app/accounts.json" => Some(Value::Null),
+                // QUOTERM: the office reads its map and packs (the person's folder, then the plugin's own): none here.
+                "readTextFile"
+                    if first.as_str().is_some_and(|p| p.starts_with("/fixture/app/office/") || p.starts_with("/fixture/app/mods/office/office/")) =>
+                {
+                    Some(Value::Null)
+                }
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
@@ -254,10 +260,12 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "qc" | "hc" if first == json!(["machine", "add", "host", "--json"]) => {
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
                 }
-                // QUOTERM: the mail mod reads the owner's mailbox: one agent's question waits.
-                "qc" | "hc" if first == json!(["mail", "ls", "--mailbox", "owner", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
+                // QUOTERM: the mail mod reads the owner's mailbox (the bar, every mailbox: `--all`): one agent's question waits.
+                "qc" | "hc" if first == json!(["mail", "ls", "--mailbox", "owner", "--json"]) || first == json!(["mail", "ls", "--all", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
                     "{\"messages\":[{\"id\":\"m1\",\"thread\":\"th1\",\"from\":\"t1\",\"to\":\"owner\",\"text\":\"Ready to tag?\",\"state\":\"delivered\",\"attempts\":0,\"created_ms\":1700000000000}],\"threads\":[{\"id\":\"th1\",\"labels\":{\"card\":\"12\"},\"created_ms\":1700000000000}]}"})),
                 "qc" | "hc" if first.get(0) == Some(&json!("mail")) && first.get(1) == Some(&json!("ack")) => Some(json!({"code":0,"stdout":"{\"messages\":[]}","stderr":""})),
+                // QUOTERM: the office lists the core's bots: none here.
+                "qc" | "hc" if first == json!(["bots", "--json"]) => Some(json!({"code":0,"stdout":"{\"bots\":[]}","stderr":""})),
                 // QUOTERM: the items mod lists the owner's items: one agent's question waits.
                 "qc" | "hc" if first == json!(["item", "ls", "--json"]) => Some(json!({"code":0,"stderr":"","stdout":
                     "{\"items\":[{\"id\":\"i1\",\"title\":\"Release 1.4\",\"status\":\"needs-you\",\"note\":null,\"agent\":{\"address\":\"t1\",\"name\":\"release\",\"live\":true,\"bot\":null},\"version\":3,\"open_questions\":1,\"links\":0,\"returned\":false,\"created_ms\":1700000000000,\"updated_ms\":1700000000000,\"closed_ms\":null,\"last_event\":{\"id\":\"e2\",\"kind\":\"ask\",\"by\":\"t1\",\"at_ms\":1700000000000,\"text\":\"Merge without the review?\"}}]}"})),
@@ -1696,7 +1704,7 @@ fn shipped_layouts_and_keys() {
         layouts.insert(path.file_stem().unwrap().to_str().unwrap().to_owned());
     }
     assert_eq!(layouts, crate::window::shipped_layouts().into_iter().map(str::to_owned).collect());
-    let mod_commands = ["ribbon.next"];
+    let mod_commands = ["ribbon.next", "office.legend"];
     for text in [
         include_str!("../../defaults/keys.json"),
         include_str!("../../defaults/keys.macos.json"),

@@ -184,12 +184,35 @@
                           "place": "right"
                         }
                       }
+                    },
+                    {
+                      "id": "office-panel",
+                      "type": "block",
+                      "content": {
+                        "mod": "office",
+                        "props": {
+                          "place": "right"
+                        }
+                      }
                     }
                   ]
                 }
               ]
             }
           ]
+        },
+        {
+          "id": "office",
+          "type": "block",
+          "size": {
+            "px": 160
+          },
+          "content": {
+            "mod": "office",
+            "props": {
+              "place": "bottom"
+            }
+          }
         },
         {
           "id": "status",

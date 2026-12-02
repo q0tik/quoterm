@@ -1,0 +1,198 @@
+// The office mod with Pixel Office's own renderer (plugin/office.js) running in
+// node on stand-ins of Quoterm: it starts on the shipped map, shows the
+// people Quoterm has, opens terminals, the legend, someone's look, keeps the
+// plugin's storage in shared state, starts again when the person's office
+// files change, and stops while it isn't on screen.
+process.env.TZ = "UTC";
+import "./stubs/hooks.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { byId, calls, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
+
+const { default: Office } = await import("../../../defaults/mods/office/main.js");
+const { STORE } = await import("../../../defaults/mods/office/lib/orca.js");
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A context whose sleeps are short real ones: the plugin's loop runs, the test goes on. */
+function liveCx() {
+  const cx = { tasks: [], notified: 0, timers: [], stopped: 0 };
+  cx.spawn = (run) => {
+    cx.tasks.push(Promise.resolve().then(() => run(cx)).catch((e) => (cx.error = e)));
+  };
+  cx.notify = () => (cx.notified += 1);
+  cx.sleep = (ms) => wait(Math.min(ms, 2));
+  cx.timer = { every: (ms, run) => cx.timers.push([ms, run]), after: () => {} };
+  cx.focus_handle = () => ({ focus() {} });
+  cx.stop_propagation = () => (cx.stopped += 1);
+  return cx;
+}
+
+const AGENTS = [{ address: "t1", status: "working", app: "claude", space: "s1", pane: "p1", since: 0 }, { address: "t2", status: "idle", app: "codex", space: "s2", pane: "p2", pane_name: "release", since: 0 }];
+
+/** The office in a window (the shipped map), its people: bot cto (t1) and agent t2. */
+async function open(props = { overlay: "o1" }, before = () => {}) {
+  resetHost();
+  before();
+  host.props = props;
+  host.layout = { id: "root", children: [] };
+  host.spaces = [{ id: "s1", active: true }, { id: "s2", active: false }];
+  host.agents = AGENTS;
+  host.terminals = [{ address: "t1", state: "live", labels: { bot: "cto", kind: "direct" }, name: "cto" }, { address: "t2", state: "live", name: "release" }];
+  host.hc = async (args) => (args[0] === "bots" ? { code: 0, stdout: JSON.stringify({ bots: [{ id: "cto", name: "[CTO] Kolyamba" }] }), stderr: "" } : { code: 0, stdout: '{"items":[]}', stderr: "" });
+  const cx = liveCx();
+  const view = new Office();
+  view.init(null, cx);
+  view.screen.width = 1600;
+  view.screen.height = 1000;
+  view.shim.resized();
+  for (let i = 0; i < 200 && !view.office; i += 1) await wait(5);
+  await view.office.starting;
+  await wait(20);
+  return { view, cx, tick: async () => { for (const [, run] of cx.timers) run(cx); await wait(20); } };
+}
+
+const close = (s) => s.view.close();
+
+test("it starts on the shipped map and shows the people of the space it is in", async () => {
+  const s = await open();
+  try {
+    assert.equal(s.view.error, null);
+    assert.equal(s.view.office.ui.notice, null, "no notice: the map and packs loaded");
+    assert.ok(host.reads.includes("/home/me/.config/quoterm/office/map.json"), "the person's folder first");
+    assert.ok(host.reads.includes("/home/me/.config/quoterm/mods/office/office/map.json"), "then the plugin's own");
+    await s.tick();
+    assert.deepEqual(s.view.office.keys().sort(), ["cto"], "t2 is in another space");
+    host.shared["quoterm.office"] = { spaces: "all" };
+    await s.tick();
+    assert.deepEqual(s.view.office.keys().sort(), ["cto", "t2"], "Settings → Office: every space, at once");
+    const hud = s.view.office.ui.hud.rows.flat().map((x) => x.text).join("");
+    assert.match(hud, /ботов: 2/);
+    const tree = nodeOf(s.view.render(s.cx));
+    assert.ok(calls(tree, "child").some(({ args }) => args[0]?.kind === "canvas"), "the office's canvas");
+    assert.ok(texts(tree).includes("Легенда"), "the plugin's toolbar");
+  } finally {
+    await close(s);
+  }
+});
+
+test("a click on someone opens their terminal; a bot without one, its card", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    s.view.shim.env.clicked("cto");
+    assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p1" }]);
+    assert.equal(await s.view.office.panelClick("open", {}), undefined);
+    host.terminals = [];
+    host.agents = [];
+    await s.tick();
+    s.view.shim.env.clicked("cto");
+    assert.deepEqual(host.overlays.at(-1).props, { bot: "cto", tab: "settings" });
+  } finally {
+    await close(s);
+  }
+});
+
+test("the legend and the journal open by command (Cmd-Alt-L is office.legend) and draw as panels", async () => {
+  const s = await open();
+  try {
+    s.view.command("legend", s.cx);
+    assert.ok(s.view.office.ui.legend);
+    const tree = nodeOf(s.view.render(s.cx));
+    assert.ok(byId(tree, "legend"));
+    assert.ok(texts(tree).some((t) => t.includes("Кабинет CEO")));
+    s.view.command("legend", s.cx);
+    assert.ok(s.view.office.ui.legend, "the same command again at once (sent to two copies) acts once");
+    await wait(200);
+    s.view.command("legend", s.cx);
+    assert.equal(s.view.office.ui.legend, null);
+    s.view.command("journal", s.cx);
+    assert.ok(byId(nodeOf(s.view.render(s.cx)), "journal"));
+  } finally {
+    await close(s);
+  }
+});
+
+test("Office look: the window opens on the bot's appearance editor; a choice is kept in shared state", async () => {
+  const s = await open({ overlay: "o1", look: "bot:cto" });
+  try {
+    await s.tick();
+    for (let i = 0; i < 50 && s.view.office.ui.panel?.kind !== "appearance"; i += 1) await wait(5);
+    const panel = s.view.office.ui.panel;
+    assert.equal(panel.kind, "appearance");
+    assert.equal(panel.key, "cto", "props.look bot:cto is the plugin's desk cto");
+    await s.view.office.panelClick("set", { field: "accessory", value: panel.accessory.at(-1).value });
+    await wait(10);
+    assert.ok(host.shared[STORE]?.["appearance:cto"], "the look is in the plugin's storage (its key), in shared state");
+    s.view.afterTurn(s.cx);
+    assert.equal(s.view.plateKey, "cto", "the plate field follows the editor");
+    assert.ok(byId(nodeOf(s.view.render(s.cx)), "side-panel"));
+  } finally {
+    await close(s);
+  }
+});
+
+test("a change in ~/.config/quoterm/office starts the office again on it", async () => {
+  const s = await open();
+  try {
+    const before = s.view.shim;
+    host.files["/home/me/.config/quoterm/office/map.json"] = null;
+    const w = host.watches.find((x) => x.path === "/home/me/.config/quoterm/office");
+    assert.ok(w, "it watches the person's office folder");
+    w.fire(["/home/me/.config/quoterm/office/map.json"]);
+    for (let i = 0; i < 100 && s.view.shim === before; i += 1) await wait(5);
+    assert.notEqual(s.view.shim, before, "a new copy of the office");
+    assert.equal(before.previews.size, 0, "the old one let go");
+  } finally {
+    await close(s);
+  }
+});
+
+test("~/.config/quoterm/office made after the start: the office starts again on what was put in it", async () => {
+  const s = await open(undefined, () => (host.watchReject = true));
+  try {
+    const before = s.view.shim;
+    host.files["/home/me/.config/quoterm/office/map.json"] = '{"name":"Mine"}';
+    host.watchReject = false;
+    for (let i = 0; i < 200 && s.view.shim === before; i += 1) await wait(5);
+    assert.notEqual(s.view.shim, before, "no change event needed: the folder's coming is the change");
+    assert.ok(host.watches.some((w) => w.path === "/home/me/.config/quoterm/office"), "and it is watched from then on");
+  } finally {
+    await close(s);
+  }
+});
+
+test("hidden (the window, or the tab's panel closed): the plugin hears it and the core isn't asked", async () => {
+  const s = await open({ place: "right" });
+  try {
+    host.window = { visible: false };
+    const asked = host.hcs.length;
+    await s.tick();
+    assert.equal(s.view.shim.env.document.visibilityState, "hidden");
+    assert.equal(host.hcs.length, asked);
+  } finally {
+    await close(s);
+  }
+});
+
+test("the wheel pans, Cmd+wheel and a pinch zoom: GPUI's events as the browser's to the plugin", async () => {
+  const s = await open();
+  try {
+    const zoom = () => Number(texts(nodeOf(s.view.render(s.cx))).find((t) => /^\d+(\.\d+)?×$/.test(t))?.slice(0, -1));
+    const at = { local_position: { x: 800, y: 500 } };
+    const start = zoom();
+    assert.ok(start > 0, "the zoom label");
+    for (let i = 0; i < 3; i += 1) s.view.wheel({ ...at, delta: { x: 0, y: -120 }, modifiers: {} });
+    await wait(30);
+    assert.equal(zoom(), start, "a plain wheel pans");
+    for (let i = 0; i < 3; i += 1) s.view.wheel({ ...at, delta: { x: 0, y: 120 }, modifiers: { platform: true } });
+    await wait(30);
+    const zoomedIn = zoom();
+    assert.ok(zoomedIn > start, `Cmd+wheel up zooms in: ${start} → ${zoomedIn}`);
+    for (let i = 0; i < 3; i += 1) s.view.pinch({ ...at, delta: -0.5 });
+    await wait(30);
+    assert.ok(zoom() < zoomedIn, "fingers together zoom out");
+  } finally {
+    await close(s);
+  }
+});

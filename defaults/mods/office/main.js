@@ -1,0 +1,522 @@
+// The office (Quoterm): the person's bots and agents as little people in
+// Pixel Office, Orca's pixel-art office (plugin/office.js: its renderer and
+// engine, unchanged, MIT: plugin/LICENSE). Quoterm draws it on a canvas
+// (gpui-kit `canvas`); lib/shim.js is the little of a browser it expects,
+// lib/orca.js the Orca plugin API it talks to, served from Quoterm's
+// terminals, agents, bots, items and letters (lib/people.js, lib/adapter.js),
+// and lib/panels.js its overlays (HUD, toolbars, tooltip, legend, journal,
+// side panel) as Quoterm elements.
+//
+// Three copies, one office: the strip above the status bar (props {place:
+// "bottom"}, block `office`), a tab in the right panel ({place: "right"},
+// block `office-panel`) and a window (`mod.open {name: "office"}`).
+// Settings → Office (shared "quoterm.office", lib/place.js) says which of the
+// first two shows. Nothing moves and nothing is asked of the core while a
+// copy isn't on screen. The office's files (map.json, skins/, animals/,
+// agents.json) are the person's `~/.config/quoterm/office/` when there, else
+// the plugin's own (office/); a change there starts the office again.
+import { View, div, Canvas, canvas } from "gpui-kit";
+import { InputState, h_flex } from "gpui-base";
+import { agents, appHome, checking, closeOverlay, layout, nextCommand, openOverlay, props, readTextFile, run, settings, setShared, shared, spaces, terminals, watchFolder, window as appWindow } from "herdr";
+import { startOffice, iconFor, NO_AGENT } from "./plugin/office.js";
+import { makeShim } from "./lib/shim.js";
+import { makeOrca, STORE } from "./lib/orca.js";
+import { deskKey } from "./lib/adapter.js";
+import { makeBadges, overlays, showPreviews } from "./lib/panels.js";
+import { MAIL_LETTERS, people } from "./lib/people.js";
+import * as core from "./lib/core.js";
+import * as feed from "./lib/feed.js";
+import { BOTTOM, FOLDED, OPEN, PREF, folded, onScreen, placeCommands, pref } from "./lib/place.js";
+
+/** How often the office asks the core for bots and items (the mail bar's pace, a bit slower). */
+export const POLL_MS = 5000;
+/** How often a copy on screen looks at the terminals, agents and letters it shows. */
+export const LOOK_MS = 1000;
+/** How often to look again for ~/.config/quoterm/office while it isn't there. */
+const MISSING_MS = 2000;
+/** A file the office reads: a path under its folder, nothing above it. */
+const FILE = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/i;
+/** GPUI's key names as the browser's. */
+const KEYS = { escape: "Escape", left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown" };
+
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Where the bots panel's copy listens for `bots.card-<id>` now, if anywhere. */
+function botsListening(root) {
+  const b = shared("quoterm.bots");
+  if (b?.enabled === false) return false;
+  if (b?.place === "right") {
+    const panel = find(root, "panel");
+    return Boolean(find(root, "bots-panel") && panel && !panel.hidden && find(root, "panel-body")?.active === "bots-panel");
+  }
+  const left = find(root, "bots");
+  return Boolean(left && !left.hidden);
+}
+
+/** Every copy of the office loaded now (module code is shared by a build's copies). */
+const copies = new Set();
+/** The last command handed on, so one sent to several shown copies acts once. */
+let lastCommand = { c: null, at: 0 };
+
+/** The copy a command acts on: the window when one is open, else the copy on screen. */
+function target() {
+  const live = [...copies].filter((x) => x.office && x.placed());
+  return live.find((x) => x.place === "window") ?? live[0] ?? null;
+}
+
+export default class Office extends View {
+  init(_p, cx) {
+    const p = props() ?? {};
+    this.overlay = p.overlay ?? null;
+    this.place = this.overlay ? "window" : p.place === "bottom" ? "bottom" : "right";
+    // «Office look» (the bot card): this window opens on someone's appearance editor.
+    this.look = typeof p.look === "string" ? p.look : null;
+    Object.assign(this, { bots: null, items: [], polling: false, dirty: false, visible: appWindow()?.visible !== false, applied: null, office: null, shim: null, data: null, error: null, closed: false, plateKey: null, settingPlate: false });
+    this.screen = Canvas.screen();
+    this.badges = makeBadges(iconFor, NO_AGENT, Canvas);
+    if (checking()) return;
+    this.focus = cx.focus_handle?.() ?? null;
+    // «Табличка на столе»: one field, kept while the editor is open (InputState only here or in handlers).
+    this.plate = InputState.new({ placeholder: "" });
+    this.plate.on("change", () => {
+      if (!this.settingPlate) this.office?.plateInput(this.plate.value());
+    });
+    copies.add(this);
+    this.start(cx);
+    cx.timer.every(LOOK_MS, (next) => this.tick(next));
+    cx.spawn(async (next) => {
+      for (;;) this.command(await nextCommand(), next);
+    });
+    this.watch(cx);
+  }
+
+  /** A fresh copy of the plugin's office (on start, and when its files change). */
+  start(cx) {
+    this.shim?.stop();
+    const data = makeOrca({ shared, setShared, open: (who) => this.openPerson(who) });
+    const shim = makeShim({
+      screen: this.screen,
+      dpr: () => this.dpr(),
+      shown: () => this.live(),
+      orca: data.orca,
+      readFile: (name) => this.readFile(name),
+      changed: () => {
+        this.dirty = true;
+      },
+      clicked: (key) => {
+        const who = data.find(String(key).replace(/^w:/, ""));
+        if (who) this.openPerson(who);
+      },
+    });
+    Object.assign(this, { data, shim, office: null, error: null, plateKey: null });
+    this.feedData();
+    startOffice(shim.env).then(
+      (o) => {
+        if (this.shim !== shim) return;
+        this.office = o;
+        this.dirty = true;
+        if (this.look) o.starting.then(() => this.shim === shim && o.openLook(deskKey(this.look)));
+      },
+      (error) => {
+        this.error = String(error?.message ?? error);
+        this.dirty = true;
+      },
+    );
+    this.runShim(cx);
+  }
+
+  /** The plugin's loop on this copy's tasks. */
+  runShim(cx) {
+    const shim = this.shim;
+    cx.spawn((next) => shim.run(next, (c) => this.afterTurn(c)));
+  }
+
+  async close() {
+    copies.delete(this);
+    this.closed = true;
+    this.shim?.stop();
+    this.badges.release();
+    this.screen.release();
+  }
+
+  /** Device pixels per CSS pixel of the plugin: the display's scale times the app's zoom. */
+  dpr() {
+    return (this.screen.scale || 1) * this.zoom();
+  }
+
+  zoom() {
+    const z = Number(settings()?.zoom);
+    return z > 0 ? z : 1;
+  }
+
+  /** An office file: the person's folder first, else the plugin's own. */
+  async readFile(name) {
+    if (!FILE.test(name) || name.split("/").includes("..")) return null;
+    const own = await readTextFile(`${appHome()}/office/${name}`).catch(() => null);
+    if (own !== null) return own;
+    return readTextFile(`${appHome()}/mods/office/office/${name}`).catch(() => null);
+  }
+
+  /** `~/.config/quoterm/office/` changed (or appeared): the office starts again on it. */
+  watch(cx) {
+    const dir = `${appHome()}/office`;
+    cx.spawn(async (next) => {
+      let missing = false;
+      while (!this.closed) {
+        const w = watchFolder(dir);
+        if (missing) {
+          // The folder wasn't there: a watch that holds now means it came, with what was put in it.
+          const holds = await Promise.race([w.then(() => true, () => false), next.sleep(500).then(() => true)]);
+          if (!holds) {
+            await next.sleep(MISSING_MS);
+            continue;
+          }
+          missing = false;
+          await next.sleep(250);
+          if (this.closed) return w.cancel?.();
+          this.start(next);
+          next.notify();
+        }
+        let changed;
+        try {
+          changed = await w;
+        } catch {
+          missing = true;
+          await next.sleep(MISSING_MS);
+          continue;
+        }
+        if (this.closed) return w.cancel?.();
+        if (changed.length) {
+          // A save is often several writes: let them land.
+          await next.sleep(250);
+          this.start(next);
+          next.notify();
+        }
+      }
+    });
+  }
+
+  /** Whether this copy is the one the person sees now, with the window up. */
+  live() {
+    return appWindow()?.visible !== false && this.placed();
+  }
+
+  /** Whether this copy is the one in its place now (Settings → Office, the layout), the window aside. */
+  placed() {
+    if (this.place === "window") return true;
+    const p = pref(shared(PREF));
+    if (!(p.enabled && p.place === this.place)) return false;
+    const root = layout();
+    if (!onScreen(root, this.place)) return false;
+    return !(this.place === "bottom" && folded(root));
+  }
+
+  /** Every LOOK_MS while on screen: who is there (and the core's bots and items every POLL_MS). */
+  tick(cx) {
+    const visible = appWindow()?.visible !== false;
+    if (visible !== this.visible) {
+      this.visible = visible;
+      cx.notify();
+    }
+    this.shim?.checkVisible();
+    if (this.shim?.stalled()) {
+      console.warn("office: a turn of the plugin's loop ran past its time and was cut; the loop goes on");
+      this.runShim(cx);
+    }
+    if (!this.live()) return;
+    this.data?.storeChanged(shared(STORE));
+    this.feedData();
+    if (this.polling) return;
+    this.polling = true;
+    cx.spawn(async (next) => {
+      try {
+        // One look for every copy on screen (the strip and the window): lib/feed.js.
+        const f = await feed.refresh(Date.now(), POLL_MS - 500, async () => {
+          const [bots, items] = await Promise.all([core.bots(), core.items()]);
+          return { bots, items };
+        });
+        Object.assign(this, { bots: f.bots, items: f.items });
+        this.feedData();
+      } finally {
+        this.polling = false;
+      }
+      next.notify();
+    });
+  }
+
+  /** The people, items and letters, in the plugin's shapes (lib/orca.js posts what changed). */
+  feedData() {
+    if (!this.data) return;
+    const p = pref(shared(PREF));
+    const space = spaces().find((x) => x.active)?.id ?? null;
+    const list = agents();
+    const everyone = people({ terminals: terminals(), agents: list, activeSpace: space, bots: this.bots, items: this.items, prefs: p });
+    this.data.update({ everyone, agents: list, items: this.items, letters: shared(MAIL_LETTERS)?.letters ?? null });
+  }
+
+  /** After each turn of the plugin's timers: its panels changed, so they draw again. */
+  afterTurn(cx) {
+    if (!this.dirty) return;
+    this.dirty = false;
+    const panel = this.office?.ui.panel;
+    // The plate field follows whose look is open.
+    const key = panel?.kind === "appearance" && panel.plate ? panel.key : null;
+    if (key !== this.plateKey) {
+      this.plateKey = key;
+      this.settingPlate = true;
+      this.plate?.set_value(key ? panel.plate.value ?? "" : "");
+      this.settingPlate = false;
+    }
+    if (this.shim) showPreviews(this.shim.previews);
+    cx.notify();
+  }
+
+  // Once per start and per change of the choice, the layout follows it (as the bots panel does).
+  follow() {
+    if (this.place !== "bottom") return;
+    const choice = shared(PREF);
+    const key = JSON.stringify(choice ?? null);
+    if (key === this.applied) return;
+    this.applied = key;
+    for (const [name, args] of placeCommands(layout(), choice)) run(name, args);
+  }
+
+  // ---- commands and clicks
+
+  /** `office.<command>` (keys, the palette, `herdr-app do`): the app hands it to
+   *  every copy it shows, which may not be the one the person looks at (the
+   *  tab's copy while the window is open), so it goes on to that one, once. */
+  command(c, cx) {
+    if (c === "reload") return this.start(cx);
+    const now = Date.now();
+    if (lastCommand.c === c && now - lastCommand.at < 150) return;
+    lastCommand = { c, at: now };
+    const to = target() ?? this;
+    to.act(c, to === this ? cx : null);
+  }
+
+  act(c, cx) {
+    const o = this.office;
+    if (c === "fold" || c === "unfold") return this.fold(c === "unfold");
+    if (c.startsWith("look-")) return this.openLook(c.slice("look-".length));
+    if (c.startsWith("open-")) {
+      const who = this.data?.find(c.slice("open-".length));
+      return who && this.openPerson(who);
+    }
+    // The rest acts on the office the person sees.
+    if (!o || !this.placed()) return;
+    if (c === "legend") o.toggleLegend();
+    else if (c === "journal") o.toggleJournal();
+    else if (c === "fit") o.fit();
+    else if (c === "zoom-in") o.zoomBy(1);
+    else if (c === "zoom-out") o.zoomBy(-1);
+    else if (c === "decor" || c === "life" || c === "theme" || c === "follow" || c === "overflow") this.toolbar(c);
+    else if (c.startsWith("hour-")) {
+      // Shows the office at another hour of the day (`hour-22`), `hour-now` back to the clock.
+      const h = Number(c.slice("hour-".length));
+      globalThis.__pixelOfficeHour = Number.isInteger(h) && h >= 0 && h < 24 ? h : undefined;
+      o.invalidate();
+    } else if (c.startsWith("click-") || c.startsWith("hover-")) {
+      // A click or the pointer at x,y (the office's px): what a mouse does, for checks without one.
+      const [x, y] = c.slice(6).split(",").map(Number);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const at = { clientX: x, clientY: y, button: 0, pointerId: 1, preventDefault() {} };
+      this.shim.input("pointermove", { ...at, type: "pointermove" });
+      if (c.startsWith("click-")) {
+        this.shim.input("pointerdown", { ...at, type: "pointerdown" });
+        this.shim.input("pointerup", { ...at, type: "pointerup" });
+      }
+    } else if (c.startsWith("key-")) {
+      // A key the office hears (`key-f`, `key-escape`), with Shift as `key-shift-d`.
+      const shift = c.startsWith("key-shift-");
+      const k = c.slice(shift ? 10 : 4);
+      this.shim.key({ key: KEYS[k] ?? (shift ? k.toUpperCase() : k), shiftKey: shift, preventDefault() {} });
+    }
+    else if (c.startsWith("act-")) {
+      // A panel's button by its action (`act-appearance`, `act-pin`…), for checks without a mouse.
+      const [action, json] = c.slice(4).split(":");
+      let data = {};
+      try {
+        data = json ? JSON.parse(decodeURIComponent(json)) : {};
+      } catch {
+        return;
+      }
+      void o.panelClick(action, data);
+    }
+    this.dirty = true;
+    cx?.notify?.();
+  }
+
+  /** A toolbar button of the plugin's, by what it does. */
+  toolbar(what) {
+    const word = { decor: "Оформление", life: "Жизнь", theme: "Тема", follow: "Следить", overflow: "Без стола" }[what];
+    const b = [...this.office.ui.top.items, ...this.office.ui.controls.items].find((x) => x.textContent.includes(word));
+    b?.click();
+  }
+
+  /** «Office look»: the office's window, opened on someone's appearance editor
+   *  (a bot: `bot:<id>` or its id; anyone else by key). */
+  openLook(key) {
+    const k = key.startsWith("bot:") || terminals().some((t) => t.address === key) ? key : `bot:${key}`;
+    openOverlay({ mod: "office", kind: "window", key: "office-look", width: 0.9, height: 0.9, props: { look: k } });
+  }
+
+  /** Someone's terminal; a bot with none running, its card. */
+  openPerson(p, cx) {
+    if (p.pane) run("pane.focus", { pane: p.pane });
+    else if (p.address) run("terminal.peek", { terminal: p.address });
+    else if (p.bot) this.openCard(p.bot, cx);
+    else return false;
+    return true;
+  }
+
+  openCard(id, cx) {
+    if (botsListening(layout())) return run(`bots.card-${id}`);
+    // The bots panel isn't there to open it: the card's own window.
+    const spec = { mod: "bots", kind: "window", key: "bot-card", width: 900, height: 0.9, props: { bot: id, tab: "settings" } };
+    if (this.card) {
+      closeOverlay(this.card);
+      this.card = null;
+      cx?.spawn?.(async (next) => {
+        await next.sleep(150);
+        this.card = openOverlay(spec);
+      });
+    } else this.card = openOverlay(spec);
+  }
+
+  fold(open) {
+    run("layout.resize", { id: BOTTOM, px: open ? OPEN : FOLDED });
+  }
+
+  // ---- input, as the browser hands it to the plugin's canvas
+
+  /** A pointer event at the office's px (the app's zoom taken out). */
+  pointer(type, e) {
+    if (!this.shim) return;
+    const k = this.zoom();
+    const p = e?.local_position ?? e?.position ?? { x: 0, y: 0 };
+    const m = e?.modifiers ?? {};
+    this.shim.input(type, { type, clientX: p.x / k, clientY: p.y / k, button: 0, pointerId: 1, shiftKey: Boolean(m.shift), ctrlKey: Boolean(m.control), metaKey: Boolean(m.platform), altKey: Boolean(m.alt), preventDefault() {} });
+  }
+
+  wheel(e) {
+    const k = this.zoom();
+    const p = e.local_position ?? e.position ?? { x: 0, y: 0 };
+    const m = e.modifiers ?? {};
+    // GPUI's delta follows the fingers (down: positive); the browser's deltaY scrolls the page (down: positive).
+    this.shim?.input("wheel", { type: "wheel", clientX: p.x / k, clientY: p.y / k, deltaX: -(e.delta?.x ?? 0) / k, deltaY: -(e.delta?.y ?? 0) / k, deltaMode: 0, ctrlKey: Boolean(m.control), metaKey: Boolean(m.platform), shiftKey: Boolean(m.shift), preventDefault() {} });
+  }
+
+  pinch(e) {
+    const k = this.zoom();
+    const p = e.local_position ?? e.position ?? { x: 0, y: 0 };
+    // A browser hands a pinch over as a ctrl+wheel: fingers apart (delta > 0) is a negative deltaY.
+    this.shim?.input("wheel", { type: "wheel", clientX: p.x / k, clientY: p.y / k, deltaX: 0, deltaY: -(e.delta ?? 0) * 100, deltaMode: 0, ctrlKey: true, metaKey: false, preventDefault() {} });
+  }
+
+  key(e, cx) {
+    if (!this.shim || e.modifiers?.platform) return;
+    const m = e.modifiers ?? {};
+    const raw = String(e.key ?? "");
+    const key = KEYS[raw] ?? (raw.length === 1 ? (m.shift ? (e.key_char ?? raw.toUpperCase()) : raw) : raw);
+    const ui = this.office?.ui;
+    const busy = Boolean(ui?.panel || ui?.pinBanner);
+    let used = false;
+    this.shim.key({ key, shiftKey: Boolean(m.shift), ctrlKey: Boolean(m.control), altKey: Boolean(m.alt), metaKey: false, preventDefault() { used = true; } });
+    // Esc closes the office's own panel first; with none open it goes on (and closes the window).
+    if (used || (key === "Escape" && busy) || (m.shift && /^d$/i.test(raw))) cx.stop_propagation();
+  }
+
+  // ---- the picture
+
+  render(cx) {
+    if (!checking()) this.follow();
+    const o = this.office;
+    const P = o?.palette;
+    if (this.place === "bottom" && folded(layout())) return this.bar(P);
+    let root = div()
+      .id("office-root")
+      .size_full()
+      .relative()
+      .overflow_hidden()
+      .bg(P?.floor ?? "#1b1d22")
+      .when(this.shim?.cursor === "pointer", (el) => el.cursor_pointer())
+      .when(this.shim?.cursor === "grabbing", (el) => el.cursor_grabbing())
+      .when(this.shim?.cursor !== "pointer" && this.shim?.cursor !== "grabbing", (el) => el.cursor_grab())
+      .child(canvas(this.screen).size_full().on_size_change(() => this.shim?.resized()))
+      .on_mouse_down("left", (e) => {
+        this.focus?.focus();
+        this.pointer("pointerdown", e);
+      })
+      .on_mouse_up("left", (e) => this.pointer("pointerup", e))
+      .on_mouse_move((e) => {
+        // Let go outside the office: the drag ends as the browser's pointer capture would end it.
+        if (e.pressed_button !== "left" && this.dragging) this.pointer("pointercancel", e);
+        this.dragging = e.pressed_button === "left";
+        this.pointer("pointermove", e);
+      })
+      .on_hover((on) => {
+        if (!on) this.pointer("pointerleave", null);
+      })
+      .on_scroll_wheel((e) => this.wheel(e))
+      .on_pinch((e) => this.pinch(e));
+    if (this.focus) root = root.track_focus(this.focus).on_key_down((e, c) => this.key(e, c));
+    if (o && this.shim) root = root.children(overlays(o, { previews: this.shim.previews, plate: this.plate, badges: this.badges }));
+    if (this.error) root = root.child(div().absolute().top(10).left(10).px(10).py(6).rounded(6).bg("#000000cc").text_color("#ffb4a8").text_size(12).child(`Офис не открылся: ${this.error}`));
+    // ⤢ the office on the whole screen (the tab, the strip); ⤡ closes that window; ▾ folds the strip.
+    if (!o?.ui.panel && !o?.ui.debug) root = root.child(h_flex().absolute().top(10).right(10).gap(4).children(this.tools(P)));
+    return root;
+  }
+
+  tools(P) {
+    const tool = (id, glyph, tip, onClick) =>
+      div()
+        .id(id)
+        .size(26)
+        .rounded(4)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(13)
+        .bg(P?.tag ?? "#2b2f37")
+        .text_color(P?.tagText ?? "#e8e9eb")
+        .cursor_pointer()
+        .tooltip(tip)
+        .on_mouse_down("left", (_e, c) => c.stop_propagation())
+        .on_click((_e, c) => {
+          c.stop_propagation();
+          onClick();
+        })
+        .child(glyph);
+    const out = [];
+    if (this.place !== "window") out.push(tool("office-expand", "⤢", "Офис на весь экран (Cmd-Shift-O)", () => run("mod.open", { name: "office" })));
+    if (this.place === "window" && this.overlay) out.push(tool("office-shrink", "⤡", "Закрыть", () => closeOverlay(this.overlay)));
+    if (this.place === "bottom") out.push(tool("office-fold", "▾", "Свернуть офис", () => this.fold(false)));
+    return out;
+  }
+
+  /** The folded strip: a bar that unfolds it. */
+  bar(P) {
+    return h_flex()
+      .id("office-bar")
+      .size_full()
+      .px(10)
+      .gap(8)
+      .items_center()
+      .bg(P?.labelBack ?? "#1b1d22")
+      .text_color(P?.tagText ?? "#e8e9eb")
+      .text_size(12)
+      .cursor_pointer()
+      .on_click(() => this.fold(true))
+      .child(div().child("▴"))
+      .child(div().child("Office"));
+  }
+}
+

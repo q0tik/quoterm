@@ -1,0 +1,1831 @@
+{
+  "format": 1,
+  "id": "creatures",
+  "name": "Звери, птицы и рептилии",
+  "author": "Pixel Office contributors",
+  "license": "MIT",
+  "description": "Пёс, мышь, лев, тигр, обезьянка, ёжик, коала, барашек, сова, пингвин, утка, ящерица, крокодил и черепаха.",
+  "characters": [
+    {
+      "id": "dog",
+      "name": "Пёс",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "beagle",
+          "name": "Гончая",
+          "colors": {
+            "fur": "#c98a4a",
+            "furDark": "#7a4a26",
+            "belly": "#f4ecdc"
+          }
+        },
+        {
+          "id": "dalmatian",
+          "name": "Пятнистый",
+          "colors": {
+            "fur": "#f2f0ec",
+            "furDark": "#2c2a30",
+            "belly": "#ffffff"
+          }
+        },
+        {
+          "id": "black",
+          "name": "Чёрный",
+          "colors": {
+            "fur": "#36323a",
+            "furDark": "#1d1b20",
+            "belly": "#bfb6ad"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "n": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "............",
+          ".d.ffffff.d.",
+          ".dffffffffd.",
+          ".dffffffffd.",
+          ".dffeffeffd.",
+          ".dfwewwewfd.",
+          ".dfwwnnwwfd.",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "............",
+          ".d.ffffff.d.",
+          ".dffffffffd.",
+          ".dffffffffd.",
+          ".dffffffffd.",
+          ".dffffffffd.",
+          ".dffffffffd.",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffewwn",
+          "...ffffffwww",
+          "...ffffffwww",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "............",
+          ".d.ffffff.d.",
+          ".dffffffffd.",
+          ".dffffffffd.",
+          ".dffffffffd.",
+          ".dfeewweefd.",
+          ".dfwwnnwwfd.",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ]
+      },
+      "mini": [
+        "..........",
+        "..........",
+        "d.ffffff.d",
+        "dffeffeffd",
+        ".fwwnnwwf.",
+        ".fwwwwwwf.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 15,
+          "rows": [
+            "..ff",
+            ".ff.",
+            "ff..",
+            "f...",
+            "f..."
+          ]
+        },
+        "back": {
+          "x": 7,
+          "y": 19,
+          "rows": [
+            "ff",
+            "ff",
+            ".f",
+            ".f"
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 15,
+          "rows": [
+            "f",
+            "f",
+            "d"
+          ]
+        }
+      }
+    },
+    {
+      "id": "mouse",
+      "name": "Мышь",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "grey",
+          "name": "Серая",
+          "colors": {
+            "fur": "#a3a3ad",
+            "furDark": "#6d6d78",
+            "belly": "#e8e8ee"
+          }
+        },
+        {
+          "id": "white",
+          "name": "Белая",
+          "colors": {
+            "fur": "#f2f0f0",
+            "furDark": "#c9c2c6",
+            "belly": "#ffffff"
+          }
+        },
+        {
+          "id": "brown",
+          "name": "Полевая",
+          "colors": {
+            "fur": "#9a7354",
+            "furDark": "#674a34",
+            "belly": "#e8d8c2"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "p": "#e89aa8",
+        "n": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          ".ddd....ddd.",
+          ".dpd....dpd.",
+          ".dpd....dpd.",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..ffeffeff..",
+          "..fffnnfff..",
+          "..ffffffff..",
+          "....ffff...."
+        ],
+        "back": [
+          "............",
+          ".ddd....ddd.",
+          ".ddd....ddd.",
+          ".ddd....ddd.",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "....ffff...."
+        ],
+        "side": [
+          "............",
+          "....dddd....",
+          "....dppd....",
+          "....dppd....",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffeffn",
+          "...fffffffff",
+          "...ffffffff.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          ".ddd....ddd.",
+          ".dpd....dpd.",
+          ".dpd....dpd.",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feeffeef..",
+          "..fffnnfff..",
+          "..ffffffff..",
+          "....ffff...."
+        ]
+      },
+      "mini": [
+        ".dd....dd.",
+        ".dd....dd.",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fffnnfff.",
+        ".ffffffff.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 15,
+          "rows": [
+            "..ff",
+            ".ff.",
+            "ff..",
+            "f...",
+            "f..."
+          ]
+        },
+        "back": {
+          "x": 7,
+          "y": 19,
+          "rows": [
+            "ff",
+            "ff",
+            ".f",
+            ".f"
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 15,
+          "rows": [
+            "f",
+            "f",
+            "d"
+          ]
+        }
+      }
+    },
+    {
+      "id": "lion",
+      "name": "Лев",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "golden",
+          "name": "Золотой",
+          "colors": {
+            "fur": "#e0b25a",
+            "furDark": "#a87a32",
+            "belly": "#f6e6c0",
+            "mane": "#9a5a26"
+          }
+        },
+        {
+          "id": "white",
+          "name": "Белый",
+          "colors": {
+            "fur": "#efe6d4",
+            "furDark": "#c4b69a",
+            "belly": "#ffffff",
+            "mane": "#d8c8a8"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "p": "#e89aa8",
+        "n": "@ink",
+        "m": "$mane",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          ".mddmmmmddm.",
+          "mmdpmmmmpdmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffeffeffmm",
+          "mmffeffeffmm",
+          "mmffwnnwffmm",
+          "mmffwwwwffmm",
+          "mm.ffffff.mm"
+        ],
+        "back": [
+          "............",
+          "............",
+          ".mddmmmmddm.",
+          "mmddmmmmddmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mm.ffffff.mm"
+        ],
+        "side": [
+          "............",
+          "............",
+          "....ddd.....",
+          ".mmmdpdm....",
+          ".mm.ffffff..",
+          ".mmffffffff.",
+          ".mmffffffff.",
+          ".mmfffffeff.",
+          ".mmfffffewwn",
+          ".mmffffffwww",
+          ".mmffffffwww",
+          ".mm.ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          ".mddmmmmddm.",
+          "mmdpmmmmpdmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmfeeffeefmm",
+          "mmffwnnwffmm",
+          "mmffwwwwffmm",
+          "mm.ffffff.mm"
+        ]
+      },
+      "mini": [
+        ".dd....dd.",
+        "mddmmmmddm",
+        "m.ffffff.m",
+        "mffeffeffm",
+        "mfffnnfffm",
+        "mffwwwwffm",
+        "m.ffffff.m"
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 15,
+          "rows": [
+            "..ff",
+            ".ff.",
+            "ff..",
+            "f...",
+            "f..."
+          ]
+        },
+        "back": {
+          "x": 7,
+          "y": 19,
+          "rows": [
+            "ff",
+            "ff",
+            ".f",
+            ".f"
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 15,
+          "rows": [
+            "f",
+            "f",
+            "d"
+          ]
+        }
+      }
+    },
+    {
+      "id": "tiger",
+      "name": "Тигр",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "orange",
+          "name": "Рыжий",
+          "colors": {
+            "fur": "#e8862e",
+            "furDark": "#2a2226",
+            "belly": "#f8eee0"
+          }
+        },
+        {
+          "id": "white",
+          "name": "Белый",
+          "colors": {
+            "fur": "#eeeae4",
+            "furDark": "#3a3640",
+            "belly": "#ffffff"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "p": "#e89aa8",
+        "n": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "..dd....dd..",
+          "..dp....pd..",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dfeffefd..",
+          "..fwewwewf..",
+          "..dwwnnwwd..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ],
+        "back": [
+          "............",
+          "............",
+          "..dd....dd..",
+          "..dd....dd..",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "....ddd.....",
+          "....dpd.....",
+          "....ffffff..",
+          "...fddfffff.",
+          "...ffffffff.",
+          "...fddffeff.",
+          "...fffffewwn",
+          "...fddfffwww",
+          "...ffffffwww",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "..dd....dd..",
+          "..dp....pd..",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..feewweef..",
+          "..dwwnnwwd..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ]
+      },
+      "mini": [
+        ".dd....dd.",
+        ".dd....dd.",
+        "..ffdfff..",
+        ".dfeffefd.",
+        ".fwwnnwwf.",
+        ".fwwwwwwf.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 15,
+          "rows": [
+            "..ff",
+            ".ff.",
+            "ff..",
+            "f...",
+            "f..."
+          ]
+        },
+        "back": {
+          "x": 7,
+          "y": 19,
+          "rows": [
+            "ff",
+            "ff",
+            ".f",
+            ".f"
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 15,
+          "rows": [
+            "f",
+            "f",
+            "d"
+          ]
+        }
+      }
+    },
+    {
+      "id": "monkey",
+      "name": "Обезьянка",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "brown",
+          "name": "Бурая",
+          "colors": {
+            "fur": "#8a5a36",
+            "furDark": "#5c3a22",
+            "belly": "#e8c8a4"
+          }
+        },
+        {
+          "id": "golden",
+          "name": "Золотистая",
+          "colors": {
+            "fur": "#d29a4a",
+            "furDark": "#94662a",
+            "belly": "#f6dcb6"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "p": "#e89aa8",
+        "n": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "..dd....dd..",
+          "..dp....pd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..fwewwewf..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ],
+        "back": [
+          "............",
+          "............",
+          "..dd....dd..",
+          "..dd....dd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "....ddd.....",
+          "....dpd.....",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffewwn",
+          "...ffffffwww",
+          "...ffffffwww",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "..dd....dd..",
+          "..dp....pd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feewweef..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ]
+      },
+      "mini": [
+        ".dd....dd.",
+        ".dd....dd.",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fwwnnwwf.",
+        ".fwwwwwwf.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 15,
+          "rows": [
+            "..ff",
+            ".ff.",
+            "ff..",
+            "f...",
+            "f..."
+          ]
+        },
+        "back": {
+          "x": 7,
+          "y": 19,
+          "rows": [
+            "ff",
+            "ff",
+            ".f",
+            ".f"
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 15,
+          "rows": [
+            "f",
+            "f",
+            "d"
+          ]
+        }
+      }
+    },
+    {
+      "id": "hedgehog",
+      "name": "Ёжик",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "brown",
+          "name": "Лесной",
+          "colors": {
+            "fur": "#d8b48a",
+            "furDark": "#6a4a32",
+            "belly": "#f2e2cc",
+            "mane": "#5a3e2a"
+          }
+        },
+        {
+          "id": "albino",
+          "name": "Альбинос",
+          "colors": {
+            "fur": "#f2e8e0",
+            "furDark": "#c8b8ac",
+            "belly": "#ffffff",
+            "mane": "#e0d4cc"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "p": "#e89aa8",
+        "n": "@ink",
+        "m": "$mane",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          ".mddmmmmddm.",
+          "mmdpmmmmpdmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffeffeffmm",
+          "mmfwewwewfmm",
+          "mmfwwnnwwfmm",
+          "mmfwwwwwwfmm",
+          "mm..wwww..mm"
+        ],
+        "back": [
+          "............",
+          "............",
+          ".mddmmmmddm.",
+          "mmddmmmmddmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mm.ffffff.mm"
+        ],
+        "side": [
+          "............",
+          "............",
+          "....ddd.....",
+          ".mmmdpdm....",
+          ".mm.ffffff..",
+          ".mmffffffff.",
+          ".mmffffffff.",
+          ".mmfffffeff.",
+          ".mmfffffeffn",
+          ".mmfffffffff",
+          ".mmffffffff.",
+          ".mm.ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          ".mddmmmmddm.",
+          "mmdpmmmmpdmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmfeewweefmm",
+          "mmfwwnnwwfmm",
+          "mmfwwwwwwfmm",
+          "mm..wwww..mm"
+        ]
+      },
+      "mini": [
+        ".dd....dd.",
+        "mddmmmmddm",
+        "m.ffffff.m",
+        "mffeffeffm",
+        "mfwwnnwwfm",
+        "mfwwwwwwfm",
+        "m.ffffff.m"
+      ]
+    },
+    {
+      "id": "koala",
+      "name": "Коала",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "grey",
+          "name": "Серая",
+          "colors": {
+            "fur": "#9aa0a8",
+            "furDark": "#5e646c",
+            "belly": "#eef0f2"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "p": "#e89aa8",
+        "n": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          ".ddd....ddd.",
+          ".dpd....dpd.",
+          ".dpd....dpd.",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..fwewwewf..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ],
+        "back": [
+          "............",
+          ".ddd....ddd.",
+          ".ddd....ddd.",
+          ".ddd....ddd.",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "....dddd....",
+          "....dppd....",
+          "....dppd....",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffeffn",
+          "...fffffffff",
+          "...ffffffff.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          ".ddd....ddd.",
+          ".dpd....dpd.",
+          ".dpd....dpd.",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feewweef..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ]
+      },
+      "mini": [
+        ".dd....dd.",
+        ".dd....dd.",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fwwnnwwf.",
+        ".fwwwwwwf.",
+        "..ffffff.."
+      ]
+    },
+    {
+      "id": "sheep",
+      "name": "Барашек",
+      "group": "Звери",
+      "coats": [
+        {
+          "id": "white",
+          "name": "Белый",
+          "colors": {
+            "fur": "#3a3438",
+            "furDark": "#2a2428",
+            "belly": "#f4f0ea",
+            "mane": "#f4f0ea",
+            "eye": "#f4f0ea"
+          }
+        },
+        {
+          "id": "black",
+          "name": "Чёрный",
+          "colors": {
+            "fur": "#e9dccb",
+            "furDark": "#c4b29c",
+            "belly": "#3a3438",
+            "mane": "#3a3438",
+            "eye": "#2a2428"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "n": "@ink",
+        "m": "$mane",
+        "e": "$eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          ".mmmmmmmmmm.",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmfmffffmfmm",
+          "mmffeffeffmm",
+          "mmffeffeffmm",
+          "mmfffnnfffmm",
+          "mmffffffffmm",
+          "mm.ffffff.mm"
+        ],
+        "back": [
+          "............",
+          "............",
+          ".mmmmmmmmmm.",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm"
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          ".mmmmmmmmm..",
+          ".mmmmmmmmmm.",
+          ".mmmmmmmmmf.",
+          ".mmffffffff.",
+          ".mmfffffeff.",
+          ".mmfffffeffn",
+          ".mmfffffffff",
+          ".mmffffffff.",
+          ".mm.ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          ".mmmmmmmmmm.",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmmmmmmmmmmm",
+          "mmfmffffmfmm",
+          "mmffffffffmm",
+          "mmfeeffeefmm",
+          "mmfffnnfffmm",
+          "mmffffffffmm",
+          "mm.ffffff.mm"
+        ]
+      },
+      "mini": [
+        "..........",
+        "mmmmmmmmmm",
+        "mmmmmmmmmm",
+        "mffeffeffm",
+        "mfffnnfffm",
+        "mffffffffm",
+        "m.ffffff.m"
+      ],
+      "tail": {
+        "side": {
+          "x": 1,
+          "y": 16,
+          "rows": [
+            "ff",
+            "f."
+          ]
+        },
+        "back": {
+          "x": 7,
+          "y": 19,
+          "rows": [
+            "ff"
+          ]
+        }
+      }
+    },
+    {
+      "id": "owl",
+      "name": "Сова",
+      "group": "Птицы",
+      "coats": [
+        {
+          "id": "brown",
+          "name": "Неясыть",
+          "colors": {
+            "fur": "#8a6a4a",
+            "furDark": "#5a4230",
+            "belly": "#e8d8bc",
+            "beak": "#e8a33c"
+          }
+        },
+        {
+          "id": "snowy",
+          "name": "Полярная",
+          "colors": {
+            "fur": "#f2f2f0",
+            "furDark": "#b8b8c0",
+            "belly": "#ffffff",
+            "beak": "#3a3a40"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "p": "#e89aa8",
+        "b": "$beak",
+        "a": "$fur",
+        "A": "$furDark",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "..d......d..",
+          "..dp....pd..",
+          "..dd....dd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feeffeef..",
+          "..fwewwewf..",
+          "..fwwbbwwf..",
+          "..fwwbbwwf..",
+          "....wwww...."
+        ],
+        "back": [
+          "............",
+          "..d......d..",
+          "..dd....dd..",
+          "..dd....dd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          ".....d......",
+          ".....dd.....",
+          ".....dp.....",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeef.",
+          "...fffffeffb",
+          "...ffffffffb",
+          "...ffffffff.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "..d......d..",
+          "..dp....pd..",
+          "..dd....dd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..eeewweee..",
+          "..fwwbbwwf..",
+          "..fwwbbwwf..",
+          "....wwww...."
+        ]
+      },
+      "mini": [
+        "..d....d..",
+        "..d....d..",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fwwbbwwf.",
+        ".fwwbbwwf.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "back": {
+          "x": 0,
+          "y": 12,
+          "rows": [
+            "aa..........aa",
+            "aaa........aaa",
+            "aAaa......aaAa",
+            ".aAa......aAa.",
+            "..aa......aa.."
+          ]
+        },
+        "side": {
+          "x": 0,
+          "y": 13,
+          "rows": [
+            "aaa.",
+            "aAaa",
+            ".aAa",
+            "..aa"
+          ]
+        },
+        "front": {
+          "x": 0,
+          "y": 13,
+          "rows": [
+            "a",
+            "a",
+            "A"
+          ]
+        }
+      }
+    },
+    {
+      "id": "penguin",
+      "name": "Пингвин",
+      "group": "Птицы",
+      "coats": [
+        {
+          "id": "emperor",
+          "name": "Императорский",
+          "colors": {
+            "fur": "#2a2c36",
+            "furDark": "#16171e",
+            "belly": "#f2f2f0",
+            "beak": "#f0a630"
+          }
+        },
+        {
+          "id": "rockhopper",
+          "name": "Хохлатый",
+          "colors": {
+            "fur": "#34363e",
+            "furDark": "#1c1d22",
+            "belly": "#ffffff",
+            "beak": "#e0503c"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "b": "$beak",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$beak"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..fwewwewf..",
+          "..fwwbbwwf..",
+          "..fwwbbwwf..",
+          "....wwww...."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffeffb",
+          "...ffffffffb",
+          "...ffffffff.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feewweef..",
+          "..fwwbbwwf..",
+          "..fwwbbwwf..",
+          "....wwww...."
+        ]
+      },
+      "mini": [
+        "..........",
+        "..........",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fwwbbwwf.",
+        ".fwwbbwwf.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 17,
+          "rows": [
+            "dd.",
+            "dd.",
+            ".d."
+          ]
+        },
+        "back": {
+          "x": 6,
+          "y": 19,
+          "rows": [
+            "dddd",
+            "dddd"
+          ]
+        }
+      }
+    },
+    {
+      "id": "duck",
+      "name": "Утка",
+      "group": "Птицы",
+      "coats": [
+        {
+          "id": "mallard",
+          "name": "Кряква",
+          "colors": {
+            "fur": "#2e7a4a",
+            "furDark": "#1e5232",
+            "belly": "#f2f0e8",
+            "beak": "#f0c040"
+          }
+        },
+        {
+          "id": "white",
+          "name": "Белая",
+          "colors": {
+            "fur": "#f4f4f0",
+            "furDark": "#cfcfc8",
+            "belly": "#ffffff",
+            "beak": "#f09a30"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "b": "$beak",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$beak"
+      },
+      "head": {
+        "front": [
+          "............",
+          "......d.....",
+          ".....dd.....",
+          "....ddd.....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..ffeffeff..",
+          "..ffbbbbff..",
+          "..ffbbbbff..",
+          "...ffffff..."
+        ],
+        "back": [
+          "............",
+          "......d.....",
+          ".....dd.....",
+          "....ddd.....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "...d........",
+          "....dd......",
+          ".....d......",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffeff.",
+          "...fffffffbb",
+          "...fffffffbb",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "......d.....",
+          ".....dd.....",
+          "....ddd.....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feeffeef..",
+          "..ffbbbbff..",
+          "..ffbbbbff..",
+          "...ffffff..."
+        ]
+      },
+      "mini": [
+        ".....d....",
+        "....dd....",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fffbbfff.",
+        ".fffbbfff.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 17,
+          "rows": [
+            "dd.",
+            "dd.",
+            ".d."
+          ]
+        },
+        "back": {
+          "x": 6,
+          "y": 19,
+          "rows": [
+            "dddd",
+            "dddd"
+          ]
+        }
+      }
+    },
+    {
+      "id": "lizard",
+      "name": "Ящерица",
+      "group": "Рептилии",
+      "coats": [
+        {
+          "id": "green",
+          "name": "Зелёная",
+          "colors": {
+            "fur": "#5aa84a",
+            "furDark": "#3a7432",
+            "belly": "#d8ecb8"
+          }
+        },
+        {
+          "id": "desert",
+          "name": "Пустынная",
+          "colors": {
+            "fur": "#d0a860",
+            "furDark": "#9a7438",
+            "belly": "#f4e6c0"
+          }
+        },
+        {
+          "id": "blue",
+          "name": "Голубая",
+          "colors": {
+            "fur": "#4a8ac8",
+            "furDark": "#2e5c8c",
+            "belly": "#d0e4f6"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "n": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "......d.....",
+          ".....dd.....",
+          "....ddd.....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..ffeffeff..",
+          "..fffnnfff..",
+          "..fwwwwwwf..",
+          "...ffffff..."
+        ],
+        "back": [
+          "............",
+          "......d.....",
+          ".....dd.....",
+          "....ddd.....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "...d........",
+          "....dd......",
+          ".....d......",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffeffn",
+          "...fffffffff",
+          "...fffffwwww",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "......d.....",
+          ".....dd.....",
+          "....ddd.....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feeffeef..",
+          "..fffnnfff..",
+          "..fwwwwwwf..",
+          "...ffffff..."
+        ]
+      },
+      "mini": [
+        ".....d....",
+        "....dd....",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".ffffffff.",
+        ".fwwwwwwf.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 16,
+          "rows": [
+            "...ff",
+            "..ff.",
+            ".ff..",
+            "ff...",
+            "f...."
+          ]
+        },
+        "back": {
+          "x": 6,
+          "y": 18,
+          "rows": [
+            "ffff",
+            ".ff.",
+            ".ff.",
+            ".f.."
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 18,
+          "rows": [
+            "f.",
+            "ff"
+          ]
+        }
+      }
+    },
+    {
+      "id": "crocodile",
+      "name": "Крокодил",
+      "group": "Рептилии",
+      "coats": [
+        {
+          "id": "olive",
+          "name": "Болотный",
+          "colors": {
+            "fur": "#5a7a3a",
+            "furDark": "#3a5226",
+            "belly": "#c8d8a0"
+          }
+        },
+        {
+          "id": "albino",
+          "name": "Альбинос",
+          "colors": {
+            "fur": "#e8e6d8",
+            "furDark": "#c0bca8",
+            "belly": "#ffffff"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "n": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dfeffefd..",
+          "..ffeffeff..",
+          "..dwwnnwwd..",
+          "..fwwwwwwf..",
+          "...wwwwww..."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "....ffffff..",
+          "...fddfffff.",
+          "...ffffffff.",
+          "...fddffeff.",
+          "...fffffewwn",
+          "...fddfffwww",
+          "...ffffffwww",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..feeffeef..",
+          "..dwwnnwwd..",
+          "..fwwwwwwf..",
+          "...wwwwww..."
+        ]
+      },
+      "mini": [
+        "..........",
+        "..........",
+        "..ffdfff..",
+        ".dfeffefd.",
+        ".fffnnfff.",
+        ".ffwwwwff.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 16,
+          "rows": [
+            "...ff",
+            "..ff.",
+            ".ff..",
+            "ff...",
+            "f...."
+          ]
+        },
+        "back": {
+          "x": 6,
+          "y": 18,
+          "rows": [
+            "ffff",
+            ".ff.",
+            ".ff.",
+            ".f.."
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 18,
+          "rows": [
+            "f.",
+            "ff"
+          ]
+        }
+      }
+    },
+    {
+      "id": "turtle",
+      "name": "Черепаха",
+      "group": "Рептилии",
+      "coats": [
+        {
+          "id": "green",
+          "name": "Лесная",
+          "colors": {
+            "fur": "#7aa85a",
+            "furDark": "#4a6a36",
+            "belly": "#e8e0b0",
+            "shell": "#7a5a36",
+            "shellDark": "#4a3622"
+          }
+        },
+        {
+          "id": "sea",
+          "name": "Морская",
+          "colors": {
+            "fur": "#6ab0a8",
+            "furDark": "#3a7a74",
+            "belly": "#e0f0e8",
+            "shell": "#3a6a5a",
+            "shellDark": "#22443a"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "w": "$belly",
+        "p": "$shell",
+        "n": "@ink",
+        "P": "$shellDark",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..fwewwewf..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffeffn",
+          "...fffffffff",
+          "...ffffffff.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feewweef..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "....wwww...."
+        ]
+      },
+      "mini": [
+        "..........",
+        "..........",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fwwnnwwf.",
+        ".fwwwwwwf.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "back": {
+          "x": 4,
+          "y": 13,
+          "rows": [
+            ".pppppp.",
+            "pPPPPPPp",
+            "pppppppp",
+            "pPPppPPp",
+            "pppppppp",
+            ".pppppp."
+          ]
+        },
+        "side": {
+          "x": 1,
+          "y": 13,
+          "rows": [
+            "pp.",
+            "ppp",
+            "pPp",
+            "ppp",
+            "pp."
+          ]
+        }
+      }
+    }
+  ]
+}

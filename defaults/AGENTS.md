@@ -1076,14 +1076,18 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   conversation and the new letter keep their own draft. + writes a new letter
   to any agent on this computer that reports status, in a space or not
   (`qc run --bg` ones too); nobody is chosen until the person picks one. It
-  reads the owner's mailbox with `qc mail ls --mailbox owner` every few
-  seconds (faster while the window is open) and keeps only agents' names, in
+  reads every mailbox with `qc mail ls --all` every few seconds (the window,
+  faster, and a core from before `--all`: `--mailbox owner`); the count, badge,
+  notifications and conversations are the owner's mail only. It keeps only agents' names, in
   shared `"quoterm.mail.names"`, so a conversation with an agent that has gone
   still says who it was (`"quoterm.mail.window"` and `"quoterm.mail.show"`
   pass the open window and a conversation to show between its copies). The
   bar also writes the conversations in short to shared `"quoterm.mail.peers"`
   (each one's agent, unread count, time, first line and labels; never the
-  letters) when they change, for the `bots` panel. Your
+  letters) when they change, for the `bots` panel, and the latest 50 letters
+  between anyone to shared `"quoterm.mail.letters"` (`{ letters: [{ id, from,
+  to, at, reply? }] }`, oldest first, never the text or the core's notices),
+  for the `office`. Your
   own layout: add `{ "id": "mail", "type": "block", "size": { "px": 52 },
   "content": { "mod": "mail" } }` beside your status bar. A core without mail
   shows nothing. A Quoterm started inside a core terminal (with
@@ -1126,6 +1130,49 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   "content": { "mod": "items" } }` beside your status bar, and
   `"cmd-shift-i": "mod.open:items"` (`ctrl-shift-i` off macOS) to your keys. A core without items shows
   nothing.
+
+- `office` (Quoterm, macOS): the person's bots and agents as little people
+  in Pixel Office, Orca's pixel-art office (its renderer and engine as they
+  are, MIT: `mods/office/plugin/`), drawn on a `canvas`. Each bot and plain
+  agent has a desk and walks where its status puts it (working at the desk,
+  waiting for the person at the CEO's door with a "!", resting on the sofas
+  or in the kitchen); a worker it started sits in "Команды и отделы", the
+  agents the worker started are small by it; letters fly as envelopes from
+  sender to reader (the `mail` bar's `"quoterm.mail.letters"`). The office
+  is the plugin's: the wheel or a two-finger swipe pans, Cmd-wheel or a pinch
+  zooms in whole steps (−/+ and Весь офис, F, the arrows), a drag pans, its
+  toolbar has Follow, Journal (the last 50 letters, no text), Legend, Theme,
+  Life, Decor and its HUD, tooltips and side panel are the plugin's too. A
+  click on someone opens their panel and their terminal (`pane.focus`, else
+  `terminal.peek`; a bot that isn't running, its card). Places: a tab in the
+  right panel (block `office-panel`, the Office button beside Files and
+  Changes), a strip above the status bar (block `office`, ▾ folds it), and a
+  window (`mod.open {name: "office"}`, the palette's Office, Cmd-Shift-O /
+  Ctrl-Shift-Y; ⤢ in the tab and strip). Settings → Office, shared
+  `"quoterm.office"`: `{ "enabled": true, "place": "right" | "bottom",
+  "spaces": "current" | "all", "who": "all" | "bots" }`, applied at once.
+  The office's own choices (pins, remembered seats, looks, decor, theme,
+  life, animals) are the plugin's storage, kept in shared
+  `"quoterm.office.store"` under the plugin's keys, where a bot is its id
+  (`appearance:cto`) and anyone else its terminal's address. Its files are
+  `~/.config/quoterm/office/`, laid out as the plugin's `office/` folder
+  (`map.json`, `skins/` with `index.json`, `animals/`, `agents.json`): a file
+  there is read instead of the shipped one (`mods/office/office/`), and a
+  change there starts the office again (`office.reload` too). The bot card's
+  Office look opens the office's window on that bot's look. Commands
+  (`office.<command>`, keys `"cmd-alt-l": "office.legend"`): `legend`,
+  `journal`, `fit`, `zoom-in`, `zoom-out`, `follow`, `theme`, `life`,
+  `decor`, `overflow` (workers without a desk), `look-<key or bot id>`, `open-<key>` (`bot:<id>` or a terminal's
+  address), `fold`, `unfold`, `reload`; for checks without a mouse,
+  `hover-<x>,<y>` and `click-<x>,<y>` (the office's px), `key-<key>`
+  (`key-shift-d` the plugin's debug box),
+  `act-<panel action>` and `hour-<0..23>` (`hour-now` back to the clock).
+  Nothing moves and nothing is asked of the core while the office isn't on
+  screen. Your own layout: the blocks `{ "id": "office-panel", "type":
+  "block", "content": { "mod": "office", "props": { "place": "right" } } }`
+  in the right panel's stack, or `{ "id": "office", "type": "block",
+  "size": { "px": 160 }, "content": { "mod": "office", "props": { "place":
+  "bottom" } } }` above the status bar.
 
 - `bots` (Quoterm): the person's bots, as Orca lists its bots above the
   projects. With a core that lists its bots (`qc bots`), the bots are

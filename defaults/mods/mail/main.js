@@ -6,7 +6,7 @@ import { View } from "gpui-kit";
 import { ScrollHandle, TextareaState } from "gpui-base";
 import { agents, checking, closeOverlay, nextCommand, notify, props, run, setBadge, setShared, shared, terminals, theme, window as appWindow } from "herdr";
 import * as core from "./lib/core.js";
-import { NOTICE, OWNER, answerRoute, arrivals, conversations, firstLine, peers, recipients, remember, unread, who } from "./lib/model.js";
+import { NOTICE, OWNER, answerRoute, arrivals, conversations, firstLine, letters, ownerPart, peers, recipients, remember, unread, who } from "./lib/model.js";
 import { MOD } from "./ui/kit.js";
 import { mailBar } from "./ui/bar.js";
 import { mailWindow } from "./ui/window.js";
@@ -28,6 +28,8 @@ export function openWindow() {
 }
 /** The conversations in short, for other mods (the bots panel): see `peers`. */
 export const KEY_PEERS = "quoterm.mail.peers";
+/** The latest letters between anyone in short, for other mods (the office): see `letters`. */
+export const KEY_LETTERS = "quoterm.mail.letters";
 /** A conversation for a window about to open: `{ thread, taken }`; it takes it once. */
 export const KEY_SHOW = "quoterm.mail.show";
 
@@ -129,7 +131,15 @@ export default class Mail extends View {
     if (this.polling) return;
     this.polling = true;
     cx.spawn(async (next) => {
-      const r = await core.list();
+      // The bar reads every mailbox at once (the office's letters come from the
+      // same look); the window, and a core from before --all, the owner's alone.
+      const all = !this.inWindow && !this.ownerOnly;
+      let r = all ? await core.listAll() : await core.list();
+      if (all && core.noAll(r)) {
+        this.ownerOnly = true;
+        r = await core.list();
+      }
+      if (r.ok && all && !this.ownerOnly) r = { ...r, all: r.json, json: ownerPart(r.json) };
       this.polling = false;
       this.take(r, next);
       next.notify();
@@ -149,17 +159,25 @@ export default class Mail extends View {
     if (this.inWindow) this.markRead(cx);
     else {
       this.announce();
-      this.share();
+      this.share(r.all ?? null);
     }
   }
 
-  /** The bar: the conversations in short for other mods, written when they change. */
-  share() {
+  /** The bar: the conversations in short for other mods, and (from `--all`) the
+   *  latest letters between anyone, each written when it changes. */
+  share(all = null) {
     const next = peers(this.data);
     const text = JSON.stringify(next);
-    if (text === this.shared) return;
-    this.shared = text;
-    setShared(KEY_PEERS, next);
+    if (text !== this.shared) {
+      this.shared = text;
+      setShared(KEY_PEERS, next);
+    }
+    if (!all) return;
+    const flown = letters(all);
+    const said = JSON.stringify(flown);
+    if (said === this.letters) return;
+    this.letters = said;
+    setShared(KEY_LETTERS, flown);
   }
 
   /** The bar: the count on the Dock, and a notification for each conversation with new mail. */

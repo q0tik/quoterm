@@ -19,6 +19,8 @@
     "cmd-p": "mod.open:picker",
     "cmd-shift-m": "mod.open:mail",
     "cmd-shift-i": "mod.open:items",
+    "cmd-shift-o": "mod.open:office",
+    "cmd-alt-l": "office.legend",
     "cmd-shift-p": "app.palette",
     "cmd-,": "app.settings",
     "cmd-d": "pane.split:right",
