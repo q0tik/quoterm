@@ -78,6 +78,11 @@ test("the command: a Codex bot always gets --disable image_generation", () => {
     "codex --no-daemon -c model_reasoning_effort=low --dangerously-bypass-approvals-and-sandbox --disable image_generation");
 });
 
+test("the command: a Codex bot that asks runs read-only and asks on request (codex 0.172 has no -a untrusted)", () => {
+  assert.equal(bf.buildCommand({ agent: "codex", permissions: "ask" }), "codex --no-daemon -a on-request -s read-only --disable image_generation");
+  assert.equal(bf.buildCommand({ agent: "codex", permissions: "auto" }), "codex --no-daemon -a on-request -s workspace-write --disable image_generation");
+});
+
 test("the command: an account from Settings → Accounts goes in through env, as the New menu does", () => {
   const registry = { version: 1, accounts: [
     { id: "claude-work", provider: "claude", name: "Work", configDir: "/h/.local/share/quoterm/accounts/claude/work", hidden: false },
@@ -85,7 +90,7 @@ test("the command: an account from Settings → Accounts goes in through env, as
   assert.equal(bf.buildCommand({ agent: "claude", account: "claude-work", model: "sonnet" }, registry, "/h"),
     "env CLAUDE_CONFIG_DIR=/h/.local/share/quoterm/accounts/claude/work claude --model sonnet --permission-mode manual");
   assert.equal(bf.buildCommand({ agent: "codex", account: "codex-two" }, registry, "/h"),
-    "env CODEX_HOME=/h/.local/share/quoterm/accounts/codex/two codex --no-daemon -a untrusted --disable image_generation");
+    "env CODEX_HOME=/h/.local/share/quoterm/accounts/codex/two codex --no-daemon -a on-request -s read-only --disable image_generation");
   assert.equal(bf.buildCommand({ agent: "claude", account: "claude" }, registry, "/h"), "claude --permission-mode manual", "the CLI's own login: no env");
   assert.equal(bf.buildCommand({ agent: "claude", account: "gone" }, registry, "/h"), "claude --permission-mode manual", "an account that went away: no env");
 });

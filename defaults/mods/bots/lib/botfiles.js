@@ -129,7 +129,8 @@ export function buildCommand(s, registry = null, homeDir = "") {
     argv = ["codex", "--no-daemon"];
     if (model) argv.push("-m", model);
     if (effort) argv.push("-c", `model_reasoning_effort=${effort}`);
-    if (perm === "ask") argv.push("-a", "untrusted");
+    // codex 0.172 dropped `-a untrusted`: it reads freely and asks before writing or using the network.
+    if (perm === "ask") argv.push("-a", "on-request", "-s", "read-only");
     if (perm === "auto") argv.push("-a", "on-request", "-s", "workspace-write");
     if (perm === "full") argv.push("--dangerously-bypass-approvals-and-sandbox");
     argv.push("--disable", "image_generation");
