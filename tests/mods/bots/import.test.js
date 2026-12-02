@@ -83,7 +83,7 @@ test("importing copies SOUL, MEMORY, memory/, skills and the avatar; never secre
   assert.doesNotMatch(readFileSync(join(dir, "AGENTS.md"), "utf8"), /orca's own/, "Orca's AGENTS.md stays in Orca");
   const b = bf.parseBotMd(readFileSync(join(dir, "bot.md"), "utf8"));
   assert.equal(b.error, null);
-  assert.deepEqual(b.fields, { name: "[QA] Август", command: "codex --no-daemon -a untrusted --disable image_generation", agent: "codex", permissions: "ask" });
+  assert.deepEqual(b.fields, { name: "[QA] Август", command: "codex --no-daemon -a on-request -s read-only --disable image_generation", agent: "codex", permissions: "ask" });
   assert.equal((await orca.listOrca(root)).find((b) => b.id === "qa").taken, true, "now it's in Quoterm");
   await assert.rejects(orca.importOne(qa, root, SCRIPT), /already a bot/);
 });

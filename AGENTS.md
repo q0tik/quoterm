@@ -127,6 +127,13 @@ runs only by hand (Actions → ci → Run workflow, `macos` input).
   tree) and put that last line in the PR description or a comment.
 - Don't rerun GitHub CI for macOS.
 
+`scripts/cli-smoke/run.sh` (macOS, nightly) checks Quoterm against the
+claude, codex and agy installed on the machine: agent status, limits,
+accounts, a bot woken by mail (Haiku, the owner's own login) and every flag
+the mods pass, against each CLI's `--help`. Its core is isolated, its agents
+are not (see `smoke.mjs`). A mod that starts a CLI from a new shell helper
+adds that call to `HELPER_CALLS` in `scripts/cli-smoke/flags.mjs`.
+
 ## Contributing
 
 Work on a branch and open a pull request to `master`. CI must pass and Can

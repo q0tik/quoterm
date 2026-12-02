@@ -90,12 +90,12 @@ test("New bot: the form makes the folder of §11.1 and opens the new bot's card"
   st.inputs.description.type("Принимает работу", fakeCx());
   await click(byId(tree(), "bots-new-agent-codex"));
   st.inputs.model.type("gpt-5.5", fakeCx());
-  assert.equal(texts(byId(tree(), "bots-new-command")).join(""), "codex --no-daemon -m gpt-5.5 -a untrusted --disable image_generation");
+  assert.equal(texts(byId(tree(), "bots-new-command")).join(""), "codex --no-daemon -m gpt-5.5 -a on-request -s read-only --disable image_generation");
   await click(byId(tree(), "bots-new-create"));
   assert.equal(st.error, null);
   const dir = join(root, "qa");
   const b = bf.parseBotMd(readFileSync(join(dir, "bot.md"), "utf8"));
-  assert.deepEqual(b.fields, { name: "[QA] Август", description: "Принимает работу", command: "codex --no-daemon -m gpt-5.5 -a untrusted --disable image_generation", agent: "codex", model: "gpt-5.5", permissions: "ask" });
+  assert.deepEqual(b.fields, { name: "[QA] Август", description: "Принимает работу", command: "codex --no-daemon -m gpt-5.5 -a on-request -s read-only --disable image_generation", agent: "codex", model: "gpt-5.5", permissions: "ask" });
   assert.match(b.body, /You are the bot \[QA\] Август/);
   for (const f of ["SOUL.md", "MEMORY.md", "AGENTS.md", ".agents/mcp.json"]) assert.ok(existsSync(join(dir, f)), f);
   assert.equal(readlinkSync(join(dir, "CLAUDE.md")), "AGENTS.md");
