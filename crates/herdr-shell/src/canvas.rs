@@ -513,6 +513,10 @@ pub(crate) const MAX_FONT_PX: f32 = 1024.;
 /// The most dashes one stroke is cut into; a finer dash is drawn solid.
 pub(crate) const MAX_DASHES: f32 = 4096.;
 
+/// QuickJS collects after 1/COLLECT_SHARE of the limit in canvases and
+/// pictures was made (`CanvasStore::collection_due`).
+const COLLECT_SHARE: u64 = 8;
+
 /// The most draws a shown canvas keeps.
 pub(crate) const MAX_DRAWS: usize = 16384;
 
@@ -535,6 +539,8 @@ pub(crate) struct CanvasStore {
     cached: Cell<u64>,
     /// `MAX_BYTES` (smaller in tests): canvases and kept pictures together.
     limit: u64,
+    /// Bytes of canvases and pictures made since QuickJS last collected.
+    since_collected: Cell<u64>,
     next: Cell<u32>,
     notifier: RefCell<Option<async_channel::Sender<EntityId>>>,
     pending: RefCell<Vec<EntityId>>,
@@ -550,6 +556,7 @@ impl Default for CanvasStore {
             bytes: Cell::new(0),
             cached: Cell::new(0),
             limit: MAX_BYTES,
+            since_collected: Cell::new(0),
             next: Cell::new(1),
             notifier: RefCell::default(),
             pending: RefCell::default(),
@@ -727,6 +734,24 @@ impl CanvasStore {
         Ok(id)
     }
 
+    fn made(&self, bytes: u64) {
+        self.since_collected
+            .set(self.since_collected.get().saturating_add(bytes));
+    }
+
+    /// Whether QuickJS should collect now: a canvas's pixels are the app's
+    /// memory, which QuickJS doesn't count, so a mod that drops a big canvas
+    /// each turn would reach the limit before QuickJS thought of collecting
+    /// the canvases nothing refers to. After an eighth of the limit made since
+    /// the last time, yes (and the count starts over).
+    pub(crate) fn collection_due(&self) -> bool {
+        if self.since_collected.get() < self.limit / COLLECT_SHARE {
+            return false;
+        }
+        self.since_collected.set(0);
+        true
+    }
+
     /// Canvases grew: kept pictures go when they no longer fit beside them.
     fn fit_cache(&self) {
         if self.bytes.get() + self.cached.get() > self.limit {
@@ -782,6 +807,7 @@ impl CanvasStore {
                     0
                 };
                 self.bytes.set(self.bytes.get() - old + new);
+                self.made(new);
                 memory.version += 1;
                 canvas.width = width;
                 canvas.height = height;
@@ -1435,6 +1461,7 @@ impl CanvasStore {
             }
         }
         self.cached.set(self.cached.get() + size);
+        self.made(size);
         Some(picture)
     }
 

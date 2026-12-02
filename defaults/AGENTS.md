@@ -1672,8 +1672,9 @@ filled paths and `fillText`; `clearRect` of a part lets go only of what lies
 wholly in it. It keeps what was drawn until drawn over: start each frame with a
 `clearRect` or an opaque `fillRect`/picture over all of it, or the oldest draws
 go past 16384. `surface.visible` turns false a moment after it stops being
-painted (hidden block, other tab): stop animating then. `release()` frees a
-canvas at once. Limits: 256 MB for all of a mod's canvases in memory and the
+painted (hidden block, other tab): stop animating then. A canvas nothing
+refers to is freed when it is collected, as in a browser; `release()` frees it
+at once. Limits: 256 MB for all of a mod's canvases in memory and the
 pictures kept of them, 8192 a side for a picture drawn whole (draw a bigger
 sheet by parts), 16 Mpx per `getImageData`, 1024px fonts.
 The full surface is in `gpui-kit.d.ts` next to this file.

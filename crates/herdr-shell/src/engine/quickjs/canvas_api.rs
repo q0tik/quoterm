@@ -438,9 +438,15 @@ globalThis.__canvas_api = (() => {
     }
   }
 
+  // QuickJS keeps a registration's unregister token alive: the token is a
+  // small object of its own, never the canvas, or no canvas would be collected.
   const finalizer = typeof FinalizationRegistry === "function"
     ? new FinalizationRegistry((id) => { released.push(id); later(); })
     : null;
+  const watch = (c) => {
+    c.__token = {};
+    finalizer?.register(c, c.__canvas, c.__token);
+  };
 
   class Canvas {
     /** A canvas in memory: sprites, tiles, scratch pictures. */
@@ -448,14 +454,14 @@ globalThis.__canvas_api = (() => {
       this._w = Math.max(0, width | 0);
       this._h = Math.max(0, height | 0);
       this.__canvas = __canvas_create(this._w, this._h, false);
-      finalizer?.register(this, this.__canvas, this);
+      watch(this);
     }
     /** A canvas the screen shows: put it in the layout with `canvas(surface)`. */
     static screen() {
       const c = Object.create(Canvas.prototype);
       c.__shown = true;
       c.__canvas = __canvas_create(0, 0, true);
-      finalizer?.register(c, c.__canvas, c);
+      watch(c);
       return c;
     }
     _info() { return __canvas_info(this.__canvas); }
@@ -481,7 +487,7 @@ globalThis.__canvas_api = (() => {
     release() {
       if (this.__canvas === 0) return;
       flush();
-      finalizer?.unregister(this);
+      finalizer?.unregister(this.__token);
       __canvas_release(this.__canvas);
       this.__canvas = 0;
     }
