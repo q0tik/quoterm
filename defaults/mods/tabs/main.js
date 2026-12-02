@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, appHome, readTextFile } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -34,6 +34,44 @@ export default class Tabs extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+    // QUOTERM: each panel mod's mod.json (its title and icon), read once.
+    this.manifests = {};
+  }
+
+  // QUOTERM: the right panel's tabs come from the layout, not a list: one
+  // button per child of the `panel-body` stack the layout shows. A mod that
+  // places itself elsewhere, or is turned off, hides its own child
+  // (`layout.hide`), and its button goes. The button's name is the node's
+  // `title`, else its mod's mod.json `title`; its icon, mod.json `icon`. A mod
+  // with `"pick": true` (Files, Changes) shows only when the welcome's pick,
+  // shared "workspace.panels", lists it (or nothing was picked yet).
+  panelTabs(body, cx) {
+    const picked = shared("workspace.panels");
+    const out = [];
+    out.loading = false;
+    for (const child of body?.children ?? []) {
+      if (child.hidden) continue;
+      const name = child.content?.mod;
+      const m = name ? this.manifest(name, cx) : {};
+      // Until its mod.json is read, a mod's button waits (no flash of one the pick hides).
+      if (m === undefined) { out.loading = true; continue; }
+      if (m.pick && Array.isArray(picked) && !picked.includes(child.id)) continue;
+      out.push({ id: child.id, title: child.title ?? m.title ?? name ?? child.id, icon: typeof m.icon === "string" ? m.icon : null });
+    }
+    return out;
+  }
+
+  manifest(name, cx) {
+    if (name in this.manifests) return this.manifests[name] ?? undefined;
+    this.manifests[name] = null;
+    const load = async () => {
+      let m = {};
+      try { m = JSON.parse(await readTextFile(`${appHome()}/mods/${name}/mod.json`) ?? "{}"); } catch {}
+      this.manifests[name] = m && typeof m === "object" && !Array.isArray(m) ? m : {};
+    };
+    if (cx?.spawn) cx.spawn(async (next) => { await load(); next.notify(); });
+    else load();
+    return undefined;
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
@@ -87,7 +125,7 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -129,15 +167,10 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    // QUOTERM: the bots panel's tab, when Settings → Bots puts it at the top right.
-    const bots = shared("quoterm.bots");
-    const botsRight = Boolean(find(root, "bots-panel")) && bots?.enabled !== false && bots?.place === "right";
-    // QUOTERM: the office's tab, unless Settings → Office turned it off or put it in the strip (the top right is its default).
-    const office = shared("quoterm.office");
-    const officeRight = Boolean(find(root, "office-panel")) && office?.enabled !== false && office?.place !== "bottom";
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(botsRight ? ["bots-panel"] : []), ...(officeRight ? ["office-panel"] : [])];
-    this.syncPanel(space, panel, body, enabled);
-    const panelButton = (id, label, icon) => {
+    const tabs = this.panelTabs(body, cx);
+    // The remembered panel is restored once every button is known.
+    if (!tabs.loading) this.syncPanel(space, panel, body, tabs.map(p => p.id));
+    const panelButton = ({ id, title, icon }) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
@@ -145,7 +178,7 @@ export default class Tabs extends View {
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(14)).child(label);
+        }).when(Boolean(icon), el => el.child(svg(icon).size(14))).child(title);
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
@@ -154,10 +187,7 @@ export default class Tabs extends View {
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
-      .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-      .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-      .when(botsRight, el => el.child(panelButton("bots-panel", "Bots", "mods/bots/bot.svg")))
-      .when(officeRight, el => el.child(panelButton("office-panel", "Office", "mods/office/office.svg")))
+      .children(tabs.map(panelButton))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

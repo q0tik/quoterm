@@ -1,6 +1,7 @@
 {
   "place": "none",
   "title": "Bots",
+  "icon": "mods/bots/bot.svg",
   "palette": [
     { "title": "New bot", "command": "bots.new", "words": "bot create новый бот" }
   ]

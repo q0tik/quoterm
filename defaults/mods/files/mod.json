@@ -1,1 +1,1 @@
-{ "place": "none" }
+{ "place": "none", "title": "Files", "icon": "mods/files/file.svg", "pick": true }

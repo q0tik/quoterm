@@ -202,9 +202,10 @@ shown one's name. Quoterm ships `main` ("Quoterm": the bots, spaces by machine a
 agents list on the left, `bots`, `workspace-chrome`; tabs as pills with a + menu
 that starts a terminal or any installed agent, `new-menu`; panes as cards
 with a header; Files and Changes panels on the right, `files` and
-`changes`, opened from the tab bar and remembered per space (which ones:
-shared `"workspace.panels"`, set by the welcome; Bots joins them when
-Settings → Bots puts the bots there); a status bar,
+`changes`, opened from the tab bar and remembered per space (a button per
+child of the panel's stack the layout shows: the welcome picks Files and
+Changes, shared `"workspace.panels"`; Bots and Office show theirs while
+Settings puts them there); a status bar,
 `workspace-status`), and as examples `terminals` ("Terminals": tabs in
 the title bar, panes as cards, a space picker) and `win98`
 ("Quoterm 98": a whole desktop in one mod, `win98`). Add a layout by
@@ -1043,6 +1044,16 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   again after a popup over it closes. Leave with `run("pane.go", {direction})`.
   Without this opt-in, navigation and clicks stay unchanged.
 
+- `"title"` and `"icon"` in `mod.json` name the mod for people: the main
+  layout's tab bar draws a button for each child of the right panel's stack
+  (`panel-body`) that the layout shows, captioned with the node's `title`,
+  else the mod's `title`, and the `icon` svg (a path in the app's folder,
+  `"mods/<name>/<file>.svg"`). To add a panel, add a block child to
+  `panel-body`; a mod that moves elsewhere or is turned off hides its own
+  child (`layout.hide {id}`), and its button goes. `"pick": true` (Files,
+  Changes) shows the button only while the welcome's pick, shared
+  `"workspace.panels"`, lists the child (or nothing was picked yet).
+
 - `"palette"` in `mod.json` adds entries each time the command palette opens.
   For example, `"palette": [{ "title": "TUI sessions", "command": "mod.open", "args": { "name": "tui-sessions" }, "words": "agents" }]`.
   Use an app command with its required arguments in `args`, or this mod's own
@@ -1218,7 +1229,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   sleeps. With the right panel hidden the center has all of it over the map;
   closed, the tab is the small office again. Settings → Office, shared
   `"quoterm.office"`: `{ "enabled": true, "place": "right" | "bottom",
-  "spaces": "current" | "all", "who": "all" | "bots" }`, applied at once.
+  "spaces": "current" | "all", "who": "all" | "bots" }`, applied at once
+  (the office hides its `office-panel` child, and so the tab bar's Office
+  button, while it is off or in the strip).
   The office's own choices (pins, remembered seats, looks, decor, theme,
   life, animals) are the plugin's storage, kept in shared
   `"quoterm.office.store"` under the plugin's keys, where a bot is its id
@@ -1302,8 +1315,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `"quoterm.bots"`: `{ "enabled": true, "place": "left" }` (the default,
   also when absent) or `"place": "right"`. Left: block `bots` above the
   spaces in the sidebar. Right: block `bots-panel` in the `panel-body`
-  stack, opened by a Bots button beside Files and Changes in the tab bar.
-  The change applies at once (`layout.show` / `layout.hide` /
+  stack, opened by a Bots button beside Files and Changes in the tab bar
+  (the bots hide that child while they are on the left or off, so the
+  button goes). The change applies at once (`layout.show` / `layout.hide` /
   `layout.select`) and stays across restarts. Your own layout (a copy of
   `main`): add `{ "id": "bots", "type": "block", "size": { "weight": 0.7 },
   "min": 90, "content": { "mod": "bots", "props": { "place": "left" } } }`

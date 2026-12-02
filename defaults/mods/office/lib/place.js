@@ -69,6 +69,10 @@ export function placeCommands(layout, value, { reveal = false } = {}) {
   const showing = Boolean(right && panel && !panel.hidden && body?.active === RIGHT);
   const wantRight = p.enabled && p.place === "right";
   if (showing && !wantRight) out.push(["layout.hide", { id: "panel" }]);
+  // The right panel's tab bar shows a button per child the layout shows: the
+  // office's child is shown only while it belongs there.
+  if (right && wantRight && right.hidden) out.push(["layout.show", { id: RIGHT }]);
+  if (right && !wantRight && !right.hidden) out.push(["layout.hide", { id: RIGHT }]);
   if (right && panel && wantRight && reveal && !showing) {
     out.push(["layout.select", { stack: "panel-body", child: RIGHT }]);
     out.push(["layout.show", { id: "panel" }]);

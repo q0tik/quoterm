@@ -34,12 +34,15 @@ const store: Record<string, string> = {};
 // QUOTERM: what shared() and layout() answer, for the Bots tab.
 const sharedState: Record<string, unknown> = {};
 let layoutState: unknown = null;
+const manifests: Record<string, string> = {};
 const values: Record<string, unknown> = {
   View: class {}, div: element, svg: element, image: element, h_flex: element,
   ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
   spaces: () => [{ id: "s1", active: true, tabs: [{ id: "t1", name: "a" }, { id: "t2", name: "b", active: true }, { id: "t3", name: "c" }] }],
   panes: () => [], run(command: string) { commands.push(command); }, openOverlay() {}, theme: () => ({}),
   window: () => null, shared: (key: string) => sharedState[key] ?? null, layout: () => layoutState, settings: () => ({ zoom: 1 }),
+  // QUOTERM: the panel mods' mod.json, as the app's folder has them.
+  appHome: () => "/app", readTextFile: async (path: string) => manifests[path] ?? null,
   localStorage: { getItem: (key: string) => store[key] ?? null, setItem(key: string, value: string) { store[key] = value; } },
 };
 const Tabs = new Function(...Object.keys(values), source.replace(/^import .*;\n/gm, "").replace("export default class Tabs", "return class Tabs"))(...Object.values(values));
@@ -251,27 +254,63 @@ test("a shell's title never replaces its tab's name", () => {
   expect(label({ name: "", named: false }, undefined)).toBe("Terminal");
 });
 
-// QUOTERM: Settings → Bots → "Tab at the top right" puts a Bots button beside Files and Changes.
-test("the Bots button shows only when the bots are at the top right and the layout has their tab", () => {
-  const panel = { id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: [{ id: "files" }, { id: "changes" }, { id: "bots-panel" }] }] };
-  const button = () => { const view = new Tabs(); view.init(); return (view.render() as Element).findById("panel-bots-panel"); };
+// QUOTERM: the right panel's buttons come from the layout: one per child of
+// `panel-body` it shows, named and drawn from its mod's mod.json. The tab bar
+// knows no panel mod by name; a mod placed elsewhere hides its own child.
+test("the panel buttons are the shown children of the layout's right panel, named from their mod.json", async () => {
+  for (const [mod, json] of Object.entries({
+    files: { title: "Files", icon: "mods/files/file.svg", pick: true },
+    changes: { title: "Changes", icon: "mods/changes/changes.svg", pick: true },
+    bots: { title: "Bots", icon: "mods/bots/bot.svg" },
+    office: { title: "Office", icon: "mods/office/office.svg" },
+    notes: {},
+  })) manifests[`/app/mods/${mod}/mod.json`] = JSON.stringify(json);
+  const block = (id: string, mod: string, extra = {}) => ({ id, type: "block", content: { mod }, ...extra });
+  const children = [block("files", "files"), block("changes", "changes"), block("bots-panel", "bots", { hidden: true }), block("office-panel", "office"), block("my-notes", "notes", { title: "Notes" })];
+  const view = new Tabs();
+  view.init();
+  const buttons = () => {
+    const root = view.render() as Element;
+    return ["files", "changes", "bots-panel", "office-panel", "my-notes"].filter(id => root.findById(`panel-${id}`)).map(id => {
+      const b = root.findById(`panel-${id}`)!;
+      return [id, b.nodes.at(-1), b.nodes.length === 2 ? b.nodes[0]!.calls : null];
+    });
+  };
   try {
-    layoutState = { id: "root", children: [panel] };
-    expect(button()).toBeUndefined();
-    sharedState["quoterm.bots"] = { enabled: true, place: "left" };
-    expect(button()).toBeUndefined();
-    sharedState["quoterm.bots"] = { enabled: false, place: "right" };
-    expect(button()).toBeUndefined();
-    sharedState["quoterm.bots"] = { enabled: true, place: "right" };
-    const bots = button()!;
-    expect(bots).toBeDefined();
+    layoutState = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children }] }] };
+    commands.length = 0;
+    expect(buttons()).toEqual([]);
+    await Bun.sleep(0);
+    expect(commands).toEqual([]);
+    const shown = buttons();
+    expect(shown.map(b => [b[0], b[1]])).toEqual([["files", "Files"], ["changes", "Changes"], ["office-panel", "Office"], ["my-notes", "Notes"]]);
+    // A mod.json without a title or an icon: the node's title, no icon.
+    expect(shown[3][2]).toBeNull();
+    // The welcome's pick (shared "workspace.panels") turns Files and Changes on and off, nothing else.
+    sharedState["workspace.panels"] = ["changes"];
+    expect(buttons().map(b => b[0])).toEqual(["changes", "office-panel", "my-notes"]);
+    sharedState["workspace.panels"] = [];
+    expect(buttons().map(b => b[0])).toEqual(["office-panel", "my-notes"]);
+    delete sharedState["workspace.panels"];
+    // A mod moved elsewhere hides its child: its button goes; shown again, it comes back.
+    children[3] = { ...children[3], hidden: true };
+    children[2] = { ...children[2], hidden: false };
+    // Its mod.json is read the first time it shows; the button waits for it.
+    expect(buttons().map(b => b[0])).toEqual(["files", "changes", "my-notes"]);
+    await Bun.sleep(0);
+    expect(buttons().map(b => b[0])).toEqual(["files", "changes", "bots-panel", "my-notes"]);
+    const bots = (view.render() as Element).findById("panel-bots-panel")!;
     commands.length = 0;
     (bots.calls.on_click[0] as () => void)();
     expect(commands).toEqual(["layout.select", "layout.show"]);
     layoutState = { id: "root", children: [] };
-    expect(button()).toBeUndefined();
+    expect(buttons()).toEqual([]);
   } finally {
-    delete sharedState["quoterm.bots"];
+    delete sharedState["workspace.panels"];
     layoutState = null;
   }
+});
+
+test("the tab bar names no panel mod and reads no mod's settings", () => {
+  for (const name of ["office", "bots", "files", "changes", "quoterm."]) expect(source).not.toContain(name);
 });

@@ -389,9 +389,11 @@ export default class Office extends View {
     if (this.center) changed();
   }
 
-  // Once per start and per change of the choice, the layout follows it (as the bots panel does).
+  // Once per start and per change of the choice, the layout follows it (as the bots panel does):
+  // the strip's copy, and the right tab's while it shows (it hides itself when the office is off
+  // or in the strip).
   follow() {
-    if (this.place !== "bottom") return;
+    if (this.place === "window") return;
     const choice = shared(PREF);
     const key = JSON.stringify(choice ?? null);
     if (key === this.applied) return;
