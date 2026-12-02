@@ -8,8 +8,13 @@
 // No token, email or anything read from a CLI goes in either.
 //
 // Each CLI's own login (Claude: ~/.claude, Codex: ~/.codex) is always the first account and
-// can't be hidden or removed. Pure: no herdr imports. This file is canonical;
-// Settings and the New menu ship exact copies (`cargo test` compares them).
+// can't be hidden or removed. Pure: no herdr imports.
+//
+// The registry is the app's, not a mod's: the canonical file is
+// defaults/accounts/registry.js. A mod imports only its own files, so each
+// that uses it (Settings → Accounts, the New menu, the bots, the limits bar)
+// ships an exact copy; `cargo test` fails when one drifts. Change the
+// canonical file, then copy it over them.
 
 export const REGISTRY_FILE = "accounts.json";
 export const KEY_ACCOUNTS = "quoterm.accounts";

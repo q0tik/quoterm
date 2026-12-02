@@ -1,10 +1,11 @@
-// QUOTERM: the accounts registry (defaults/mods/limits/lib/registry.js): what
-// accounts.json holds, and how agents start on an account.
+// QUOTERM: the accounts registry (the app's: defaults/accounts/registry.js):
+// what accounts.json holds, and how agents start on an account.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   PRIMARY, accountsOf, addAccount, agentArgv, agentProvider, argvAs, defaultAccount, parseRegistry, registryData, registryText, setDefault, setHidden, slugRoom,
-} from "../../../defaults/mods/limits/lib/registry.js";
+} from "../../../defaults/accounts/registry.js";
 import { providersFor } from "../../../defaults/mods/limits/providers/index.js";
 
 const HOME = "/home/pat";
@@ -197,4 +198,15 @@ test("limits bar, codex: two Codex accounts or more → each its own group, Code
   ]);
   assert.equal(ps[2].helper, "helpers/codex-limits.sh");
   assert.deepEqual(providersFor({}, setHidden(reg, "codex-codex-work", true), HOME).map((p) => p.id), ["claude", "codex", "agy"]);
+});
+
+// A mod imports only its own files: each one reading the registry ships an
+// exact copy of the app's file (cargo test checks the shipped set too).
+test("every mod that reads the registry carries the app's file, unchanged", () => {
+  const root = new URL("../../../defaults/", import.meta.url);
+  const canon = readFileSync(new URL("accounts/registry.js", root), "utf8");
+  const copies = readdirSync(new URL("mods/", root), { recursive: true }).concat(readdirSync(new URL("frame/", root), { recursive: true }).map((p) => `../frame/${p}`))
+    .filter((p) => p.endsWith("registry.js")).map((p) => `mods/${p}`.replace("mods/../", ""));
+  for (const user of ["mods/new-menu/registry.js", "mods/bots/lib/registry.js", "mods/bots/avatar/registry.js", "mods/limits/lib/registry.js"]) assert.ok(copies.includes(user), user);
+  for (const p of copies) assert.equal(readFileSync(new URL(p, root), "utf8"), canon, `defaults/${p}: copy defaults/accounts/registry.js over it`);
 });

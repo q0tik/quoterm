@@ -524,11 +524,26 @@ fn accounts_copies_of_the_limits_mod_match_it() {
         let (_, shipped) = DEFAULT_MODS.iter().find(|(p, _)| *p == original).unwrap_or_else(|| panic!("{path} copies no {original}"));
         assert!(shipped == bytes, "defaults/frame/{path} differs from defaults/mods/{original}: copy it again");
     }
-    // QUOTERM: the New menu starts agents on the registry's default account.
-    let file = |p: &str| DEFAULT_MODS.iter().find(|(path, _)| *path == p).map(|(_, b)| *b).unwrap_or_else(|| panic!("no {p}"));
-    assert!(file("new-menu/registry.js") == file("limits/lib/registry.js"), "defaults/mods/new-menu/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
-    // QUOTERM: the bot avatar draws on the same accounts (Codex's CODEX_HOME).
-    assert!(file("bots/avatar/registry.js") == file("limits/lib/registry.js"), "defaults/mods/bots/avatar/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
-    // QUOTERM: the bots mod builds a bot's command on the same accounts.
-    assert!(file("bots/lib/registry.js") == file("limits/lib/registry.js"), "defaults/mods/bots/lib/registry.js differs from defaults/mods/limits/lib/registry.js: copy it again");
+}
+
+/// QUOTERM: the accounts registry is the app's: defaults/accounts/registry.js
+/// is the canonical file, and every mod or page that reads the registry (the
+/// New menu, the bots, the limits bar, Settings → Accounts) ships an exact copy,
+/// since a mod imports only its own files.
+#[test]
+fn every_copy_of_the_accounts_registry_is_the_apps() {
+    const CANON: &[u8] = include_bytes!("../../../defaults/accounts/registry.js");
+    let copies: Vec<String> = DEFAULT_MODS
+        .iter()
+        .map(|(p, b)| (format!("mods/{p}"), *b))
+        .chain(FRAME_MODS.iter().map(|(p, b)| (format!("frame/{p}"), *b)))
+        .filter(|(p, _)| p.ends_with("/registry.js"))
+        .map(|(p, b)| {
+            assert!(b == CANON, "defaults/{p} differs from defaults/accounts/registry.js: copy the canonical file over it");
+            p
+        })
+        .collect();
+    for user in ["mods/new-menu/registry.js", "mods/bots/lib/registry.js", "mods/bots/avatar/registry.js", "mods/limits/lib/registry.js"] {
+        assert!(copies.iter().any(|p| p == user), "{user} is gone: {copies:?}");
+    }
 }
