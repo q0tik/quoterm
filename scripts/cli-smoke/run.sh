@@ -8,6 +8,7 @@
 #                            [--out DIR] [--keep]
 #
 # --fresh  run Quoterm's origin/master (a checkout in the cache), not this checkout
+#          ($CLI_SMOKE_BRANCH: another branch)
 # --qc     this core binary; without it, quoterm-core's origin/master is built
 #          in the cache (first time ~2 min, then only what changed)
 # --out    where the JSON report goes (default ~/Backups/cli-smoke)
@@ -51,7 +52,8 @@ if [ "$fresh" = 1 ] && [ -z "${CLI_SMOKE_FRESH:-}" ]; then
   url=$(git -C "$app" remote get-url origin)
   dir=$cache/app
   [ -d "$dir/.git" ] || git clone -q "$url" "$dir" || { echo "cli-smoke: can't clone $url" >&2; exit 2; }
-  git -C "$dir" fetch -q origin master && git -C "$dir" checkout -q --detach FETCH_HEAD || { echo "cli-smoke: can't update $dir to origin/master" >&2; exit 2; }
+  branch=${CLI_SMOKE_BRANCH:-master}
+  git -C "$dir" fetch -q origin "$branch" && git -C "$dir" checkout -q --detach FETCH_HEAD || { echo "cli-smoke: can't update $dir to origin/$branch" >&2; exit 2; }
   CLI_SMOKE_FRESH=1 exec "$dir/scripts/cli-smoke/run.sh" "${pass[@]}"
 fi
 
