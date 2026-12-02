@@ -1155,7 +1155,15 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `in: "tab"`: `mod.open {name: "office"}`, the palette's Office, Cmd-Shift-O /
   Ctrl-Shift-Y, ⤢ in the tab and strip; Esc, ✕ or the same key again close
   it, a click on someone with a pane closes it and shows that pane). A drag
-  on the office moves the office, never a window. Settings → Office, shared
+  on the office moves the office, never a window. One office, two places:
+  while it is in the center and the right panel shows its Office tab, the
+  map is only in the center (with its HUD and hint) and the tab is its
+  control panel: the controls (Тема, Жизнь, Оформление, Следить, zoom, Весь
+  офис), «Без стола», the page of whoever was clicked on the map (a click
+  there chooses them; «Открыть терминал» opens them), and the journal and
+  the legend as sections that fold. One state for both: the tab's own office
+  sleeps. With the right panel hidden the center has all of it over the map;
+  closed, the tab is the small office again. Settings → Office, shared
   `"quoterm.office"`: `{ "enabled": true, "place": "right" | "bottom",
   "spaces": "current" | "all", "who": "all" | "bots" }`, applied at once.
   The office's own choices (pins, remembered seats, looks, decor, theme,
@@ -1744,7 +1752,8 @@ All of it is in `herdr.d.ts`. In short:
   as a dialog does (focus your own handle in `init` to get the keys): a
   split, `pane.go` or an agent's new pane move the focused pane under it,
   never the keys, and the close keys (Cmd-W, Cmd-Shift-W) close it, not the
-  tab or pane under it. `pane.focus` and `agent.focus` / `next` / `prev` /
+  tab or pane under it (a window floating over it, opened after it, closes
+  first: it's on top). `pane.focus` and `agent.focus` / `next` / `prev` /
   `select` show a pane: they close it first. Closed, the keyboard goes back
   to the pane. Esc is the mod's to close it with
   (`closeOverlay(props().overlay)`). The block's own content (the

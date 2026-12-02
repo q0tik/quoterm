@@ -559,6 +559,46 @@ function sidePanel(o, P, previews, plate, badges, avatarOf) {
   }
 }
 
+/** The legend's lines (the plugin's legendBox). */
+function legendBody(ui) {
+  return [
+    ...ui.legend.types.map((t) => h_flex().items_center().child(div().size(10).mr(6).bg(t.color)).child(`${t.name} (${t.type})`)),
+    div().mt(6).child("✉ конверт летит от отправителя к адресату, цвет — тип письма."),
+    div().child("┄ пунктир — письмо в пути: от отправителя к адресату, пока конверт летит и адресат читает; потом гаснет. Не больше 10 линий сразу, сверх того — число на конверте."),
+    div().child("━ сплошная — сотрудник и его бот (при наведении или выборе сотрудника)."),
+    div().child("Маленькие фигурки у стола сотрудника или бота — его стажёры (агенты, которых запустил сотрудник): пока работают."),
+    div().mt(6).child("Кабинет CEO = овнер. Письма от овнера летят от стола CEO; кресло пустое."),
+    div().child("Вход = внешний или неизвестный адрес (правый конец коридора, со знаком «?»)."),
+    div().child("Служебные уведомления почты — только строкой в журнале, без линии."),
+    div().mt(6).opacity(0.7).child("Наведите на конверт или линию — подсказка «кто → кому · тип»."),
+  ];
+}
+
+/** The journal's lines (the plugin's journalBox): a click takes the camera to the sender. */
+function journalBody(o, P) {
+  const j = o.ui.journal;
+  return [
+    div().text_size(11).opacity(0.6).mb(6).child("Последние 50 писем: только кто, кому и когда, без текста. Клик ведёт камеру к отправителю."),
+    ...(j.error ? [div().text_color(P.waiting).child(`почта: ${j.error}`)] : []),
+    ...(j.rows.length
+      ? j.rows.map((r) =>
+          v_flex()
+            .id(`j-${r.id}`)
+            .py(4)
+            .border_b(1)
+            .border_color("#ffffff14")
+            .cursor_pointer()
+            .on_click((e, cx) => {
+              stop(e, cx);
+              o.journalClick(r.id);
+            })
+            .child(h_flex().flex_wrap().child(div().opacity(0.6).child(r.time)).child(div().child(` · ${r.from} → ${r.to} · `)).child(div().text_color(r.color).child(r.type)))
+            .when(Boolean(r.subject), (el) => el.child(div().opacity(0.75).child(r.subject))),
+        )
+      : [muted("сообщений нет")]),
+  ];
+}
+
 /** The plugin's panels in its page's order (editor/main.ts appends them so): a later one draws over an earlier one. */
 export const ORDER = ["hud", "controls", "hint", "tooltip", "notice", "debug", "panel", "journal", "top", "legend", "pinBanner"];
 
@@ -567,10 +607,14 @@ export const ORDER = ["hud", "controls", "hint", "tooltip", "notice", "debug", "
  * `o`: what `startOffice` returned. `previews`: the shim's preview canvases.
  * `plate`: the InputState of «Табличка» (the mod keeps it). `badges`: agent badges.
  */
-export function overlays(o, { previews, plate, badges, avatarOf = null, reserve = 0, mark = (_name, el) => el }) {
+export function overlays(o, { previews, plate, badges, avatarOf = null, reserve = 0, split = false, mark = (_name, el) => el }) {
   const P = o.palette;
   const ui = o.ui;
-  const panelOpen = Boolean(ui.panel);
+  // QUOTERM: `split`: the right tab is this office's control panel
+  // (controlPanel below): the controls, the buttons, the side panel, the
+  // journal and the legend are there, so the map here has only the HUD, the
+  // hint, the tooltip, the notice, the debug box and the pin banner.
+  const panelOpen = Boolean(ui.panel) && !split;
   // Each panel by name; they go out in the plugin's page order (later on top).
   const at = {};
   // QUOTERM: the left column. The plugin puts its buttons 52 px under the HUD's
@@ -603,7 +647,7 @@ export function overlays(o, { previews, plate, badges, avatarOf = null, reserve 
       ),
     );
   const hasHud = ui.hud.rows.length > 0;
-  const hasTop = ui.top.items.some((b) => b.style.display !== "none");
+  const hasTop = !split && ui.top.items.some((b) => b.style.display !== "none");
   /** A part of the left column at its place, under the parts before it. */
   const column = (above, part) => v_flex().absolute().top(10).left(10).right(10).items_start().children([...above, part]);
   const ghosts = (withTop) => [...(hasHud ? [hud(true)] : []), ...(withTop && hasTop ? [topRow(true)] : [])];
@@ -635,10 +679,10 @@ export function overlays(o, { previews, plate, badges, avatarOf = null, reserve 
       .justify_between()
       .gap(8)
       .child(box(P).relative().flex_shrink(1).min_w(0).px(8).py(4).opacity(0.75).child(div().truncate().child(ui.hint.text)))
-      .child(controlsBox(true));
+      .when(!split, (el) => el.child(controlsBox(true)));
   }
-  at.controls = bottomRow().child(controlsBox(false));
-  if (ui.legend) {
+  if (!split) at.controls = bottomRow().child(controlsBox(false));
+  if (ui.legend && !split) {
     // The plugin's top 118: 30 px under its buttons' bottom.
     at.legend = column(ghosts(true), mark("legend",
       box(P, true)
@@ -655,18 +699,10 @@ export function overlays(o, { previews, plate, badges, avatarOf = null, reserve 
         .line_height(1.5)
         .on_mouse_down("left", stop)
         .child(h_flex().flex_wrap().justify_between().gap(8).child(div().font_weight(700).child("Легенда")).child(div().opacity(0.6).child("клик по «Легенда» — свернуть")))
-        .children(ui.legend.types.map((t) => h_flex().items_center().child(div().size(10).mr(6).bg(t.color)).child(`${t.name} (${t.type})`)))
-        .child(div().mt(6).child("✉ конверт летит от отправителя к адресату, цвет — тип письма."))
-        .child(div().child("┄ пунктир — письмо в пути: от отправителя к адресату, пока конверт летит и адресат читает; потом гаснет. Не больше 10 линий сразу, сверх того — число на конверте."))
-        .child(div().child("━ сплошная — сотрудник и его бот (при наведении или выборе сотрудника)."))
-        .child(div().child("Маленькие фигурки у стола сотрудника или бота — его стажёры (агенты, которых запустил сотрудник): пока работают."))
-        .child(div().mt(6).child("Кабинет CEO = овнер. Письма от овнера летят от стола CEO; кресло пустое."))
-        .child(div().child("Вход = внешний или неизвестный адрес (правый конец коридора, со знаком «?»)."))
-        .child(div().child("Служебные уведомления почты — только строкой в журнале, без линии."))
-        .child(div().mt(6).opacity(0.7).child("Наведите на конверт или линию — подсказка «кто → кому · тип»."))
+        .children(legendBody(ui))
     ));
   }
-  if (ui.journal) {
+  if (ui.journal && !split) {
     // The plugin's top 84, bottom 52: just under its buttons, down to above the controls.
     at.journal = column(ghosts(true), mark("journal",
       box(P, true).relative().flex_1().min_h(0).mt(4).id("journal").w(380).max_w("100%").rounded(8).on_mouse_down("left", stop).child(
@@ -676,30 +712,11 @@ export function overlays(o, { previews, plate, badges, avatarOf = null, reserve 
         .py(10)
         .line_height(1.45)
         .child(h_flex().justify_between().items_center().mb(6).child(div().font_weight(700).child("Журнал офиса")).child(button(P, "✕", () => o.journalClick("close"))))
-        .child(div().text_size(11).opacity(0.6).mb(6).child("Последние 50 писем: только кто, кому и когда, без текста. Клик ведёт камеру к отправителю."))
-        .when(Boolean(ui.journal.error), (el) => el.child(div().text_color(P.waiting).child(`почта: ${ui.journal.error}`)))
-        .children(
-          ui.journal.rows.length
-            ? ui.journal.rows.map((r) =>
-                v_flex()
-                  .id(`j-${r.id}`)
-                  .py(4)
-                  .border_b(1)
-                  .border_color("#ffffff14")
-                  .cursor_pointer()
-                  .on_click((e, cx) => {
-                    stop(e, cx);
-                    o.journalClick(r.id);
-                  })
-                  .child(h_flex().flex_wrap().child(div().opacity(0.6).child(r.time)).child(div().child(` · ${r.from} → ${r.to} · `)).child(div().text_color(r.color).child(r.type)))
-                  .when(Boolean(r.subject), (el) => el.child(div().opacity(0.75).child(r.subject))),
-              )
-            : [muted("сообщений нет")],
-        ),
+        .children(journalBody(o, P)),
       )
     )).bottom(52);
   }
-  const side = sidePanel(o, P, previews, plate, badges, avatarOf);
+  const side = split ? null : sidePanel(o, P, previews, plate, badges, avatarOf);
   if (side) {
     at.panel = (
       box(P, true).id("side-panel").top(10).right(10).bottom(10).w(PANEL_W).rounded(8).on_mouse_down("left", stop).on_scroll_wheel(stop).child(
@@ -725,6 +742,78 @@ export function overlays(o, { previews, plate, badges, avatarOf = null, reserve 
   }
   // The plugin's page: hud, controls, hint, tooltip, notice, debugBox, panelBox, journalBox, topButtons, legendBox, pinBanner.
   return ORDER.map((k) => at[k]).filter(Boolean);
+}
+
+/**
+ * QUOTERM: the right tab while the office is open in the app's center: one
+ * office, two places. The map is only in the center; here, one under
+ * another, its controls (Тема, Жизнь, Оформление, Следить, −, zoom, +, Весь
+ * офис), «Без стола», the page of the person chosen on the map (the plugin's
+ * side panel: a bot, an employee, those without a desk, a look, decor), and
+ * the journal and the legend as sections that fold. Everything reads and
+ * calls the center's office `o`: one state, one renderer.
+ * `close`: closes the office in the center (the right tab is the small office again).
+ */
+export function controlPanel(o, { previews, plate, badges, avatarOf = null, close = null, mark = (_name, el) => el }) {
+  const P = o.palette;
+  const ui = o.ui;
+  const controls = [];
+  ui.controls.items.forEach((b, i) => {
+    const el = toolbarButton(P, b, i + 100);
+    if (el) controls.push(el);
+    if (b.textContent === "−") controls.push(div().min_w(34).text_center().opacity(0.8).child(ui.zoom));
+  });
+  const shown = (b) => b.style.display !== "none";
+  const journalButton = ui.top.items.find((b) => b.textContent.startsWith("Журнал"));
+  const legendButton = ui.top.items.find((b) => b.textContent.startsWith("Легенда"));
+  const others = ui.top.items.map((b, i) => (b === journalButton || b === legendButton ? null : toolbarButton(P, b, i))).filter(Boolean);
+  /** A section that folds: its title row (the plugin's button) and, open, its body. */
+  const fold = (id, b, open, toggle, body) =>
+    v_flex()
+      .id(id)
+      .mt(12)
+      .child(
+        h_flex()
+          .id(`${id}-head`)
+          .gap(6)
+          .items_center()
+          .cursor_pointer()
+          .on_mouse_down("left", stop)
+          .on_click((e, cx) => {
+            stop(e, cx);
+            toggle();
+          })
+          .when(Boolean(b?.title), (el) => el.tooltip(b.title))
+          .child(div().w(10).child(open ? "▾" : "▸"))
+          .child(div().font_weight(700).child(b ? b.textContent : id)),
+      )
+      .when(open, (el) => el.child(v_flex().mt(6).pl(16).children(body())));
+  const side = sidePanel(o, P, previews, plate, badges, avatarOf);
+  return v_flex()
+    .id("office-control")
+    .size_full()
+    .bg(P.labelBack)
+    .text_color(P.tagText)
+    .font_family(FONT)
+    .text_size(12)
+    .on_mouse_down("left", stop)
+    .child(
+      v_flex().id("office-control-scroll").size_full().overflow_y_scrollbar().px(12).py(10).line_height(1.45)
+        .child(
+          h_flex()
+            .items_center()
+            .gap(8)
+            .child(v_flex().flex_1().child(div().text_size(14).font_weight(700).child("Офис")).child(div().opacity(0.6).child("карта — в центре")))
+            .when(Boolean(close), (el) => el.child(button(P, "✕", () => close(), { id: "office-control-close", minW: 26, title: "Закрыть офис в центре (Esc)" }))),
+        )
+        .child(mark("controls", h_flex().id("office-control-tools").mt(10).flex_wrap().gap(4).items_center().children(controls)))
+        .when(others.length > 0, (el) => el.child(h_flex().mt(6).flex_wrap().gap(4).children(others)))
+        .when(Boolean(side), (el) =>
+          el.child(mark("panel", v_flex().id("side-panel").mt(12).px(12).py(10).rounded(8).border(1).border_color("#ffffff22").bg(P.labelBack).child(side))),
+        )
+        .when(Boolean(journalButton && shown(journalButton)), (el) => el.child(mark("journal", fold("journal", journalButton, Boolean(ui.journal), () => o.toggleJournal(), () => journalBody(o, P)))))
+        .when(Boolean(legendButton && shown(legendButton)), (el) => el.child(mark("legend", fold("legend", legendButton, Boolean(ui.legend), () => o.toggleLegend(), () => legendBody(ui).map((x) => x.text_size(11)))))),
+    );
 }
 
 /** Paints a preview's art onto its shown canvas, as big and sharp. */

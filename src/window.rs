@@ -3047,8 +3047,8 @@ impl AppWindow {
             "pane.close" => Self::arg(&args, "pane").is_none(),
             _ => false,
         };
-        // A window in a block too: ⌘W closes it, and nothing under it is closed.
-        if implicit_close && self.key_holder().is_some() {
+        // A window in a block too: ⌘W closes it (or a window floating over it), and nothing under it is closed.
+        if implicit_close && self.close_target().is_some() {
             self.run("overlay.close", json!({}), window, cx);
         } else {
             self.run(name, args, window, cx);
@@ -3741,7 +3741,7 @@ impl AppWindow {
                 }
             }
             "overlay.close" => {
-                let id = Self::owned(a, "id").or_else(|| self.key_holder().map(|o| o.id.clone()));
+                let id = Self::owned(a, "id").or_else(|| self.close_target().map(|o| o.id.clone()));
                 if let Some(id) = id {
                     self.close_overlay(&id, window, cx);
                 }
@@ -7375,6 +7375,33 @@ export default class Probe extends View {
             assert_eq!(count(cx), (2, 2), "{name} closed nothing under the office");
             cover_reopen(&view, cx);
         }
+    }
+
+    #[test]
+    fn the_close_keys_close_a_window_floating_over_the_center_first() {
+        in_own_process("cover_close_keys_float");
+    }
+
+    /// The bot card's Office look (a floating window) over the office in the
+    /// center: ⌘W closes the look, then the office, then nothing under it.
+    #[gpui::test]
+    fn cover_close_keys_float(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("cover_close_keys_float") {
+            return;
+        }
+        let (view, cx) = cover_open(cx);
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("look".into(), json!({ "kind": "window", "mod": "probe", "width": 0.5, "height": 0.5 }), window, cx)));
+        cover_draw(cx);
+        let ids = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>());
+        assert_eq!(ids(cx), ["cover", "look"]);
+        cx.update(|window, cx| view.update(cx, |this, cx| this.run_key("tab.close", json!({}), window, cx)));
+        cover_draw(cx);
+        assert_eq!(ids(cx), ["cover"], "the look on top closes first");
+        cx.update(|window, cx| view.update(cx, |this, cx| this.run_key("tab.close", json!({}), window, cx)));
+        cover_draw(cx);
+        assert!(ids(cx).is_empty(), "then the office");
+        assert_eq!(view.read_with(cx, |this, _| this.model.tabs().count()), 2, "and nothing under it");
     }
 
     #[test]

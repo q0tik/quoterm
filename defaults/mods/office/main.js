@@ -12,6 +12,12 @@
 // block `office-panel`) and the whole office in the app's center, in place
 // of the tab's terminals (`mod.open {name: "office"}`: a window `in: "tab"`,
 // mod.json), which Esc, ✕ or ⌘⇧O again close.
+// One office, two places: while the office is open in the center and the
+// right panel shows its Office tab, that tab is the office's control panel
+// (lib/panels.js controlPanel: the controls, the chosen person's page, the
+// journal, the legend) and the map is only in the center. The tab's copy
+// then draws from the center's office (one state, one renderer) and its own
+// plugin sleeps; closed, the tab is the small office again.
 // Settings → Office (shared "quoterm.office", lib/place.js) says which of the
 // first two shows. Nothing moves and nothing is asked of the core while a
 // copy isn't on screen. The office's files (map.json, skins/, animals/,
@@ -24,7 +30,7 @@ import { startOffice, iconFor, NO_AGENT } from "./plugin/office.js";
 import { makeShim } from "./lib/shim.js";
 import { makeOrca, STORE } from "./lib/orca.js";
 import { deskKey } from "./lib/adapter.js";
-import { makeBadges, overlays, showPreviews } from "./lib/panels.js";
+import { controlPanel, makeBadges, overlays, showPreviews } from "./lib/panels.js";
 import { MAIL_LETTERS, people } from "./lib/people.js";
 import * as core from "./lib/core.js";
 import * as feed from "./lib/feed.js";
@@ -81,6 +87,26 @@ export const forgetCommands = () => {
   lastCommand = { c: null, at: 0, reached: new Set() };
 };
 
+/** The office open in the app's center (`mod.open office`), if any: the one the right tab controls then. */
+function centerCopy() {
+  return [...copies].find((x) => x.center && !x.closed) ?? null;
+}
+
+/** Whether the right panel shows the office's tab now (its copy is in its place). */
+function rightShown() {
+  return [...copies].some((x) => x.place === "right" && x.placed());
+}
+
+/** Copies waiting for the center's office to change (the right tab draws from it). */
+let waiting = [];
+/** The center's office changed (or opened, or closed): the copies drawing from it draw again. */
+function changed() {
+  const w = waiting;
+  waiting = [];
+  for (const resolve of w) resolve();
+}
+const nextChange = () => new Promise((resolve) => waiting.push(resolve));
+
 /** The copy a command acts on: the window when one is open, else the copy on screen. */
 function target() {
   const live = [...copies].filter((x) => x.office && x.placed());
@@ -94,6 +120,8 @@ export default class Office extends View {
     this.place = this.overlay ? "window" : p.place === "bottom" ? "bottom" : "right";
     // «Office look» (the bot card): this window opens on someone's appearance editor.
     this.look = typeof p.look === "string" ? p.look : null;
+    // The office in the app's center (mod.json `in: "tab"`), not the look's own window.
+    this.center = this.place === "window" && !this.look;
     Object.assign(this, { bots: null, items: [], avatars: {}, root: null, polling: false, dirty: false, visible: appWindow()?.visible !== false, applied: null, office: null, shim: null, data: null, error: null, closed: false, plateKey: null, settingPlate: false });
     this.screen = Canvas.screen();
     this.badges = makeBadges(iconFor, NO_AGENT, Canvas);
@@ -109,6 +137,20 @@ export default class Office extends View {
     copies.add(this);
     this.start(cx);
     cx.timer.every(LOOK_MS, (next) => this.tick(next));
+    // The right tab draws from the center's office: it draws again when that changes.
+    this.splitShown = null;
+    if (this.place === "right" || this.center) {
+      cx.spawn(async (next) => {
+        while (!this.closed) {
+          await nextChange();
+          if (this.closed) return;
+          // The tab draws the center's office anew; the center itself only when the tab came or went.
+          const split = this.split();
+          if ((split && this.place === "right") || split !== this.splitShown) next.notify();
+        }
+      });
+    }
+    if (this.center) changed();
     cx.spawn(async (next) => {
       for (;;) this.command(await nextCommand(), next);
     });
@@ -129,6 +171,9 @@ export default class Office extends View {
         this.dirty = true;
       },
       clicked: (key) => {
+        // With the control panel on the right, a click on someone shows their page there
+        // (the plugin's own panel); «Открыть терминал» on it opens them.
+        if (this.split()) return;
         const who = data.find(String(key).replace(/^w:/, ""));
         if (who) this.openPerson(who);
       },
@@ -148,6 +193,7 @@ export default class Office extends View {
         if (this.shim !== shim) return;
         this.office = o;
         this.dirty = true;
+        if (this.center) changed();
         if (this.look) o.starting.then(() => this.shim === shim && o.openLook(deskKey(this.look)));
       },
       (error) => {
@@ -167,6 +213,7 @@ export default class Office extends View {
   async close() {
     copies.delete(this);
     this.closed = true;
+    if (this.center) changed();
     this.shim?.stop();
     this.badges.release();
     this.screen.release();
@@ -229,9 +276,18 @@ export default class Office extends View {
     });
   }
 
-  /** Whether this copy is the one the person sees now, with the window up. */
+  /** Whether this copy is the one the person sees now, with the window up.
+   *  The right tab's copy sleeps while it is the center's control panel. */
   live() {
-    return appWindow()?.visible !== false && this.placed();
+    return appWindow()?.visible !== false && this.placed() && !(this.place === "right" && centerCopy());
+  }
+
+  /** One office, two places: the office in the center with the right tab
+   *  shown. For the tab's copy: it is the control panel; for the center's:
+   *  its controls and side panels are there, not over the map. */
+  split() {
+    if (this.place === "right") return this.placed() && Boolean(centerCopy()?.office);
+    return this.center && Boolean(this.office) && rightShown();
   }
 
   /** Whether this copy is the one in its place now (Settings → Office, the layout), the window aside. */
@@ -251,6 +307,8 @@ export default class Office extends View {
       this.visible = visible;
       cx.notify();
     }
+    // The right panel shown or hidden while the office is in the center: the center follows.
+    if (this.center && this.split() !== this.splitShown) cx.notify();
     this.shim?.checkVisible();
     if (this.shim?.stalled()) {
       console.warn("office: a turn of the plugin's loop ran past its time and was cut; the loop goes on");
@@ -328,6 +386,7 @@ export default class Office extends View {
     }
     if (this.shim) showPreviews(this.shim.previews);
     cx.notify();
+    if (this.center) changed();
   }
 
   // Once per start and per change of the choice, the layout follows it (as the bots panel does).
@@ -409,6 +468,7 @@ export default class Office extends View {
     }
     this.dirty = true;
     cx?.notify?.();
+    if (this.center) changed();
   }
 
   /** A toolbar button of the plugin's, by what it does. */
@@ -503,6 +563,14 @@ export default class Office extends View {
 
   render(cx) {
     if (!checking()) this.follow();
+    const split = this.split();
+    if (split !== this.splitShown) {
+      this.splitShown = split;
+      // The other place follows at once (the center drops or takes back its panels).
+      changed();
+    }
+    const c = split && this.place === "right" ? centerCopy() : null;
+    if (c) return this.controls(c);
     const o = this.office;
     const P = o?.palette;
     if (this.place === "bottom" && folded(layout())) return this.bar(P);
@@ -536,13 +604,24 @@ export default class Office extends View {
       .on_pinch((e) => this.pinch(e));
     if (this.focus) root = root.track_focus(this.focus).on_key_down((e, c) => this.key(e, c));
     // ⤢ the office in the center (the tab, the strip); ✕ closes it; ▾ folds the strip.
-    const tools = !o?.ui.panel && !o?.ui.debug ? this.tools(P) : [];
+    const tools = (split || !o?.ui.panel) && !o?.ui.debug ? this.tools(P) : [];
     // The HUD and its buttons keep clear of the tools in the top right corner.
     const reserve = tools.length ? tools.length * TOOL + (tools.length - 1) * 4 + 8 : 0;
-    if (o && this.shim) root = root.children(overlays(o, { previews: this.shim.previews, plate: this.plate, badges: this.badges, avatarOf: (key) => this.data?.find(key)?.avatar ?? null, reserve }));
+    if (o && this.shim) root = root.children(overlays(o, { previews: this.shim.previews, plate: this.plate, badges: this.badges, avatarOf: (key) => this.data?.find(key)?.avatar ?? null, reserve, split }));
     if (this.error) root = root.child(div().absolute().top(10).left(10).px(10).py(6).rounded(6).bg("#000000cc").text_color("#ffb4a8").text_size(12).child(`Офис не открылся: ${this.error}`));
     if (tools.length) root = root.child(h_flex().absolute().top(10).right(10).gap(4).children(tools));
     return root;
+  }
+
+  /** The right tab while the office is in the center: its control panel, on the center's office. */
+  controls(c) {
+    return controlPanel(c.office, {
+      previews: c.shim.previews,
+      plate: c.plate,
+      badges: this.badges,
+      avatarOf: (key) => c.data?.find(key)?.avatar ?? null,
+      close: c.overlay ? () => closeOverlay(c.overlay) : null,
+    });
   }
 
   tools(P) {

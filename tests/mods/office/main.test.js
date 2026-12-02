@@ -453,3 +453,94 @@ test("office.look-<bot> with the office in the center opens the look there, not 
     await close(s);
   }
 });
+
+// ---- one office, two places: the center's map, the right tab's control panel
+
+/** The layout with the right panel open on the office's tab. */
+const RIGHT_SHOWN = { id: "root", children: [{ id: "panel", hidden: false, children: [{ id: "panel-body", active: "office-panel", children: [{ id: "office-panel" }] }] }] };
+
+/** The office in the center (s) and the right tab's copy beside it, the tab shown. */
+async function openBoth() {
+  const s = await open();
+  host.layout = RIGHT_SHOWN;
+  host.props = { place: "right" };
+  const rcx = liveCx();
+  const right = new Office();
+  right.init(null, rcx);
+  right.screen.width = 600;
+  right.screen.height = 900;
+  right.shim.resized();
+  for (let i = 0; i < 200 && !right.office; i += 1) await wait(5);
+  await s.tick();
+  for (const [, run] of rcx.timers) run(rcx);
+  await wait(20);
+  return { s, right, rcx, drawn: () => nodeOf(right.render(rcx)), center: () => nodeOf(s.view.render(s.cx)) };
+}
+
+const canvases = (tree) => calls(tree, "child").filter(({ args }) => args[0]?.kind === "canvas").length;
+
+test("the office in the center with the right tab shown: one map, in the center; the tab is its control panel", async () => {
+  const b = await openBoth();
+  try {
+    const tab = b.drawn();
+    assert.ok(byId(tab, "office-control"), "the tab is the control panel");
+    assert.equal(canvases(tab), 0, "no second map in the tab");
+    assert.equal(b.right.live(), false, "the tab's own plugin sleeps: one renderer");
+    assert.ok(texts(tab).includes("Весь офис") && texts(tab).some((t) => /^Тема/.test(t)), "the controls are in the tab");
+    assert.ok(texts(tab).some((t) => t.startsWith("Журнал")) && texts(tab).includes("Легенда"), "the journal and the legend, as sections");
+    const center = b.center();
+    assert.equal(canvases(center), 1, "the map is in the center");
+    assert.ok(!texts(center).includes("Весь офис") && !texts(center).includes("Легенда"), "the controls aren't drawn over the map too");
+    // The tab's buttons act on the center's office: one state.
+    const zoom = b.s.view.office.ui.zoom;
+    const plus = calls(tab, "child").map(({ node }) => node).find((n) => texts(n).length === 1 && texts(n)[0] === "+" && n.handlers.on_click);
+    plus.handlers.on_click({}, b.rcx);
+    assert.notEqual(b.s.view.office.ui.zoom, zoom, "+ in the tab zooms the center's office");
+    // The journal and the legend open in the tab, not over the map.
+    b.s.view.command("journal", b.s.cx);
+    b.s.view.command("legend", b.s.cx);
+    assert.ok(byId(b.drawn(), "journal") && texts(b.drawn()).some((t) => t.includes("Кабинет CEO")), "open in the tab");
+    assert.ok(!byId(b.center(), "journal") && !byId(b.center(), "legend"), "not over the map");
+  } finally {
+    await b.right.close();
+    await close(b.s);
+  }
+});
+
+test("a click on a bot in the center shows its page in the right tab; the office stays", async () => {
+  const b = await openBoth();
+  try {
+    const spot = scan(b.s, () => tip(b.s).includes("Kolyamba"));
+    assert.ok(spot, "cto is in the office");
+    const runs = host.runs.length;
+    click(b.s, spot);
+    assert.equal(b.s.view.office.ui.panel?.kind, "bot");
+    assert.deepEqual(host.runs.slice(runs), [], "no pane shown: the click chose them");
+    assert.deepEqual(host.closed, [], "the office stays in the center");
+    const tab = b.drawn();
+    assert.ok(byId(tab, "side-panel"), "their page is in the tab");
+    assert.ok(texts(tab).includes("Открыть терминал"), "with «Открыть терминал»");
+    assert.ok(!byId(b.center(), "side-panel"), "not over the map");
+  } finally {
+    await b.right.close();
+    await close(b.s);
+  }
+});
+
+test("the right panel hidden: the center has its panels over the map; the office closed: the tab is the small office again", async () => {
+  const b = await openBoth();
+  try {
+    host.layout = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "office-panel", children: [{ id: "office-panel" }] }] }] };
+    assert.ok(texts(b.center()).includes("Весь офис"), "the controls over the map, as before");
+    host.layout = RIGHT_SHOWN;
+    assert.ok(!texts(b.center()).includes("Весь офис"));
+    await close(b.s);
+    const tab = b.drawn();
+    assert.equal(byId(tab, "office-control"), null, "closed: no control panel");
+    assert.equal(canvases(tab), 1, "the small office's map again");
+    assert.equal(b.right.live(), true, "its plugin wakes");
+  } finally {
+    await b.right.close();
+    await close(b.s);
+  }
+});

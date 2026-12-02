@@ -37,6 +37,19 @@ impl AppWindow {
         self.overlays.iter().rev().find(|o| o.kind.modal_keys()).or_else(|| self.top_cover())
     }
 
+    /// What the close keys (⌘W, ⌘⇧W, `overlay.close` without an id) close:
+    /// the key holder, except that a window floating over a window in a block
+    /// (opened after it, so drawn on top: the bot card's Office look over the
+    /// office in the center) goes first, as what the person sees on top.
+    pub(super) fn close_target(&self) -> Option<&Overlay> {
+        let holder = self.key_holder()?;
+        if holder.cover.is_none() {
+            return Some(holder);
+        }
+        let at = self.overlays.iter().position(|o| o.id == holder.id)?;
+        self.overlays[at + 1..].iter().rev().find(|o| o.kind == OverlayKind::Window && o.cover.is_none()).or(Some(holder))
+    }
+
     /// The block of the layout a window `in` names, when on screen.
     pub(super) fn cover_block(&self, cover: &str) -> Option<&Node> {
         self.chrome.visible_blocks().into_iter().find(|n| in_block(Some(cover), n))
