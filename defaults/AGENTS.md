@@ -1331,7 +1331,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `bots.new` (the New bot window), `bots.card-<id>` or `bots.card-<id>.<tab>`,
   `bots.open-<id>` (Open). An open New bot window takes `bots.new.create` and
   `bots.new.avatar-<command>`; an open card takes `bots.bot-<id>.avatar-<command>`
-  (avatar commands: `generate`, `undo`, `choose-<n>`, `pixel-art`,
+  (avatar commands: `generate`, `undo`, `choose-<n>`,
   `provider-codex`, `provider-agy`, `account-<id>`, `import-orca`).
 
   The card's tabs are modules, so a mod adds one without touching the card
@@ -1363,9 +1363,10 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   chosen from Settings → Accounts: that account's `CODEX_HOME`), or Google
   through `agy -p` and its `generate_image` tool (a plan without an image
   model says so and offers Codex). The prompt is Orca's, word for word, with
-  the description as its subject and a "pixel art" chip on by default. Only
-  Generate / Another variant runs an agent, one picture per press (it spends
-  the subscription's limit). The picture is cropped square and saved as a
+  the bot's "How it looks" text as its subject, nothing added (empty until
+  written: Purpose is the bot's line in the list, not its looks; Generate
+  waits for it). Only Generate / Another variant runs an agent, one picture
+  per press (it spends the subscription's limit). The picture is cropped square and saved as a
   512×512 PNG in the bot's folder (`$XDG_CONFIG_HOME/quoterm-core/bots/<id>/`):
   `avatar.png` + `avatar.txt` (its description), every picture made as
   `avatars/<n>.png` + `<n>.txt` (20 kept); any can be chosen, and Undo puts the

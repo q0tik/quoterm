@@ -39,14 +39,15 @@ function machine({ avatar = null, mode = null } = {}) {
 const agentCalls = (m) => (existsSync(join(m.log, "calls")) ? readFileSync(join(m.log, "calls"), "utf8").split("\n").filter(Boolean).length : 0);
 const generateRuns = () => host.execs.filter((e) => e.some((a) => String(a).endsWith("/generate.sh"))).length;
 
-/** The block on the bot's folder, as the card's Settings shows it: read once, then drawn. */
-async function opened(m) {
+/** The block on the bot's folder, as the card's Settings shows it: read once, then drawn, with "How it looks" written. */
+async function opened(m, look = "Технический директор") {
   const bot = { id: "cto", dir: m.bot, fields: { name: host.props.name, description: host.props.description } };
   const ctx = { t: THEME, state: {}, reload() {} };
   const cx = fakeCx();
   block.init(bot, ctx);
   block.tick(bot, ctx, cx);
   await until(() => ctx.state.avatar.ready);
+  ctx.state.avatar.text.type(look, cx);
   return { view: { ctx, bot }, cx, draw: () => nodeOf(block.render(bot, ctx)) };
 }
 
@@ -72,7 +73,6 @@ test("opening, drawing and choosing things runs no agent: only Generate does", a
   const m = machine();
   const w = await opened(m);
   w.draw();
-  await press(w, "bot-avatar-pixel-art");
   await press(w, "bot-avatar-provider-agy");
   await press(w, "bot-avatar-provider-codex");
   await press(w, "bot-avatar-account-codex");
@@ -85,11 +85,29 @@ test("opening, drawing and choosing things runs no agent: only Generate does", a
   assert.equal(generateRuns(), 1);
 });
 
+test("the card: How it looks starts empty, not the bot's purpose; no pixel art chip; Generate waits for a description", async () => {
+  const m = machine();
+  const w = await opened(m, "");
+  assert.equal(w.view.ctx.state.avatar.text.value(), "", "the purpose (Технический директор) isn't copied");
+  const t = w.draw();
+  assert.equal(byId(t, "bot-avatar-pixel-art"), null, "no pixel art chip");
+  assert.ok(!texts(t).some((x) => /pixel art/i.test(x)));
+  assert.equal(byId(t, "bot-avatar-generate").handlers.on_click, undefined, "Generate is off");
+  assert.ok(texts(byId(t, "bot-avatar-hint")).includes("Describe how it looks"));
+  await block.command(w.view.bot, w.view.ctx, "generate", w.cx);
+  await block.command(w.view.bot, w.view.ctx, "pixel-art", w.cx);
+  await idle(w.cx);
+  assert.equal(generateRuns(), 0, "an empty description draws nothing");
+  w.view.ctx.state.avatar.text.type("кот в очках", w.cx);
+  await press(w, "bot-avatar-generate");
+  assert.equal(readFileSync(join(m.log, "prompt"), "utf8"), codexPrompt("кот в очках"), "the owner's words, nothing added");
+});
+
 test("Generate saves a 512×512 avatar.png in the bot's folder, made from Orca's prompt", async () => {
   const m = machine();
   const w = await opened(m);
   await press(w, "bot-avatar-generate");
-  assert.equal(readFileSync(join(m.log, "prompt"), "utf8"), codexPrompt("Технический директор. pixel art"));
+  assert.equal(readFileSync(join(m.log, "prompt"), "utf8"), codexPrompt("Технический директор"));
   assert.deepEqual(pngSize(readFileSync(join(m.bot, "avatar.png"))), [512, 512]);
   assert.deepEqual(readFileSync(join(m.bot, "avatar.png")), readFileSync(join(m.bot, "avatars", "1.png")));
   const shown = images(w.draw());
@@ -190,8 +208,8 @@ test("each picture keeps the description it was made from, as the bots plan's fo
   writeFileSync(join(m.bot, "avatar.txt"), "the old one\n");
   const w = await opened(m);
   await press(w, "bot-avatar-generate");
-  assert.equal(readFileSync(join(m.bot, "avatars", "1.txt"), "utf8"), "Технический директор. pixel art\n");
-  assert.equal(readFileSync(join(m.bot, "avatar.txt"), "utf8"), "Технический директор. pixel art\n");
+  assert.equal(readFileSync(join(m.bot, "avatars", "1.txt"), "utf8"), "Технический директор\n");
+  assert.equal(readFileSync(join(m.bot, "avatar.txt"), "utf8"), "Технический директор\n");
   await press(w, "bot-avatar-undo");
   assert.equal(readFileSync(join(m.bot, "avatar.txt"), "utf8"), "the old one\n");
 });
@@ -205,6 +223,7 @@ test("the card embeds the block: init reads files only, render draws it, a chang
   const ctx = { t: new Proxy({}, { get: (_t, k) => `theme.${String(k)}` }), state: {}, cx, reload: () => { reloads += 1; } };
   avatar.init(bot, ctx);
   await until(() => ctx.state.avatar.ready);
+  ctx.state.avatar.text.type("Технический директор", cx);
   const drawn = () => nodeOf(avatar.render(bot, ctx));
   assert.ok(byId(drawn(), "bot-avatar-generate"));
   assert.equal(agentCalls(m), 0);
@@ -247,6 +266,7 @@ test("two presses of Generate in a row make one picture: the second does nothing
   const { avatar, cx, bot, ctx } = await embedded(m);
   avatar.tick(bot, ctx, cx);
   await until(() => ctx.state.avatar.ready);
+  ctx.state.avatar.text.type("Технический директор", cx);
   const generate = byId(nodeOf(avatar.render(bot, ctx)), "bot-avatar-generate");
   generate.handlers.on_click({}, cx);
   generate.handlers.on_click({}, cx);

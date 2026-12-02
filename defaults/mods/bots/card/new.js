@@ -61,7 +61,7 @@ export class NewBotScreen {
       cx.notify();
     });
     st.inputs.id.on("change", (_e, cx) => { st.idEdited = st.inputs.id.value() !== idFrom(st.inputs.name.value()); cx.notify(); });
-    st.inputs.description.on("change", (_e, cx) => { st.avatar.state.avatar.follow(st.inputs.description.value()); cx.notify(); });
+    st.inputs.description.on("change", (_e, cx) => cx.notify());
     st.inputs.model.on("change", (_e, cx) => cx.notify());
     // The avatar block, on the draft folder; it reads the pictures there and never draws on its own.
     st.avatar = { t: theme(), state: {}, reload: () => {} };
@@ -82,9 +82,9 @@ export class NewBotScreen {
     });
   }
 
-  /** The bot as the avatar block sees it: the draft folder, the name and purpose typed so far. */
+  /** The bot as the avatar block sees it: the draft folder and the name typed so far. */
   avatarBot(st) {
-    return avatar.draftBot({ name: st.inputs.name.value().trim(), description: st.inputs.description.value().trim() });
+    return avatar.draftBot({ name: st.inputs.name.value().trim() });
   }
 
   async create(next) {
@@ -134,7 +134,7 @@ export class NewBotScreen {
       .child(div().id("bots-new-body").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().px(18).py(6)
         .child(row(t, "Name", "Any characters, as in the list.", field(t, "bots-new-name", st.inputs.name)))
         .child(row(t, "Id", "Made from the name; correct it if you like. a-z 0-9 -, the folder's name; it never changes.", field(t, "bots-new-id", st.inputs.id)))
-        .child(row(t, "Purpose", "One line: what the bot is for.", field(t, "bots-new-description", st.inputs.description)))
+        .child(row(t, "Purpose", "One line in the bot list; other bots read it to know whom to ask. The character goes in SOUL.", field(t, "bots-new-description", st.inputs.description)))
         // Optional, and drawn only on a press: a bot can be made without one and get it in its card.
         .child(row(t, "Avatar", "Optional; also later in the card. Drawn only when you press Generate.",
           div().id("bots-new-avatar").child(avatar.render(this.avatarBot(st), st.avatar))))

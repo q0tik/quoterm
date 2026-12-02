@@ -46,7 +46,11 @@ export const image = (path) => element("image", [path]);
 export const InputState = {
   new: (o = {}) => {
     const s = { text: o.value ?? "", handlers: {} };
-    return { value: () => s.text, set_value: (v) => { s.text = v; }, on: (e, f) => { s.handlers[e] = f; return true; }, focus() {}, blur() {}, state: s };
+    return {
+      value: () => s.text, set_value: (v) => { s.text = v; }, on: (e, f) => { s.handlers[e] = f; return true; }, focus() {}, blur() {}, state: s,
+      /** A person typing: the value changes and "change" fires. */
+      type: (v, cx) => { s.text = v; s.handlers.change?.({}, cx); },
+    };
   },
 };
 export const Input = { new: (state) => element("Input", [state.value()]) };
