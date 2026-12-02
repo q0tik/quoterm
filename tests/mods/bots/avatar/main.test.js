@@ -1,16 +1,18 @@
-// QUOTERM: the avatar window with its real helpers and fake `codex` / `agy`
-// on PATH that count their calls: nothing runs an agent until Generate is
-// pressed, each press makes one picture, and Undo puts the avatar back.
+// QUOTERM: the avatar block (as the card and New bot embed it) with its real
+// helpers and fake `codex` / `agy` on PATH that count their calls: nothing runs
+// an agent until Generate is pressed, each press makes one picture, and Undo
+// puts the avatar back.
 import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FAKE, MOD, png, pngSize, scratch } from "./_util.js";
-import { byId, command, fakeCx, host, images, nodeOf, resetHost, settle, texts } from "./stubs/host.mjs";
+import { byId, fakeCx, host, images, nodeOf, resetHost, texts } from "./stubs/host.mjs";
 import { codexPrompt } from "../../../../defaults/mods/bots/avatar/prompt.js";
 
-const { default: BotAvatar } = await import("../../../../defaults/mods/bot-avatar/main.js");
+const block = await import("../../../../defaults/mods/bots/avatar/view.js");
+const THEME = new Proxy({}, { get: (_t, k) => `theme.${String(k)}` });
 
 /** A scratch machine: HOME, the app's folder with the mod in it, a bot, and the fakes' log. */
 function machine({ avatar = null, mode = null } = {}) {
@@ -37,12 +39,15 @@ function machine({ avatar = null, mode = null } = {}) {
 const agentCalls = (m) => (existsSync(join(m.log, "calls")) ? readFileSync(join(m.log, "calls"), "utf8").split("\n").filter(Boolean).length : 0);
 const generateRuns = () => host.execs.filter((e) => e.some((a) => String(a).endsWith("/generate.sh"))).length;
 
+/** The block on the bot's folder, as the card's Settings shows it: read once, then drawn. */
 async function opened(m) {
-  const view = new BotAvatar();
+  const bot = { id: "cto", dir: m.bot, fields: { name: host.props.name, description: host.props.description } };
+  const ctx = { t: THEME, state: {}, reload() {} };
   const cx = fakeCx();
-  view.init(host.props, cx);
-  await settle(cx);
-  return { view, cx, draw: () => nodeOf(view.render(cx)) };
+  block.init(bot, ctx);
+  block.tick(bot, ctx, cx);
+  await until(() => ctx.state.avatar.ready);
+  return { view: { ctx, bot }, cx, draw: () => nodeOf(block.render(bot, ctx)) };
 }
 
 async function until(ok, ms = 20000) {
@@ -57,8 +62,11 @@ async function press(w, id) {
   const el = byId(w.draw(), id);
   assert.ok(el, `${id} is drawn`);
   el.handlers.on_click({}, w.cx);
-  await settle(w.cx);
+  await idle(w.cx);
 }
+
+/** Every task the block started has finished (no command loop here, unlike stubs' settle). */
+const idle = (cx) => until(() => cx.tasks.every((t) => t.done), 30000);
 
 test("opening, drawing and choosing things runs no agent: only Generate does", async () => {
   const m = machine();
@@ -166,13 +174,13 @@ test("the Codex account chosen in Settings → Accounts is the one that draws", 
   assert.equal(readFileSync(join(m.log, "codex_home"), "utf8"), work);
 });
 
-test("mod commands do what the buttons do: generate, undo", async () => {
+test("the block's commands do what the buttons do: generate, undo", async () => {
   const m = machine();
   const w = await opened(m);
-  await command("generate");
+  await block.command(w.view.bot, w.view.ctx, "generate", w.cx);
   await until(() => w.view.ctx.state.avatar.session.current === 1);
   assert.equal(agentCalls(m), 1);
-  await command("undo");
+  await block.command(w.view.bot, w.view.ctx, "undo", w.cx);
   await until(() => !existsSync(join(m.bot, "avatar.png")));
   assert.equal(existsSync(join(m.bot, "avatar.png")), false);
 });

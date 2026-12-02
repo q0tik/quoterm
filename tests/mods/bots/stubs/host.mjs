@@ -2,6 +2,7 @@
 // trees, host calls as lists. The mail mod's stub host, with layout() and localStorage.
 // Files and programs are real: exec runs the program, readTextFile/writeTextFile use
 // the disk (tests point home/appHome at a temporary folder).
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 const NODE = Symbol("node");
@@ -106,7 +107,15 @@ export const setBadge = (text) => { host.badges.push(text); return null; };
 export const notify = (n) => { host.notes.push(n); return `n${host.notes.length}`; };
 export const openOverlay = (spec) => { host.overlays.push(spec); return `o${host.overlays.length}`; };
 export const closeOverlay = (id) => { host.closed.push(id); return null; };
-export const nextCommand = () => new Promise((resolve) => { host.waiters.push(resolve); });
+// The task a cx.spawn runs, so a command loop waiting here counts as idle for finish().
+const running = new AsyncLocalStorage();
+export const nextCommand = () => {
+  const task = running.getStore();
+  if (task) task.listening = true;
+  return new Promise((resolve) => {
+    host.waiters.push((c) => { if (task) task.listening = false; resolve(c); });
+  });
+};
 /** A mod command (`mail.open-th2`) reaches every copy that waits for one, as `send_command` does. */
 export async function command(c) {
   const waiting = host.waiters.splice(0);
@@ -159,8 +168,14 @@ export const qc = (args) => {
 export const hc = qc;
 
 export function fakeCx() {
-  const cx = { pending: [], notified: 0, timers: [], stopped: 0 };
-  cx.spawn = (run) => { cx.pending.push(Promise.resolve().then(() => run(cx))); };
+  const cx = { pending: [], tasks: [], notified: 0, timers: [], stopped: 0 };
+  cx.spawn = (run) => {
+    const task = { done: false, listening: false, error: null };
+    cx.tasks.push(task);
+    const p = running.run(task, () => Promise.resolve().then(() => run(cx)));
+    // A failure is kept for finish() to throw, never an unhandled rejection.
+    cx.pending.push(p.then(() => {}, (e) => { task.error = e ?? new Error("rejected"); }).finally(() => { task.done = true; }));
+  };
   cx.notify = () => { notWhileRendering("cx.notify"); cx.notified += 1; };
   cx.timer = { every: (ms, run) => { cx.timers.push([ms, run]); } };
   cx.focus_handle = () => ({ focus() {} });
@@ -178,9 +193,34 @@ export async function settle(cx) {
   }
 }
 
-/** Runs spawned work to the end, however long it takes (no endless loops in it). */
-export async function finish(cx) {
-  for (let i = 0; i < 50 && cx.pending.length; i += 1) await Promise.all(cx.pending.splice(0));
+/** Runs spawned work to the end (a command loop waiting for its next command
+ *  counts as done). Throws the first task's failure, and after `ms` names what
+ *  still runs instead of hanging the test. */
+export async function finish(cx, ms = 30000) {
+  const end = Date.now() + ms;
+  const late = (what) => new Error(`finish: ${what} still running after ${ms} ms`);
+  // A bare { pending } (no tasks known): wait for those promises themselves.
+  if (!cx.tasks) {
+    while (cx.pending.length) {
+      const now = cx.pending.splice(0);
+      let timer;
+      const out = new Promise((_r, reject) => { timer = setTimeout(() => reject(late(`${now.length} promise(s)`)), Math.max(0, end - Date.now())); });
+      try { await Promise.race([Promise.all(now), out]); } finally { clearTimeout(timer); }
+    }
+    return;
+  }
+  const failed = () => cx.tasks.find((t) => t.error);
+  const busy = () => cx.tasks.filter((t) => !t.done && !t.listening).length;
+  for (;;) {
+    // Each pending promise is its task's (it never rejects: a failure is kept on the
+    // task), so the tasks' state says when they're done; a command loop never settles.
+    cx.pending.splice(0);
+    const bad = failed();
+    if (bad) throw bad.error;
+    if (busy() === 0) return;
+    if (Date.now() > end) throw late(`${busy()} task(s)`);
+    await new Promise((r) => setTimeout(r, 2));
+  }
 }
 
 /** Every string drawn in a tree, in order: what a person reads. */

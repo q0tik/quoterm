@@ -33,22 +33,13 @@ export async function generate({ provider, prompt, variants, previews, account, 
   }
 }
 
-/** avatar.sh: list, keep, use, restore, drop, import, bots. */
+/** avatar.sh: list, keep, use, restore, drop, import, unset, adopt. */
 export async function files(args) {
   try {
     const r = await runSh([helper("avatar.sh"), ...args.map(String)]);
     return { ok: r.code === 0, lines: jsonLines(r.stdout) };
   } catch {
     return { ok: false, lines: [] };
-  }
-}
-
-/** `$XDG_CONFIG_HOME` as the app's environment has it ("" when unset). */
-export async function xdgConfigHome() {
-  try {
-    return (await exec("sh", ["-c", 'printf "%s" "${XDG_CONFIG_HOME:-}"'])).stdout;
-  } catch {
-    return "";
   }
 }
 

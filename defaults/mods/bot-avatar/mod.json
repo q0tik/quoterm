@@ -1,6 +1,0 @@
-{
-  "place": "none",
-  "title": "Bot avatar",
-  "overlay": { "kind": "window", "key": "bot-avatar", "width": 620 },
-  "palette": [{ "title": "Bot avatar", "command": "mod.open", "args": { "name": "bot-avatar" }, "words": "bots generate image picture codex antigravity" }]
-}

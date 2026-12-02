@@ -142,6 +142,11 @@ export default {
       cx.notify();
     }
   },
+  /** `avatar-<name>`: the avatar block's command (Generate, Undo, choose-<n>, …). */
+  command(bot, ctx, name, cx) {
+    if (!name.startsWith("avatar-")) return undefined;
+    return avatar.command(bot, { ...ctx, state: ctx.state.avatar }, name.slice("avatar-".length), cx);
+  },
   close(bot, ctx) {
     release(ctx.state);
     avatar.close(bot, { ...ctx, state: ctx.state.avatar ?? {} });
