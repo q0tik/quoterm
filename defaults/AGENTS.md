@@ -1198,15 +1198,42 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   cto claude`, or one a template started: `qc run reviewer "..."`), or a
   labelled terminal as above; unnamed agents stay in the Agents list, and a
   named agent another agent started is that agent's helper.
-  Each row: the program's icon, the name, its space, an envelope with its
-  unread mail and its status (as the Agents list draws it; "Needs you" when
-  blocked). Under it, folding with its chevron: its latest conversations
-  with the person and its helpers. A click on a bot focuses its pane, or
-  peeks at it when it runs outside every space (`qc run --bg`); a
-  conversation or the envelope opens it in the Mail window. Its mail comes
-  from the `mail` mod's bar (shared `"quoterm.mail.peers"`: each
-  conversation's agent, unread count, time, first line and labels), so the
-  panel shows none where the bar isn't in the layout.
+  Each row: the program's icon, the name, its space, and its status (as the
+  Agents list draws it; "Needs you" when blocked).
+  **Chats** (with the core's bots, `qc bots`): under a bot, folding with its
+  chevron, its chats, as Orca lists a bot's chats: the Home Chat (its direct
+  conversation) first, then the rest by last activity (chats you started,
+  its tasks, routines, asks from other bots), each with its age (`5m`), a
+  spinner while the bot replies there, "Waiting for you" when it asks, and
+  bold with a dot while it has letters you haven't read. Five show; past
+  them only unread or waiting ones, and Show all. A click on the bot opens
+  its Home Chat (a new chat before it has one), on a chat that chat, the
+  pen on the bot's row a new chat: one click each. Chats open in the
+  center (a window `in: "tab"`, `key: "bot-chats"`), as tabs: the chats
+  you opened stay open, each with its own draft. The chat window, after
+  Orca's chat: its head (the bot, the chat, Replying / Waiting for you /
+  Idle / Asleep, Terminal: its pane, a peek, or wake it), your letters on
+  the right with their ✓ marks, the bot's on the left in Markdown, and
+  between them the agent's work as folded steps ("Ran 2 commands and read 1
+  file"; a click lists each call; read from the agent's Claude Code
+  transcript, the bot's account's folder or `~/.claude`), "Working for 12s"
+  while it works; the composer: attach files (sent as `Attached: <path>`
+  lines; pictures show in the chat), send (⌘↩ / Ctrl+Enter), and Stop
+  while the agent works (`qc interrupt <terminal>`). What it asks of the
+  core: `qc bots` and `qc mail ls --label from=owner` (titles) every 3 s,
+  the open chat's `qc mail ls --conversation bot:<id>#<thread>`, a letter
+  `qc mail send bot:<id>#<thread> "…"`, a new chat's first letter `qc mail
+  send bot:<id> "…" --new --label title=<its first line>` (an ask from you,
+  its own conversation), and opening a chat marks the bot's letters in it
+  read (`qc mail ack <m>…`). The open chats are shared
+  `"quoterm.bots.chats"`: `{ "tabs": [{ "bot": "cto", "thread": "th12" },
+  { "bot": "cto", "thread": null, "draft": "new-…" }], "active": "cto#th12"
+  }` (a draft: a new chat with nothing sent yet); another mod opens a chat
+  with `run("bots.chat-<id>.<thread>")`. With an older core, the
+  rows show the bot's conversations from the `mail` mod's bar (shared
+  `"quoterm.mail.peers"`), opened in the Mail window, and a click on the
+  bot focuses its pane, or peeks at it when it runs outside every space
+  (`qc run --bg`).
   Where it shows is the person's choice in Settings → Bots, shared
   `"quoterm.bots"`: `{ "enabled": true, "place": "left" }` (the default,
   also when absent) or `"place": "right"`. Left: block `bots` above the
@@ -1338,7 +1365,11 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   The same from a shell or a key: `herdr-app do bots.import` (the window),
   `bots.import-<orca folder>` (that bot at once, then its card),
   `bots.new` (the New bot window), `bots.card-<id>` or `bots.card-<id>.<tab>`,
-  `bots.open-<id>` (Open). An open New bot window takes `bots.new.create` and
+  `bots.open-<id>` (Open), `bots.chat-<id>` (its Home Chat) or
+  `bots.chat-<id>.<thread>`, `bots.new-chat-<id>`. The open chat window takes
+  `bots.chats-type.<text>` (the composer's text), `bots.chats-send`,
+  `bots.chats-stop`, `bots.chats-steps` (unfold or fold every run of steps)
+  and `bots.chats-close-tab`. An open New bot window takes `bots.new.create` and
   `bots.new.avatar-<command>`; an open card takes `bots.bot-<id>.avatar-<command>`
   (avatar commands: `generate`, `undo`, `choose-<n>`,
   `provider-codex`, `provider-agy`, `account-<id>`).

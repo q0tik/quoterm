@@ -131,6 +131,8 @@ export const run = (name, args) => { host.runs.push([name, args]); return null; 
 export const home = () => host.home;
 /** The folder picker: host.picked answers it (null: the person cancelled). */
 export const pickFolder = async (o) => { host.pickers.push(o); return host.picked ?? null; };
+/** The file picker: host.pickedFiles answers it (null: the person cancelled). */
+export const pickFiles = async (o) => { host.pickers.push(o); return host.pickedFiles ?? null; };
 export const appHome = () => host.appHome;
 export const exec = (command, args = [], options = {}) => {
   host.execs.push([command, args]);
