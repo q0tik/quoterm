@@ -39,7 +39,7 @@ impl AppWindow {
 
     /// What the close keys (⌘W, ⌘⇧W, `overlay.close` without an id) close:
     /// the key holder, except that a window floating over a window in a block
-    /// (opened after it, so drawn on top: the bot card's Office look over the
+    /// (opened after it, so drawn on top: the office's look editor over the
     /// office in the center) goes first, as what the person sees on top.
     pub(super) fn close_target(&self) -> Option<&Overlay> {
         let holder = self.key_holder()?;

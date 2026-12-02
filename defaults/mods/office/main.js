@@ -118,7 +118,7 @@ export default class Office extends View {
     const p = props() ?? {};
     this.overlay = p.overlay ?? null;
     this.place = this.overlay ? "window" : p.place === "bottom" ? "bottom" : "right";
-    // «Office look» (the bot card): this window opens on someone's appearance editor.
+    // `office.look-<key>`: this window opens on someone's appearance editor.
     this.look = typeof p.look === "string" ? p.look : null;
     // The office in the app's center (mod.json `in: "tab"`), not the look's own window.
     this.center = this.place === "window" && !this.look;
@@ -478,7 +478,7 @@ export default class Office extends View {
     b?.click();
   }
 
-  /** «Office look»: the office's window, opened on someone's appearance editor
+  /** `look-<key>`: the office's window, opened on someone's appearance editor
    *  (a bot: `bot:<id>` or its id; anyone else by key). The office open in
    *  the center opens it there. */
   openLook(key) {

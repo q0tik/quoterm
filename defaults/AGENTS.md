@@ -1173,8 +1173,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `~/.config/quoterm/office/`, laid out as the plugin's `office/` folder
   (`map.json`, `skins/` with `index.json`, `animals/`, `agents.json`): a file
   there is read instead of the shipped one (`mods/office/office/`), and a
-  change there starts the office again (`office.reload` too). The bot card's
-  Office look opens the office's window on that bot's look. Commands
+  change there starts the office again (`office.reload` too). Someone's look
+  is changed in the office itself: «Внешность» on their page there, or
+  `office.look-<key or bot id>`. Commands
   (`office.<command>`, keys `"cmd-alt-l": "office.legend"`): `legend`,
   `journal`, `fit`, `zoom-in`, `zoom-out`, `follow`, `theme`, `life`,
   `decor`, `overflow` (workers without a desk), `look-<key or bot id>`, `open-<key>` (`bot:<id>` or a terminal's
