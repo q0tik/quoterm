@@ -149,14 +149,16 @@ export default class Bots extends View {
   // settings.json) or the accounts changed since the last look, which comes
   // with each read of the folders (lib/botfiles.js syncInherited). Both
   // panels may run it; a write checks what it replaces.
-  async followLaunch(root) {
+  // Null when nothing changed (no wait added to the folders' loop), else the sync's promise.
+  followLaunch(root) {
     const registry = shared(KEY_ACCOUNTS) ?? null;
-    const key = JSON.stringify([launchArgv(["claude"]), launchArgv(["codex", "--no-daemon"]), launchArgv(["agy"]), registry]);
-    if (key === this.launchSeen) return;
-    try {
-      await syncInherited(root, registry, home(), launchArgv, this.folders);
+    const key = JSON.stringify([launchArgv(["claude"]), launchArgv(["codex", "--no-daemon"]), launchArgv(["agy"]), registry, (this.folders ?? []).map((f) => f.id)]);
+    if (key === this.launchSeen) return null;
+    if (!this.folders?.length) {
       this.launchSeen = key;
-    } catch {}
+      return null;
+    }
+    return syncInherited(root, registry, home(), launchArgv, this.folders).then(() => { this.launchSeen = key; }, () => {});
   }
 
   // The bots' folders and the core's list of them: read now, again on each
@@ -166,7 +168,8 @@ export default class Bots extends View {
       const root = await botsRoot();
       for (;;) {
         await this.readFolders(root);
-        await this.followLaunch(root);
+        const synced = this.followLaunch(root);
+        if (synced) await synced;
         next.notify();
         // No folder yet (or no watch to be had): look again in a while, never in a busy loop.
         const watch = watchFolder(root);
