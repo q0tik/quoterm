@@ -9,7 +9,8 @@
 // <plugin dir>: the plugin's `plugin/` folder of orca-pixel-office at PLUGIN_COMMIT.
 import { $ } from 'bun'
 import { readdir, mkdir } from 'node:fs/promises'
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
+import { placeless } from './placeless.js'
 
 /** The plugin version the mod carries (0.7.8). */
 export const PLUGIN_COMMIT = '3d41b9b'
@@ -19,11 +20,13 @@ const root = join(here, '..', '..')
 const mod = join(root, 'defaults', 'mods', 'office')
 const args = process.argv.slice(2)
 const check = args.includes('--check')
-const pluginDir = args.find((a) => !a.startsWith('--'))
-if (!pluginDir) {
+const given = args.find((a) => !a.startsWith('--'))
+if (!given) {
   console.error('usage: bun tools/office/build.ts <orca-pixel-office/plugin> [--check]')
   process.exit(2)
 }
+// Bun wants the plugin's files by absolute path.
+const pluginDir = resolve(given)
 
 const head = (await $`git -C ${pluginDir} rev-parse --short=7 HEAD`.text()).trim()
 if (head !== PLUGIN_COMMIT) {
@@ -52,7 +55,7 @@ if (!result.success) {
 const bundle =
   `// Pixel Office ${PLUGIN_COMMIT} (orca-pixel-office, MIT: LICENSE beside this file), bundled by\n` +
   `// tools/office/build.ts from tools/office/office.ts and the plugin's sources. Do not edit.\n` +
-  (await result.outputs[0].text())
+  placeless(await result.outputs[0].text(), pluginDir, root)
 
 /** Every file the mod should have: its path under the mod, and its text. */
 const files = new Map<string, string>([['plugin/office.js', bundle], ['plugin/LICENSE', await Bun.file(join(pluginDir, 'LICENSE')).text()]])

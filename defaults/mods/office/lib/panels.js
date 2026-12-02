@@ -5,7 +5,7 @@
 // (editor/main.ts, editor/panel.ts) and read the state its own logic keeps
 // (office.js `ui`); a click calls its `actions` with what the plugin's
 // `data-*` attributes said.
-import { div, canvas } from "gpui-kit";
+import { div, canvas, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 
 const FONT = "Menlo";
@@ -111,10 +111,12 @@ const muted = (text) => div().opacity(0.6).child(text);
 
 // ---- the side panel's kinds (editor/panel.ts)
 
-function head(P, title, subtitle, close, act = "close") {
+function head(P, title, subtitle, close, act = "close", avatar = null) {
   return h_flex()
     .items_start()
     .gap(8)
+    // QUOTERM: a bot's picture (its avatar.png), as its card has it.
+    .when(Boolean(avatar), (el) => el.child(image(avatar).id("bot-avatar").size(40).flex_none().rounded(6)))
     .child(v_flex().flex_1().child(div().text_size(16).font_weight(700).child(title)).child(subtitle))
     .child(button(P, "✕", () => close(act), { minW: 26, title: "Закрыть (Esc)" }));
 }
@@ -160,7 +162,7 @@ function place(P, v, act) {
   );
 }
 
-function botPanel(P, m, placeView, act, badges) {
+function botPanel(P, m, placeView, act, badges, avatar = null) {
   const chat =
     m.chat.kind === "loading"
       ? muted("читаю…")
@@ -202,7 +204,7 @@ function botPanel(P, m, placeView, act, badges) {
             )
             .when(m.items.needsYouTitles.length > 0, (el) => el.child(v_flex().mt(6).children(m.items.needsYouTitles.map((t) => muted(`· ${t}`)))));
   return v_flex()
-    .child(head(P, m.name, muted(m.role ? m.role : "роль: нет данных"), act))
+    .child(head(P, m.name, muted(m.role ? m.role : "роль: нет данных"), act, "close", avatar))
     .child(
       v_flex()
         .mt(10)
@@ -520,12 +522,12 @@ function decorHint(P, animals, act) {
 }
 
 /** The side panel's content for `ui.panel`. */
-function sidePanel(o, P, previews, plate, badges) {
+function sidePanel(o, P, previews, plate, badges, avatarOf) {
   const v = o.ui.panel;
   const act = (action, data = {}) => void o.panelClick(action, data);
   switch (v?.kind) {
     case "bot":
-      return botPanel(P, v.model, v.place, act, badges);
+      return botPanel(P, v.model, v.place, act, badges, avatarOf?.(v.key) ?? null);
     case "worker":
       return workerPanel(P, v.worker, v.place, act, badges);
     case "overflow":
@@ -547,23 +549,26 @@ function sidePanel(o, P, previews, plate, badges) {
   }
 }
 
+/** The plugin's panels in its page's order (editor/main.ts appends them so): a later one draws over an earlier one. */
+export const ORDER = ["hud", "controls", "hint", "tooltip", "notice", "debug", "panel", "journal", "top", "legend", "pinBanner"];
+
 /**
  * Every overlay over the office's canvas, in the plugin's order.
  * `o`: what `startOffice` returned. `previews`: the shim's preview canvases.
  * `plate`: the InputState of «Табличка» (the mod keeps it). `badges`: agent badges.
  */
-export function overlays(o, { previews, plate, badges }) {
+export function overlays(o, { previews, plate, badges, avatarOf = null }) {
   const P = o.palette;
   const ui = o.ui;
   const panelOpen = Boolean(ui.panel);
-  const out = [];
+  // Each panel by name; they go out in the plugin's page order (later on top).
+  const at = {};
   if (ui.hud.rows.length) {
-    out.push(box(P).top(10).left(10).px(10).py(6).line_height(1.5).children(ui.hud.rows.map((r) => line(r, P, badges))));
+    at.hud = (box(P).top(10).left(10).px(10).py(6).line_height(1.5).children(ui.hud.rows.map((r) => line(r, P, badges))));
   }
   const top = ui.top.items.map((b, i) => toolbarButton(P, b, i)).filter(Boolean);
-  if (top.length) out.push(h_flex().absolute().top(62).left(10).gap(4).font_family(FONT).text_size(12).children(top));
-  // The hint under the toolbars: they are later in the plugin's page, so on top of it.
-  if (ui.hint.shown && !panelOpen) out.push(box(P).left(10).bottom(10).px(8).py(4).opacity(0.75).child(ui.hint.text));
+  if (top.length) at.top = (h_flex().absolute().top(62).left(10).gap(4).font_family(FONT).text_size(12).children(top));
+  if (ui.hint.shown && !panelOpen) at.hint = (box(P).left(10).bottom(10).px(8).py(4).opacity(0.75).child(ui.hint.text));
   // The zoom label sits between «−» and «+», as the plugin's.
   const controls = [];
   ui.controls.items.forEach((b, i) => {
@@ -571,15 +576,15 @@ export function overlays(o, { previews, plate, badges }) {
     if (el) controls.push(el);
     if (b.textContent === "−") controls.push(div().min_w(34).text_center().opacity(0.8).child(ui.zoom));
   });
-  out.push(
+  at.controls = (
     box(P)
       .right(panelOpen ? 362 : 10)
       .bottom(10)
       .p(4)
-      .child(h_flex().gap(4).items_center().children(controls)),
+      .child(h_flex().gap(4).items_center().children(controls))
   );
   if (ui.legend) {
-    out.push(
+    at.legend = (
       box(P, true)
         .id("legend")
         .top(118)
@@ -604,7 +609,7 @@ export function overlays(o, { previews, plate, badges }) {
     );
   }
   if (ui.journal) {
-    out.push(
+    at.journal = (
       box(P, true).id("journal").top(84).left(10).bottom(52).w(380).rounded(8).on_mouse_down("left", stop).child(
         // overflow_y_scrollbar() on the placed box itself takes it out of its place (under the canvas): a column inside scrolls.
         v_flex().id("journal-scroll").size_full().overflow_y_scrollbar()
@@ -632,34 +637,35 @@ export function overlays(o, { previews, plate, badges }) {
               )
             : [muted("сообщений нет")],
         ),
-      ),
+      )
     );
   }
-  const side = sidePanel(o, P, previews, plate, badges);
+  const side = sidePanel(o, P, previews, plate, badges, avatarOf);
   if (side) {
-    out.push(
+    at.panel = (
       box(P, true).id("side-panel").top(10).right(10).bottom(10).w(PANEL_W).rounded(8).on_mouse_down("left", stop).on_scroll_wheel(stop).child(
         v_flex().id("side-panel-scroll").size_full().overflow_y_scrollbar()
         .px(14)
         .py(12)
         .line_height(1.45)
-        .child(side)),
+        .child(side))
     );
   }
-  if (ui.pinBanner) out.push(h_flex().absolute().top(10).left(0).right(0).justify_center().child(box(P).relative().px(12).py(6).text_color(P.working).child(ui.pinBanner)));
-  if (ui.debug) out.push(box(P).top(10).right(10).px(9).py(6).max_w(600).text_color(P.working).children(ui.debug.split("\n").map((l) => div().whitespace_nowrap().child(l))));
-  if (ui.tooltip) out.push(box(P).left(ui.tooltip.x).top(ui.tooltip.y).px(9).py(6).line_height(1.5).max_w(320).children(ui.tooltip.lines.map((r) => line(r, P, badges))));
+  if (ui.pinBanner) at.pinBanner = (h_flex().absolute().top(10).left(0).right(0).justify_center().child(box(P).relative().px(12).py(6).text_color(P.working).child(ui.pinBanner)));
+  if (ui.debug) at.debug = (box(P).top(10).right(10).px(9).py(6).max_w(600).text_color(P.working).children(ui.debug.split("\n").map((l) => div().whitespace_nowrap().child(l))));
+  if (ui.tooltip) at.tooltip = (box(P).left(ui.tooltip.x).top(ui.tooltip.y).px(9).py(6).line_height(1.5).max_w(320).children(ui.tooltip.lines.map((r) => line(r, P, badges))));
   if (ui.notice) {
-    out.push(
+    at.notice = (
       h_flex()
         .absolute()
         .size_full()
         .items_center()
         .justify_center()
-        .child(box(P).relative().px(16).py(12).max_w(560).children(ui.notice.split("\n").map((l) => div().child(l || " ")))),
+        .child(box(P).relative().px(16).py(12).max_w(560).children(ui.notice.split("\n").map((l) => div().child(l || " "))))
     );
   }
-  return out;
+  // The plugin's page: hud, controls, hint, tooltip, notice, debugBox, panelBox, journalBox, topButtons, legendBox, pinBanner.
+  return ORDER.map((k) => at[k]).filter(Boolean);
 }
 
 /** Paints a preview's art onto its shown canvas, as big and sharp. */

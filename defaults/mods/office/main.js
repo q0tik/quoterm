@@ -17,7 +17,7 @@
 // the plugin's own (office/); a change there starts the office again.
 import { View, div, Canvas, canvas } from "gpui-kit";
 import { InputState, h_flex } from "gpui-base";
-import { agents, appHome, checking, closeOverlay, layout, nextCommand, openOverlay, props, readTextFile, run, settings, setShared, shared, spaces, terminals, watchFolder, window as appWindow } from "herdr";
+import { agents, appHome, checking, closeOverlay, home, layout, nextCommand, openOverlay, props, readTextFile, run, settings, setShared, shared, spaces, terminals, watchFolder, window as appWindow } from "herdr";
 import { startOffice, iconFor, NO_AGENT } from "./plugin/office.js";
 import { makeShim } from "./lib/shim.js";
 import { makeOrca, STORE } from "./lib/orca.js";
@@ -26,10 +26,13 @@ import { makeBadges, overlays, showPreviews } from "./lib/panels.js";
 import { MAIL_LETTERS, people } from "./lib/people.js";
 import * as core from "./lib/core.js";
 import * as feed from "./lib/feed.js";
+import { currentChat } from "./lib/chat.js";
 import { BOTTOM, FOLDED, OPEN, PREF, folded, onScreen, placeCommands, pref } from "./lib/place.js";
 
 /** How often the office asks the core for bots and items (the mail bar's pace, a bit slower). */
 export const POLL_MS = 5000;
+/** Bots' pictures are looked at on the first poll and every this many (they change rarely). */
+export const AVATAR_EVERY = 12;
 /** How often a copy on screen looks at the terminals, agents and letters it shows. */
 export const LOOK_MS = 1000;
 /** How often to look again for ~/.config/quoterm/office while it isn't there. */
@@ -62,8 +65,17 @@ function botsListening(root) {
 
 /** Every copy of the office loaded now (module code is shared by a build's copies). */
 const copies = new Set();
-/** The last command handed on, so one sent to several shown copies acts once. */
-let lastCommand = { c: null, at: 0 };
+/** The last command handed on and the copies it reached: the app sends a
+ *  command to every copy it shows, so the same command reaching another copy
+ *  at once is that one again, while one reaching a copy it already reached is
+ *  a new one (Cmd-+ twice zooms twice). */
+let lastCommand = { c: null, at: 0, reached: new Set() };
+/** How soon the copies get the same delivery (they wake on one turn of the app). */
+const SAME_DELIVERY_MS = 150;
+/** For tests: no command handed on yet. */
+export const forgetCommands = () => {
+  lastCommand = { c: null, at: 0, reached: new Set() };
+};
 
 /** The copy a command acts on: the window when one is open, else the copy on screen. */
 function target() {
@@ -78,7 +90,7 @@ export default class Office extends View {
     this.place = this.overlay ? "window" : p.place === "bottom" ? "bottom" : "right";
     // «Office look» (the bot card): this window opens on someone's appearance editor.
     this.look = typeof p.look === "string" ? p.look : null;
-    Object.assign(this, { bots: null, items: [], polling: false, dirty: false, visible: appWindow()?.visible !== false, applied: null, office: null, shim: null, data: null, error: null, closed: false, plateKey: null, settingPlate: false });
+    Object.assign(this, { bots: null, items: [], avatars: {}, root: null, polling: false, dirty: false, visible: appWindow()?.visible !== false, applied: null, office: null, shim: null, data: null, error: null, closed: false, plateKey: null, settingPlate: false });
     this.screen = Canvas.screen();
     this.badges = makeBadges(iconFor, NO_AGENT, Canvas);
     if (checking()) return;
@@ -100,7 +112,7 @@ export default class Office extends View {
   /** A fresh copy of the plugin's office (on start, and when its files change). */
   start(cx) {
     this.shim?.stop();
-    const data = makeOrca({ shared, setShared, open: (who) => this.openPerson(who) });
+    const data = makeOrca({ shared, setShared, open: (who) => this.openPerson(who), chat: (key) => this.chatOf(key) });
     const shim = makeShim({
       screen: this.screen,
       dpr: () => this.dpr(),
@@ -113,6 +125,14 @@ export default class Office extends View {
       clicked: (key) => {
         const who = data.find(String(key).replace(/^w:/, ""));
         if (who) this.openPerson(who);
+      },
+      // A bot's plate at its desk: its card; the owner's desk: what waits for them, in Items.
+      clickedPlate: (key) => {
+        const who = data.find(key);
+        if (who?.bot) this.openCard(who.bot, cx);
+      },
+      clickedThing: (type) => {
+        if (type === "ceo-desk") run("mod.open", { name: "items" });
       },
     });
     Object.assign(this, { data, shim, office: null, error: null, plateKey: null });
@@ -238,11 +258,11 @@ export default class Office extends View {
     cx.spawn(async (next) => {
       try {
         // One look for every copy on screen (the strip and the window): lib/feed.js.
-        const f = await feed.refresh(Date.now(), POLL_MS - 500, async () => {
+        const f = await feed.refresh(Date.now(), POLL_MS - 500, async (polls) => {
           const [bots, items] = await Promise.all([core.bots(), core.items()]);
-          return { bots, items };
+          return { bots, items, ...(polls % AVATAR_EVERY === 0 ? { avatars: await this.readAvatars(bots) } : {}) };
         });
-        Object.assign(this, { bots: f.bots, items: f.items });
+        Object.assign(this, { bots: f.bots, items: f.items, avatars: f.avatars });
         this.feedData();
       } finally {
         this.polling = false;
@@ -251,14 +271,40 @@ export default class Office extends View {
     });
   }
 
+  /** Bots' pictures copied into the app's folder (image() shows only those): `{ [id]: path }`. */
+  async readAvatars(bots) {
+    let list = [];
+    if (Array.isArray(bots)) list = bots.map((b) => ({ id: b.id, avatar: b.avatar ?? (b.dir ? `${b.dir}/avatar.png` : null) }));
+    else {
+      // A core without `qc bots`: the bots' folders by the names of their terminals.
+      this.root ??= await core.botsRoot(undefined, home());
+      const ids = new Set(terminals().map((t) => t.labels?.bot || t.name).filter(Boolean));
+      list = [...ids].map((id) => ({ id, avatar: `${this.root}/${id}/avatar.png` }));
+    }
+    return core.avatars(list);
+  }
+
+  /** Everyone Quoterm has, as Settings → Office filters them (`over` changes the choice). */
+  everyone(over = {}) {
+    const p = { ...pref(shared(PREF)), ...over };
+    const space = spaces().find((x) => x.active)?.id ?? null;
+    return people({ terminals: terminals(), agents: agents(), activeSpace: space, bots: this.bots, items: this.items, prefs: p, avatars: this.avatars });
+  }
+
   /** The people, items and letters, in the plugin's shapes (lib/orca.js posts what changed). */
   feedData() {
     if (!this.data) return;
-    const p = pref(shared(PREF));
-    const space = spaces().find((x) => x.active)?.id ?? null;
-    const list = agents();
-    const everyone = people({ terminals: terminals(), agents: list, activeSpace: space, bots: this.bots, items: this.items, prefs: p });
-    this.data.update({ everyone, agents: list, items: this.items, letters: shared(MAIL_LETTERS)?.letters ?? null });
+    this.data.update({ everyone: this.everyone(), agents: agents(), items: this.items, letters: shared(MAIL_LETTERS)?.letters ?? null });
+  }
+
+  /** «Текущий чат» of a bot's panel: its latest conversation and what it last wrote there. */
+  async chatOf(key) {
+    const id = this.data?.find(key)?.bot ?? null;
+    const bot = id && Array.isArray(this.bots) ? this.bots.find((b) => b.id === id) ?? null : null;
+    if (!bot) return { ok: false, reason: this.bots === null ? "ядро не отдаёт ботов (qc bots)" : "ядро не знает этого бота" };
+    const latest = (bot.conversations ?? []).filter((c) => c?.thread && !c.archived).sort((a, b) => (b.at_ms ?? 0) - (a.at_ms ?? 0))[0];
+    const letters = latest ? await core.letters(latest.address ?? `bot:${bot.id}#${latest.thread}`) : null;
+    return currentChat(bot, letters);
   }
 
   /** After each turn of the plugin's timers: its panels changed, so they draw again. */
@@ -296,8 +342,11 @@ export default class Office extends View {
   command(c, cx) {
     if (c === "reload") return this.start(cx);
     const now = Date.now();
-    if (lastCommand.c === c && now - lastCommand.at < 150) return;
-    lastCommand = { c, at: now };
+    if (lastCommand.c === c && now - lastCommand.at < SAME_DELIVERY_MS && !lastCommand.reached.has(this)) {
+      lastCommand.reached.add(this);
+      return;
+    }
+    lastCommand = { c, at: now, reached: new Set([this]) };
     const to = target() ?? this;
     to.act(c, to === this ? cx : null);
   }
@@ -307,7 +356,9 @@ export default class Office extends View {
     if (c === "fold" || c === "unfold") return this.fold(c === "unfold");
     if (c.startsWith("look-")) return this.openLook(c.slice("look-".length));
     if (c.startsWith("open-")) {
-      const who = this.data?.find(c.slice("open-".length));
+      // Anyone Quoterm has, also outside the shown space: a command names them.
+      const key = c.slice("open-".length);
+      const who = this.everyone({ spaces: "all" }).find((x) => x.key === key || x.address === key || x.key === `bot:${key}`);
       return who && this.openPerson(who);
     }
     // The rest acts on the office the person sees.
@@ -468,7 +519,7 @@ export default class Office extends View {
       .on_scroll_wheel((e) => this.wheel(e))
       .on_pinch((e) => this.pinch(e));
     if (this.focus) root = root.track_focus(this.focus).on_key_down((e, c) => this.key(e, c));
-    if (o && this.shim) root = root.children(overlays(o, { previews: this.shim.previews, plate: this.plate, badges: this.badges }));
+    if (o && this.shim) root = root.children(overlays(o, { previews: this.shim.previews, plate: this.plate, badges: this.badges, avatarOf: (key) => this.data?.find(key)?.avatar ?? null }));
     if (this.error) root = root.child(div().absolute().top(10).left(10).px(10).py(6).rounded(6).bg("#000000cc").text_color("#ffb4a8").text_size(12).child(`Офис не открылся: ${this.error}`));
     // ⤢ the office on the whole screen (the tab, the strip); ⤡ closes that window; ▾ folds the strip.
     if (!o?.ui.panel && !o?.ui.debug) root = root.child(h_flex().absolute().top(10).right(10).gap(4).children(this.tools(P)));

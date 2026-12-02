@@ -38,9 +38,9 @@ function listeners() {
  * - `shown()`: whether the app's window is visible.
  * - `orca`: `{ storage, plugin: { request, on } }` (lib/adapter.js).
  * - `readFile(name)`: an office file's text (`map.json`, `skins/loft.json`…), or null.
- * - `changed()`, `clicked(key)`: told to the mod.
+ * - `changed()`, `clicked(key)`, `clickedPlate(key)`, `clickedThing(type)`: told to the mod.
  */
-export function makeShim({ screen, dpr, shown, orca, readFile, changed, clicked, now = () => Date.now() }) {
+export function makeShim({ screen, dpr, shown, orca, readFile, changed, clicked, clickedPlate = () => {}, clickedThing = () => {}, now = () => Date.now() }) {
   const events = listeners();
   const docEvents = listeners();
   const winEvents = listeners();
@@ -145,6 +145,8 @@ export function makeShim({ screen, dpr, shown, orca, readFile, changed, clicked,
     },
     changed,
     clicked,
+    clickedPlate,
+    clickedThing,
     preview(key, w, h) {
       // The plugin paints in art pixels on a canvas in memory; the panel shows it
       // bigger on a canvas of its own (lib/panels.js, `showPreviews`).

@@ -1144,7 +1144,11 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   toolbar has Follow, Journal (the last 50 letters, no text), Legend, Theme,
   Life, Decor and its HUD, tooltips and side panel are the plugin's too. A
   click on someone opens their panel and their terminal (`pane.focus`, else
-  `terminal.peek`; a bot that isn't running, its card). Places: a tab in the
+  `terminal.peek`; a bot that isn't running, its card); a click on a bot's
+  name plate (zoomed in) opens its card, on your desk (the CEO's) Items. A
+  bot's panel shows its avatar (`qc bots`) and its current chat with its last
+  answer (the newest conversation in `qc bots --json`, its letters from `qc
+  mail ls --conversation`). Places: a tab in the
   right panel (block `office-panel`, the Office button beside Files and
   Changes), a strip above the status bar (block `office`, ▾ folds it), and a
   window (`mod.open {name: "office"}`, the palette's Office, Cmd-Shift-O /
@@ -1163,7 +1167,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (`office.<command>`, keys `"cmd-alt-l": "office.legend"`): `legend`,
   `journal`, `fit`, `zoom-in`, `zoom-out`, `follow`, `theme`, `life`,
   `decor`, `overflow` (workers without a desk), `look-<key or bot id>`, `open-<key>` (`bot:<id>` or a terminal's
-  address), `fold`, `unfold`, `reload`; for checks without a mouse,
+  address, in any space, whatever Settings → Office shows), `fold`, `unfold`, `reload`; for checks without a mouse,
   `hover-<x>,<y>` and `click-<x>,<y>` (the office's px), `key-<key>`
   (`key-shift-d` the plugin's debug box),
   `act-<panel action>` and `hour-<0..23>` (`hour-now` back to the clock).

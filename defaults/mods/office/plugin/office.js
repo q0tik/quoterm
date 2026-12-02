@@ -1,6 +1,6 @@
 // Pixel Office 3d41b9b (orca-pixel-office, MIT: LICENSE beside this file), bundled by
 // tools/office/build.ts from tools/office/office.ts and the plugin's sources. Do not edit.
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/catalog.ts
+// @plugin/engine/catalog.ts
 var TILE = 16;
 var FLOORS = ["wood", "parquet", "carpet-red", "carpet-blue", "carpet-green", "tile", "concrete", "marble", "raised"];
 var WALLS = ["plain", "navy", "stripes", "rose", "sage", "bare"];
@@ -59,7 +59,7 @@ function isFurnitureType(value) {
 var ROOM_KINDS = ["owner", "reception", "clevel", "specialists", "team", "lounge", "corridor", "other"];
 var SPOT_KINDS = ["owner-wait", "kitchen", "standby", "sofa", "entrance"];
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/world.ts
+// @plugin/engine/world.ts
 function isObj(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -465,7 +465,7 @@ var STEPS = [
   [-1, 0]
 ];
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/path.ts
+// @plugin/engine/path.ts
 function findPath(world, from, to) {
   if (from.x === to.x && from.y === to.y)
     return [];
@@ -527,7 +527,7 @@ function nearestFree(world, near, taken) {
   return null;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/actors.ts
+// @plugin/engine/actors.ts
 var MOVING = new Set(["phone", "rock", "feet", "water", "ball", "read"]);
 var WALK_SPEED = 0.5;
 function facingOf(from, to) {
@@ -673,7 +673,7 @@ class Cast {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/reading.ts
+// @plugin/engine/reading.ts
 var READ_MS = 3000;
 function mailPoint(actor, seat, entrance, kind) {
   if (kind !== "outside") {
@@ -731,7 +731,7 @@ class Reading {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/fx.ts
+// @plugin/engine/fx.ts
 var ENVELOPE_BASE_MS = 1200;
 var ENVELOPE_PER_PX_MS = 3;
 var ENVELOPE_MAX_MS = 3500;
@@ -918,7 +918,7 @@ class Effects {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/mailfeed.ts
+// @plugin/engine/mailfeed.ts
 var SEEN_MAX = 2000;
 
 class MailFeed {
@@ -940,7 +940,7 @@ class MailFeed {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/mailstep.ts
+// @plugin/engine/mailstep.ts
 function advanceMail(fx, reading, now, hooks) {
   const step = fx.tick(now);
   for (const key of step.readers) {
@@ -951,7 +951,7 @@ function advanceMail(fx, reading, now, hooks) {
   return step.changed || replanned;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/camera.ts
+// @plugin/engine/camera.ts
 var MIN_ZOOM = 1;
 var MAX_ZOOM = 12;
 var MARGIN = 24;
@@ -1021,7 +1021,7 @@ class ZoomAccumulator {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/follow.ts
+// @plugin/engine/follow.ts
 var FOLLOW_EASE = 0.2;
 
 class Follow {
@@ -1060,7 +1060,7 @@ class Follow {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/locations.ts
+// @plugin/engine/locations.ts
 function bubbleGlyph(bubble) {
   return bubble === "needs" ? "?" : "!";
 }
@@ -1177,7 +1177,7 @@ function noticeCounts(bots) {
   };
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/scheduler.ts
+// @plugin/engine/scheduler.ts
 var TICK_MS = 83;
 
 class Scheduler {
@@ -1249,7 +1249,7 @@ function intersects(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/seating.ts
+// @plugin/engine/seating.ts
 var PINS_KEY = "pins";
 var BOT_SEATS_KEY = "botSeats";
 var emptyPins = () => ({ bots: {}, workers: {} });
@@ -1370,7 +1370,7 @@ function unpin(pins, kind, who) {
   return next;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/animals.ts
+// @plugin/engine/animals.ts
 var ANIMAL_FORMAT = 1;
 var PLACES = ["anywhere", "sofa", "desk", "window", "aquarium", "bowl", "bed", "owner-door", "bot", "shoulder", "shelf", "cage"];
 var POSES = ["sit", "sleep", "lie", "perch"];
@@ -1902,7 +1902,7 @@ function legendColor(value, coat, palette) {
   return value;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/life.ts
+// @plugin/engine/life.ts
 var REST_THINGS = {
   "coffee-machine": "у кофемашины",
   "water-cooler": "у кулера",
@@ -2161,7 +2161,7 @@ function chatClouds(bots, now) {
   return out;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/lights.ts
+// @plugin/engine/lights.ts
 var LIGHT_SPECS = {
   "floor-lamp": { color: "#ffc879", radius: 60, strength: 0.95, dx: 8, dy: -6, when: "night" },
   "wall-lamp": { color: "#ffd38a", radius: 46, strength: 0.9, dx: 8, dy: 10, when: "night" },
@@ -2565,7 +2565,7 @@ class LightCache {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/format.ts
+// @plugin/editor/format.ts
 function formatDuration(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60)
@@ -2598,7 +2598,7 @@ function working(n) {
   return `${n} ${tail}`;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/palette.ts
+// @plugin/editor/palette.ts
 var BASE_PALETTE = {
   void: "#16131f",
   ink: "#1b1624",
@@ -2832,7 +2832,7 @@ var SHIRTS = [
 ];
 var PANTS = ["#3b3f5c", "#2f3a4f", "#4d3b2e", "#2b2b33", "#515b73"];
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/agents.ts
+// @plugin/editor/agents.ts
 var COLOR2 = /^#[0-9a-f]{6}$/i;
 var ID3 = /^[a-z0-9][a-z0-9-]*$/;
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -2901,7 +2901,7 @@ function iconFor(kind, set = current) {
 }
 var NO_AGENT = new Set(["нет данных", "—", "-", "нет"]);
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/characters.ts
+// @plugin/editor/characters.ts
 var HEAD = { x: 2, y: 0, w: 12, h: 12 };
 var MINI = { x: 0, y: 0, w: 10, h: 7 };
 var FIGURE = { w: 16, h: 26 };
@@ -3118,7 +3118,7 @@ function coatOf(skin, id) {
   return skin.coats.find((c) => c.id === id) ?? skin.coats[0];
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/accessories.ts
+// @plugin/editor/accessories.ts
 var ANCHORS = ["head", "face", "neck", "back", "hand"];
 var WEAR_VIEWS = ["front", "back", "side", "mini"];
 var NO_ACCESSORY = "none";
@@ -3247,7 +3247,7 @@ function paintWear(p, wear, view, owner) {
   return true;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/appearance.ts
+// @plugin/editor/appearance.ts
 var HAIR_STYLES = ["короткая", "длинная", "ёжик", "пучок", "под ноль"];
 var PLATE_MAX = 16;
 var STORAGE_PREFIX = "appearance:";
@@ -3353,7 +3353,7 @@ class AppearanceStore {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/lamps.ts
+// @plugin/editor/lamps.ts
 var T = 16;
 function hash(...values) {
   let h = 2166136261;
@@ -3711,7 +3711,7 @@ function drawScreen(g, kind, w, h, frame, lid = false) {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/art.ts
+// @plugin/editor/art.ts
 var T2 = 16;
 var FURNITURE_HEADROOM = 20;
 var CHAR_W = 16;
@@ -5286,7 +5286,7 @@ function drawCloud(p, icon) {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/theme.ts
+// @plugin/editor/theme.ts
 var RUG_VARIANTS = ["red", "blue", "cream"];
 var PLANT_VARIANTS = ["leafy", "cactus"];
 var DEFAULT_THEME = { id: "day", name: "Дневной офис", palette: {}, floors: {}, furniture: {} };
@@ -5353,7 +5353,7 @@ function applyPalette(theme, sky) {
   setPalette(theme.palette, sky);
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/skins.ts
+// @plugin/editor/skins.ts
 var SKIN_FORMAT = 1;
 var DECOR_STORAGE_KEY = "decor";
 var COLOR6 = /^#[0-9a-f]{6}$/i;
@@ -5738,7 +5738,7 @@ function variantsFor(all, target) {
   return all.filter((v) => v.target === target);
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/windows.ts
+// @plugin/editor/windows.ts
 function hash3(...values) {
   let h = 2166136261;
   for (const v of values) {
@@ -5820,7 +5820,7 @@ function windowCover(win, furniture, paint) {
   return covered;
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/render.ts
+// @plugin/editor/render.ts
 function animalBox(v, sp) {
   return { x: Math.round(v.x * T2 + 8 - sp.w / 2), y: Math.round((v.y + 1) * T2 - 1 - sp.h + v.dy), w: sp.w, h: sp.h };
 }
@@ -6718,7 +6718,7 @@ function wallLightBox(item) {
   return { x: item.x * T2, y: item.y * T2 - FURNITURE_HEADROOM, w: item.w * T2, h: T2 + FURNITURE_HEADROOM };
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/panel.ts
+// @plugin/editor/panel.ts
 var NO_DATA = "нет данных";
 var TRAINEE_LINGER = 10 * 60000;
 function traineesView(list, observed, now) {
@@ -6798,7 +6798,7 @@ function rank(status) {
 }
 var buttonStyle = `min-width:28px;height:26px;border:0;border-radius:4px;background:${P.tag};color:${P.tagText};font:inherit;cursor:pointer`;
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/daylight.ts
+// @plugin/editor/daylight.ts
 function phaseAt(hour) {
   const h = (Math.floor(hour) % 24 + 24) % 24;
   if (h >= 6 && h < 10)
@@ -6842,7 +6842,7 @@ class Daylight {
   }
 }
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/editor/mailview.ts
+// @plugin/editor/mailview.ts
 var TYPE_RU = {
   handoff: "передача",
   question: "вопрос",
@@ -6921,7 +6921,7 @@ function mailTooltip(m) {
 }
 var LEGEND_TYPES = ["handoff", "question", "status", "worker_done", "escalation"];
 
-// ../../orca-pixel-office/pixel-office-v4/plugin/engine/workers.ts
+// @plugin/engine/workers.ts
 var WORKER_LINGER_MS = 10 * 60000;
 var WORKER_DESKS_KEY = "workerDesks";
 var isWorkerDesk = (desk) => desk.roomKind === "team";
@@ -8325,7 +8325,7 @@ ${parsed.errors.map((e) => `• ${e}`).join(`
       paintPreview(bot.key);
       return;
     }
-    ui.panel = { kind: "bot", model: buildPanel(bot, extras, chat, Date.now()), place: placeView("bots", bot.key) };
+    ui.panel = { kind: "bot", key: bot.key, model: buildPanel(bot, extras, chat, Date.now()), place: placeView("bots", bot.key) };
   }
   function appearanceView(key, name, look, saved, worker) {
     const list = [...characters.values()];
@@ -8600,6 +8600,14 @@ ${parsed.errors.map((e) => `• ${e}`).join(`
       showTip(mailHover.map((line, i) => i === 0 ? [{ text: line, bold: true }] : [{ text: line, opacity: 0.8 }]), 300);
       return done();
     }
+    if (pointer && !hover && renderer) {
+      const plate = plateAt(pointer);
+      const tip = plate ? `${bots?.find((b) => b.key === plate)?.name ?? plate}: карточка бота` : thingAt(screenToWorld(camera, view, pointer.x, pointer.y)) ? "Ваш стол: что ждёт вас — в Items" : null;
+      if (tip) {
+        showTip([[{ text: tip }]], 260);
+        return done();
+      }
+    }
     const bot = hover ? bots?.find((b) => b.key === hover) : undefined;
     if (!bot || !pointer) {
       ui.tooltip = null;
@@ -8719,6 +8727,8 @@ ${parsed.errors.map((e) => `• ${e}`).join(`
       canvas.style.cursor = hover ? "pointer" : "grab";
       scheduler.invalidate();
     }
+    if (!hover)
+      canvas.style.cursor = plateAt(pointer) || thingAt(point) ? "pointer" : "grab";
     updateTooltip();
   });
   const endDrag = (event) => {
@@ -8764,7 +8774,58 @@ ${parsed.errors.map((e) => `• ${e}`).join(`
       closePanel();
     if (key)
       env.clicked(key);
+    else {
+      const plate = plateAt(point);
+      if (plate)
+        env.clickedPlate(plate);
+      else {
+        const thing = thingAt(world);
+        if (thing)
+          env.clickedThing(thing);
+      }
+    }
   };
+  function plateAt(point) {
+    const dpr = window.devicePixelRatio || 1;
+    const z = camera.zoom;
+    if (!bots || z / dpr < 1.5)
+      return null;
+    const o = origin(camera, view);
+    const fontPx = Math.round(Math.min(10, 3 * z / dpr + 2) * dpr);
+    ctx.font = `bold ${fontPx}px ui-monospace, "SF Mono", Menlo, monospace`;
+    const h = fontPx + 4 * dpr;
+    for (const bot of bots) {
+      const seat = seatsByKey.get(bot.key);
+      if (!seat)
+        continue;
+      const n = workers.filter((w) => w.parentKey === bot.key && w.live).length;
+      const plates = [];
+      const text = looks.get(bot.key).plate;
+      if (text) {
+        const w = ctx.measureText(text).width + 6 * dpr;
+        plates.push([text, o.x + (seat.x * 16 + 7) * z - w, w]);
+      }
+      if (n)
+        plates.push([employees(n), o.x + (seat.x * 16 + 27) * z, ctx.measureText(employees(n)).width + 6 * dpr]);
+      const cy = o.y + (seat.y * 16 - 5) * z;
+      for (const [, left, w] of plates) {
+        if (point.x >= left && point.x < left + w && Math.abs(point.y - cy) <= h / 2)
+          return bot.key;
+      }
+    }
+    return null;
+  }
+  function thingAt(point) {
+    if (!world)
+      return null;
+    for (const item of world.furniture) {
+      if (item.type !== "ceo-desk")
+        continue;
+      if (point.x >= item.x * 16 && point.x < (item.x + item.w) * 16 && point.y >= item.y * 16 - 12 && point.y < (item.y + item.h) * 16)
+        return item.type;
+    }
+    return null;
+  }
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("pointerleave", () => {

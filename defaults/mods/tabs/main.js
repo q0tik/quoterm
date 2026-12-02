@@ -132,9 +132,9 @@ export default class Tabs extends View {
     // QUOTERM: the bots panel's tab, when Settings → Bots puts it at the top right.
     const bots = shared("quoterm.bots");
     const botsRight = Boolean(find(root, "bots-panel")) && bots?.enabled !== false && bots?.place === "right";
-    // QUOTERM: the office's tab, when Settings → Office puts it at the top right.
+    // QUOTERM: the office's tab, unless Settings → Office turned it off or put it in the strip (the top right is its default).
     const office = shared("quoterm.office");
-    const officeRight = Boolean(find(root, "office-panel")) && office?.enabled !== false && office?.place === "right";
+    const officeRight = Boolean(find(root, "office-panel")) && office?.enabled !== false && office?.place !== "bottom";
     const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(botsRight ? ["bots-panel"] : []), ...(officeRight ? ["office-panel"] : [])];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {

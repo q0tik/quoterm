@@ -9,8 +9,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { byId, calls, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
 
-const { default: Office } = await import("../../../defaults/mods/office/main.js");
+const { default: Office, forgetCommands } = await import("../../../defaults/mods/office/main.js");
 const { STORE } = await import("../../../defaults/mods/office/lib/orca.js");
+const { resetFeed } = await import("../../../defaults/mods/office/lib/feed.js");
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,6 +34,9 @@ const AGENTS = [{ address: "t1", status: "working", app: "claude", space: "s1", 
 /** The office in a window (the shipped map), its people: bot cto (t1) and agent t2. */
 async function open(props = { overlay: "o1" }, before = () => {}) {
   resetHost();
+  // The core's answers are module state shared by copies: each test starts without them.
+  resetFeed();
+  forgetCommands();
   before();
   host.props = props;
   host.layout = { id: "root", children: [] };
@@ -83,12 +87,170 @@ test("a click on someone opens their terminal; a bot without one, its card", asy
     s.view.shim.env.clicked("cto");
     assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p1" }]);
     assert.equal(await s.view.office.panelClick("open", {}), undefined);
+    // The bot's terminal in no pane (Quoterm lists no agent for it): it opens on top.
+    host.agents = [];
+    await s.tick();
+    s.view.shim.env.clicked("cto");
+    assert.deepEqual(host.runs.at(-1), ["terminal.peek", { terminal: "t1" }]);
     host.terminals = [];
     host.agents = [];
     await s.tick();
     s.view.shim.env.clicked("cto");
     assert.deepEqual(host.overlays.at(-1).props, { bot: "cto", tab: "settings" });
   } finally {
+    await close(s);
+  }
+});
+
+test("a click on someone in the canvas opens their terminal: the pointer through the plugin's own hit test", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    // Where cto stands: the pointer over the office (window px) until the plugin's tooltip names them.
+    const spot = scan(s, () => tip(s).includes("Kolyamba"));
+    assert.ok(spot, "cto is in the office");
+    assert.equal(s.view.shim.cursor, "pointer");
+    const before = host.runs.length;
+    s.view.pointer("pointerdown", { local_position: spot });
+    s.view.pointer("pointerup", { local_position: spot });
+    assert.deepEqual(host.runs.slice(before), [["pane.focus", { pane: "p1" }]]);
+    assert.equal(s.view.office.ui.panel?.kind, "bot", "and the plugin's own panel for them");
+  } finally {
+    await close(s);
+  }
+});
+
+/** The first window px where `found()` holds as the pointer passes over the office. */
+function scan(s, found, step = 3) {
+  const k = host.scale;
+  for (let y = 2; y < 1000 / k; y += step) {
+    for (let x = 2; x < 1600 / k; x += step) {
+      s.view.pointer("pointermove", { local_position: { x, y } });
+      if (found()) return { x, y };
+    }
+  }
+  return null;
+}
+const tip = (s) => (s.view.office.ui.tooltip?.lines ?? []).flat().map((x) => x.text).join("");
+const click = (s, at) => {
+  s.view.pointer("pointerdown", { local_position: at });
+  s.view.pointer("pointerup", { local_position: at });
+};
+
+const CTO_CORE = {
+  id: "cto", name: "[CTO] Kolyamba", avatar: "/bots/cto/avatar.png",
+  conversations: [
+    { thread: "th7", kind: "direct", address: "bot:cto#th7", at_ms: 1000 },
+    { thread: "th13", kind: "task", address: "bot:cto#th13", item: "i13", title: "Релиз 1.4", at_ms: 2000 },
+    { thread: "th1", kind: "task", address: "bot:cto#th1", at_ms: 3000, archived: true },
+  ],
+};
+
+test("a bot's panel: its picture and its current chat, from the core", async () => {
+  const s = await open();
+  try {
+    host.hc = async (args) => {
+      if (args[0] === "bots") return { code: 0, stdout: JSON.stringify({ bots: [CTO_CORE] }), stderr: "" };
+      if (args[0] === "mail" && args[3] === "bot:cto#th13") {
+        const messages = [
+          { id: "m1", from: "owner", to: "bot:cto#th13", text: "Как релиз?", created_ms: 1 },
+          { id: "m2", from: "bot:cto#th13", to: "owner", text: "Жду CI,   потом тег.", created_ms: 2 },
+        ];
+        return { code: 0, stdout: JSON.stringify({ messages }), stderr: "" };
+      }
+      return { code: 0, stdout: '{"items":[]}', stderr: "" };
+    };
+    host.exec = async (cmd, args) => (cmd === "sh" && args.includes("/bots/cto/avatar.png") ? { code: 0, stdout: "cto .office/avatars/cto-1-2.png\n", stderr: "" } : { code: 1, stdout: "", stderr: "" });
+    await s.tick();
+    await wait(30);
+    const spot = scan(s, () => tip(s).includes("Kolyamba"));
+    click(s, spot);
+    for (let i = 0; i < 100 && s.view.office.ui.panel?.model?.chat?.kind !== "ok"; i += 1) await wait(5);
+    const chat = s.view.office.ui.panel.model.chat;
+    assert.deepEqual([chat.title, chat.lastSaid, chat.chats], ["задача i13 · Релиз 1.4", "Жду CI, потом тег.", 2], "the latest open conversation, what the bot last said there");
+    const tree = nodeOf(s.view.render(s.cx));
+    const avatar = byId(tree, "bot-avatar");
+    assert.equal(avatar?.kind, "image");
+    assert.equal(avatar.args[0], ".office/avatars/cto-1-2.png", "the bot's picture, copied into the app's folder");
+  } finally {
+    await close(s);
+  }
+});
+
+test("the owner's desk opens Items; a bot's plate at its desk, its card", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    const desk = scan(s, () => tip(s).includes("Items"));
+    assert.ok(desk, "the owner's desk says what it opens");
+    assert.equal(s.view.shim.cursor, "pointer");
+    click(s, desk);
+    assert.deepEqual(host.runs.at(-1), ["mod.open", { name: "items" }]);
+    // A plate for cto (its look's «Табличка»), seen close up as the plugin draws plates.
+    s.view.office.openLook("cto");
+    s.view.office.plateInput("CTO");
+    await s.view.office.panelClick("close", {});
+    // Close to cto's desk: Cmd+wheel over cto.
+    const cto = scan(s, () => tip(s).includes("Kolyamba"));
+    for (let i = 0; i < 6; i += 1) s.view.wheel({ local_position: cto, delta: { x: 0, y: 120 }, modifiers: { platform: true } });
+    await wait(30);
+    const plate = scan(s, () => tip(s).includes("карточка бота"), 2);
+    assert.ok(plate, "cto's plate says it opens the card");
+    click(s, plate);
+    assert.deepEqual(host.overlays.at(-1)?.props, { bot: "cto", tab: "settings" }, "its card (no bots panel here: the card's window)");
+  } finally {
+    await close(s);
+  }
+});
+
+test("office.open-<key> opens someone outside the shown space too", async () => {
+  const s = await open();
+  try {
+    await s.tick();
+    assert.deepEqual(s.view.office.keys().sort(), ["cto"], "t2 is in another space");
+    s.view.command("open-t2", s.cx);
+    assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p2" }]);
+    s.view.command("open-cto", s.cx);
+    assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p1" }], "a bot by its id");
+  } finally {
+    await close(s);
+  }
+});
+
+test("the legend draws over the journal, in the plugin's page order", async () => {
+  const s = await open();
+  try {
+    s.view.command("journal", s.cx);
+    s.view.command("legend", s.cx);
+    const tree = nodeOf(s.view.render(s.cx));
+    const layer = calls(tree, "children").map(({ args }) => args[0]).find((kids) => kids.some((n) => n?.id === "legend"));
+    const at = (id) => layer.findIndex((n) => n?.id === id);
+    assert.ok(at("journal") >= 0, "both are open");
+    assert.ok(at("legend") > at("journal"), "the legend is later, so on top");
+  } finally {
+    await close(s);
+  }
+});
+
+test("a command reaching two copies acts once; the same one again acts again", async () => {
+  const s = await open();
+  const other = new Office();
+  other.init(null, liveCx());
+  try {
+    s.view.command("legend", s.cx);
+    other.command("legend", s.cx);
+    assert.ok(s.view.office.ui.legend, "the app sent it to both copies: once");
+    s.view.command("legend", s.cx);
+    other.command("legend", s.cx);
+    assert.equal(s.view.office.ui.legend, null, "pressed again at once: it closes");
+    const labels = [s.view.office.ui.zoom];
+    for (let i = 0; i < 2; i += 1) {
+      s.view.command("zoom-in", s.cx);
+      labels.push(s.view.office.ui.zoom);
+    }
+    assert.equal(new Set(labels).size, 3, `Cmd-+ twice zooms twice: ${labels.join(" → ")}`);
+  } finally {
+    await other.close();
     await close(s);
   }
 });
@@ -101,9 +263,6 @@ test("the legend and the journal open by command (Cmd-Alt-L is office.legend) an
     const tree = nodeOf(s.view.render(s.cx));
     assert.ok(byId(tree, "legend"));
     assert.ok(texts(tree).some((t) => t.includes("Кабинет CEO")));
-    s.view.command("legend", s.cx);
-    assert.ok(s.view.office.ui.legend, "the same command again at once (sent to two copies) acts once");
-    await wait(200);
     s.view.command("legend", s.cx);
     assert.equal(s.view.office.ui.legend, null);
     s.view.command("journal", s.cx);

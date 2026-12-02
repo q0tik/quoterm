@@ -720,6 +720,31 @@ fn tabs_leave_room_for_macos_traffic_lights(cx: &mut TestAppContext) {
     }
 }
 
+/// QUOTERM: the office's tab sits beside Files and Changes on a home that
+/// never opened Settings → Office (its default is the top right), and leaves
+/// when the choice is the strip or off.
+#[gpui::test]
+fn the_office_tab_is_there_by_default(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    let staged = Staged::new();
+    let main: Value = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+    for (choice, shown) in [
+        (None, true),
+        (Some(json!({"place": "right"})), true),
+        (Some(json!({"place": "bottom"})), false),
+        (Some(json!({"enabled": false})), false),
+    ] {
+        let mut values = fixture(true, props(), updates("current", "current"));
+        values.insert("layout".into(), main.clone());
+        if let Some(choice) = &choice {
+            values.insert("shared".into(), json!({"quoterm.office": choice}));
+        }
+        let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
+        assert!(tree.contains("panel-files") && tree.contains("panel-changes"), "{choice:?}: {tree}");
+        assert_eq!(tree.contains("panel-office-panel"), shown, "{choice:?}: {tree}");
+    }
+}
+
 #[gpui::test]
 fn windows_tab_buttons_use_matching_vector_icons(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);

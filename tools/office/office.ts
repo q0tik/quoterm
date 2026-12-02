@@ -110,6 +110,10 @@ export type OfficeEnv = {
   changed: () => void
   /** A click on someone (after the plugin opened their panel): the mod opens their terminal. */
   clicked: (key: string) => void
+  /** A click on a bot's plate at its desk (its name, «N сотрудников»): the mod opens its card. */
+  clickedPlate: (key: string) => void
+  /** A click on a thing of the office (`ceo-desk`, the owner's: the mod opens Items). */
+  clickedThing: (type: string) => void
   /** A canvas the panel shows by this key (a look, an animal's coat, a variant), `w`×`h` art pixels. */
   preview: (key: string, w: number, h: number) => HTMLCanvasElement
 }
@@ -1571,7 +1575,7 @@ function updatePanel(): void {
     paintPreview(bot.key)
     return
   }
-  ui.panel = { kind: 'bot', model: buildPanel(bot, extras, chat, Date.now()), place: placeView('bots', bot.key) }
+  ui.panel = { kind: 'bot', key: bot.key, model: buildPanel(bot, extras, chat, Date.now()), place: placeView('bots', bot.key) }
 }
 
 /** The «Внешность» editor as data: what panel.ts's renderAppearanceEditor writes as HTML, for lib/panels.js. */
@@ -1856,6 +1860,19 @@ function updateTooltip(): void {
     showTip(mailHover.map((line, i) => (i === 0 ? [{ text: line, bold: true }] : [{ text: line, opacity: 0.8 }])), 300)
     return done()
   }
+  // QUOTERM: what a bot's plate and the owner's desk open.
+  if (pointer && !hover && renderer) {
+    const plate = plateAt(pointer)
+    const tip = plate
+      ? `${bots?.find((b) => b.key === plate)?.name ?? plate}: карточка бота`
+      : thingAt(screenToWorld(camera, view, pointer.x, pointer.y))
+        ? 'Ваш стол: что ждёт вас — в Items'
+        : null
+    if (tip) {
+      showTip([[{ text: tip }]], 260)
+      return done()
+    }
+  }
   const bot = hover ? bots?.find((b) => b.key === hover) : undefined
   if (!bot || !pointer) {
     ui.tooltip = null
@@ -1994,6 +2011,8 @@ canvas.addEventListener('pointermove', (event) => {
     canvas.style.cursor = hover ? 'pointer' : 'grab'
     scheduler.invalidate()
   }
+  // QUOTERM: a bot's plate and the owner's desk open something too.
+  if (!hover) canvas.style.cursor = plateAt(pointer) || thingAt(point) ? 'pointer' : 'grab'
   updateTooltip()
 })
 
@@ -2038,6 +2057,54 @@ const endDrag = (event: PointerEvent) => {
   else closePanel()
   // QUOTERM: and their terminal opens, as the office did in Quoterm.
   if (key) env.clicked(key)
+  else {
+    // QUOTERM: a bot's plate opens its card, the owner's desk Items, as the office did in Quoterm.
+    const plate = plateAt(point)
+    if (plate) env.clickedPlate(plate)
+    else {
+      const thing = thingAt(world)
+      if (thing) env.clickedThing(thing)
+    }
+  }
+}
+
+/** QUOTERM: the bot whose plate at its desk (its name, «N сотрудников») is at
+ *  `point` (canvas device px), where the renderer draws it (drawPlates). */
+function plateAt(point: { x: number; y: number }): string | null {
+  const dpr = window.devicePixelRatio || 1
+  const z = camera.zoom
+  if (!bots || z / dpr < 1.5) return null
+  const o = origin(camera, view)
+  const fontPx = Math.round(Math.min(10, (3 * z) / dpr + 2) * dpr)
+  ctx.font = `bold ${fontPx}px ui-monospace, "SF Mono", Menlo, monospace`
+  const h = fontPx + 4 * dpr
+  for (const bot of bots) {
+    const seat = seatsByKey.get(bot.key)
+    if (!seat) continue
+    const n = workers.filter((w) => w.parentKey === bot.key && w.live).length
+    const plates: [string, number, number][] = []
+    const text = looks.get(bot.key).plate
+    if (text) {
+      const w = ctx.measureText(text).width + 6 * dpr
+      plates.push([text, o.x + (seat.x * 16 + 7) * z - w, w])
+    }
+    if (n) plates.push([employees(n), o.x + (seat.x * 16 + 27) * z, ctx.measureText(employees(n)).width + 6 * dpr])
+    const cy = o.y + (seat.y * 16 - 5) * z
+    for (const [, left, w] of plates) {
+      if (point.x >= left && point.x < left + w && Math.abs(point.y - cy) <= h / 2) return bot.key
+    }
+  }
+  return null
+}
+
+/** QUOTERM: the type of the thing of the office at `point` (world px) that a click opens something by. */
+function thingAt(point: { x: number; y: number }): string | null {
+  if (!world) return null
+  for (const item of world.furniture) {
+    if (item.type !== 'ceo-desk') continue
+    if (point.x >= item.x * 16 && point.x < (item.x + item.w) * 16 && point.y >= item.y * 16 - 12 && point.y < (item.y + item.h) * 16) return item.type
+  }
+  return null
 }
 canvas.addEventListener('pointerup', endDrag)
 canvas.addEventListener('pointercancel', endDrag)

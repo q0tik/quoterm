@@ -13,8 +13,10 @@ export const STORE = "quoterm.office.store";
  * - `shared`, `setShared`: the app's shared state (or stand-ins in tests).
  * - `open(who)`: shows someone's terminal (`who` a person of lib/people.js);
  *   returns whether it could.
+ * - `chat(key)`: the bot's current chat for its panel, as the plugin's
+ *   `office.chat` answers (lib/chat.js); none: «нет данных».
  */
-export function makeOrca({ shared, setShared, open, now = () => Date.now() }) {
+export function makeOrca({ shared, setShared, open, chat = null, now = () => Date.now() }) {
   const listeners = new Map();
   const storageListeners = [];
   let everyone = [];
@@ -88,7 +90,7 @@ export function makeOrca({ shared, setShared, open, now = () => Date.now() }) {
           case "office.mail":
             return mail;
           case "office.chat":
-            return { ok: false, reason: "в Quoterm нет данных о чатах бота" };
+            return chat ? chat(String(input?.key ?? "")) : { ok: false, reason: "нет данных" };
           case "office.openBot":
           case "office.openWorker": {
             const key = String(input?.key ?? input?.id ?? "").replace(/^w:/, "");
