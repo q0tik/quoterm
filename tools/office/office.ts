@@ -118,6 +118,27 @@ export type OfficeEnv = {
   preview: (key: string, w: number, h: number) => HTMLCanvasElement
 }
 
+/** The steps a room's light takes as it fades in or out. Each step builds the light map of the
+ *  whole office again: some 100 ms in Quoterm's JavaScript, a few in a browser, so the plugin's
+ *  64 steps meant a build on every frame of a fade (about eight in its 0.7 s). */
+export const FADE_STEPS = 3
+
+/** The room levels the light map is built with, and their key: a room still fading is at its
+ *  nearest step, a room at its target exactly there (the corridor's 0.45 stays 0.45). */
+export function shadeOf(
+  levels: ReadonlyMap<string, number>,
+  targets: ReadonlyMap<string, number>,
+  steps = FADE_STEPS
+): { levels: Map<string, number>; key: string } {
+  const out = new Map<string, number>()
+  for (const [room, v] of levels) {
+    const target = targets.get(room)
+    out.set(room, target === undefined || v === target ? v : Math.round(v * steps) / steps)
+  }
+  const key = [...out].map(([room, v]) => `${room}:${Math.round(v * 64)}`).sort().join(',')
+  return { levels: out, key }
+}
+
 export async function startOffice(env: OfficeEnv) {
 const { document, window, canvas, orca, fetch, requestAnimationFrame, setInterval, matchMedia, ResizeObserver } = env
 
@@ -841,6 +862,7 @@ const lightLists = new LightCache<Light[]>()
 /** Each room's light: on while someone is in it, fading in and out (engine/lights.ts). */
 const roomLights = new RoomLights()
 
+
 function lightingNow(
   screens: ReadonlyMap<string, ScreenKind>,
   using: ReadonlySet<string>,
@@ -850,7 +872,8 @@ function lightingNow(
   const look = daylight.look
   if (!world || !look.lamps || !look.dark || !look.lit) return null
   // The first night frame puts every room straight where it should be; after that the light fades.
-  roomLights.set(roomTargets(world, occupiedRooms(world, people)), now)
+  const targets = roomTargets(world, occupiedRooms(world, people))
+  roomLights.set(targets, now)
   const lit = [...screens].filter(([, k]) => k !== 'off').map(([d, k]) => `${d}=${k}`).sort()
   // Any look may change a light (a lamp's colour, the CEO's desk): every choice is in the key; they change rarely.
   const looks = Object.entries(decor.items).map(([k, v]) => `${k}=${v}`).sort()
@@ -868,7 +891,8 @@ function lightingNow(
       }
     })
   )
-  return { key, shadeKey: `${daylight.phase}|${roomLights.signature()}`, dark: look.dark, lit: look.lit, levels: roomLights.now, lights }
+  const shade = shadeOf(roomLights.now, targets)
+  return { key, shadeKey: `${daylight.phase}|${shade.key}`, dark: look.dark, lit: look.lit, levels: shade.levels, lights }
 }
 // The dev harness (tools/harness) may ask where things are, for screenshots; Orca never sets this.
 if ((globalThis as { __pixelOfficeHarness?: boolean }).__pixelOfficeHarness) {

@@ -7001,6 +7001,16 @@ function workerLabels(names, max = 10) {
 }
 
 // tools/office/office.ts
+var FADE_STEPS = 3;
+function shadeOf(levels, targets, steps = FADE_STEPS) {
+  const out = new Map;
+  for (const [room, v] of levels) {
+    const target = targets.get(room);
+    out.set(room, target === undefined || v === target ? v : Math.round(v * steps) / steps);
+  }
+  const key = [...out].map(([room, v]) => `${room}:${Math.round(v * 64)}`).sort().join(",");
+  return { levels: out, key };
+}
 async function startOffice(env) {
   const { document, window, canvas, orca, fetch, requestAnimationFrame, setInterval, matchMedia, ResizeObserver } = env;
   const ctx = canvas.getContext("2d");
@@ -7626,7 +7636,8 @@ ${parsed.errors.map((e) => `• ${e}`).join(`
     const look = daylight.look;
     if (!world || !look.lamps || !look.dark || !look.lit)
       return null;
-    roomLights.set(roomTargets(world, occupiedRooms(world, people)), now);
+    const targets = roomTargets(world, occupiedRooms(world, people));
+    roomLights.set(targets, now);
     const lit = [...screens].filter(([, k]) => k !== "off").map(([d, k]) => `${d}=${k}`).sort();
     const looks = Object.entries(decor.items).map(([k, v]) => `${k}=${v}`).sort();
     const key = [daylight.phase, theme.id, look.dark.color, look.dark.alpha, decor.off.join(","), looks.join(","), lit.join(","), [...using].sort().join(",")].join("|");
@@ -7641,7 +7652,8 @@ ${parsed.errors.map((e) => `• ${e}`).join(`
         return v ? { variant: v.base, light: v.light } : null;
       }
     }));
-    return { key, shadeKey: `${daylight.phase}|${roomLights.signature()}`, dark: look.dark, lit: look.lit, levels: roomLights.now, lights };
+    const shade = shadeOf(roomLights.now, targets);
+    return { key, shadeKey: `${daylight.phase}|${shade.key}`, dark: look.dark, lit: look.lit, levels: shade.levels, lights };
   }
   if (globalThis.__pixelOfficeHarness) {
     globalThis.__pixelOfficeState = () => {
@@ -8933,7 +8945,9 @@ ${parsed.errors.map((e) => `• ${e}`).join(`
   };
 }
 export {
+  FADE_STEPS,
   NO_AGENT,
   iconFor,
+  shadeOf,
   startOffice
 };
