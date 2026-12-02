@@ -96,7 +96,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.whats_new", &[], "Show what this release brought (it opens once by itself after an update)."),
     cmd("app.feedback", &[opt("message"), opt("from")], "Draft feedback for the person to review and send (from: person or agent)."),
     cmd("app.palette", &[], "Toggle the command palette: every command by name, with its key; calling again closes it."),
-    cmd("app.settings", &[opt("section")], "Open the settings (section: look, alerts, updates, accounts)."),
+    cmd("app.settings", &[opt("section")], "Open the settings (section: look, alerts, updates, or a mod's page: its name or title, such as accounts)."),
     cmd("app.check_updates", &[], "Look for a newer core now (Quoterm itself is updated by hand for now)."),
     cmd("app.update_core", &[], "Update the core to its latest release of this generation; terminals keep running."),
     cmd("app.reset", &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),

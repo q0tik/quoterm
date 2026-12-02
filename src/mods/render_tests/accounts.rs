@@ -6,7 +6,7 @@ const CLAUDE_EMAIL: &str = "person@example.com";
 const CODEX_EMAIL: &str = "codex-person@example.com";
 const HELPERS: &str = "/fixture/app/mods/limits/helpers/";
 // QUOTERM: the page's own script making and checking an added account's folder.
-const FOLDER_SCRIPT: &str = "/fixture/app/frame/settings/accounts/account-folder.sh";
+const FOLDER_SCRIPT: &str = "/fixture/app/mods/limits/accounts/account-folder.sh";
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -130,7 +130,7 @@ fn opened(cx: &mut TestAppContext, staged: &Staged, mut values: BTreeMap<String,
         .unwrap();
     let window = cx.add_window(|_, _| Empty);
     let mut session = window
-        .update(cx, |_, window, cx| DescriptionSession::load(ShellRuntime::new_isolated().unwrap(), staged.0.join("frame/settings"), policy, window, cx).unwrap())
+        .update(cx, |_, window, cx| DescriptionSession::load_entry(ShellRuntime::new_isolated().unwrap(), staged.0.join("mods/limits"), "settings.js", policy, window, cx).unwrap())
         .unwrap();
     window.update(cx, |_, window, cx| session.describe(window, cx).unwrap()).unwrap();
     cx.run_until_parked();
@@ -147,13 +147,18 @@ fn opened(cx: &mut TestAppContext, staged: &Staged, mut values: BTreeMap<String,
 fn accounts_is_a_settings_section(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    // Another section is shown: the page reads nothing until it opens.
-    let tree = describe(cx, &staged, "frame/settings", true, props(), updates("current", "current"), None).unwrap();
-    assert!(tree.contains("st-s-accounts") && tree.contains("frame/settings/users.svg"), "{tree}");
+    // The limits mod's page: Settings lists it as the app tells it (it knows no mod).
+    let hint: crate::mods::Hint = serde_json::from_str(include_str!("../../../defaults/mods/limits/mod.json")).unwrap();
+    let page = hint.settings_page().unwrap();
+    assert_eq!((page.title.as_str(), page.icon.as_deref(), page.view.as_str()), ("Accounts", Some("icons/users.svg"), "settings.js"));
+    let mut p = props();
+    p["pages"] = json!([{"id": "mod:limits", "title": "Accounts", "icon": "mods/limits/icons/users.svg"}]);
+    let tree = describe(cx, &staged, "frame/settings", true, p, updates("current", "current"), None).unwrap();
+    assert!(tree.contains("st-s-mod:limits") && tree.contains("mods/limits/icons/users.svg") && tree.contains("Accounts"), "{tree}");
     assert!(!tree.contains("st-acc-refresh"), "{tree}");
-    // Opened by app.settings {section:"accounts"}, before any reading.
-    let tree = describe_with_values(cx, &staged, "frame/settings", accounts_values(), None).unwrap();
-    for id in ["st-s-accounts", "st-acc-refresh", "st-acc-group-claude", "st-acc-group-codex", "st-acc-group-agy", "st-acc-claude", "st-acc-codex", "st-acc-agy"] {
+    // The page, before any reading.
+    let tree = describe_with_values(cx, &staged, "mods/limits/settings.js", accounts_values(), None).unwrap();
+    for id in ["st-acc-refresh", "st-acc-group-claude", "st-acc-group-codex", "st-acc-group-agy", "st-acc-claude", "st-acc-codex", "st-acc-agy"] {
         assert!(tree.contains(id), "{id}: {tree}");
     }
     assert!(crate::commands::find("app.settings").unwrap().about.contains("accounts"));
@@ -170,7 +175,7 @@ fn accounts_show_readings_straight_from_shared_state(cx: &mut TestAppContext) {
         "codex": good(report("ok", None, Some("plus"), now, codex_windows(now))),
         "agy": good(report("ok", None, None, now, agy_windows(now))),
     }}));
-    let tree = describe_with_values(cx, &staged, "frame/settings", values, None).unwrap();
+    let tree = describe_with_values(cx, &staged, "mods/limits/settings.js", values, None).unwrap();
     for text in ["Max", "Plus", "5-hour", "Weekly · Fable", "34%", "93%", "resets in 2h 10m", "resets in 6d 2h", "Weekly · others", "Updated just now", "st-acc-fill-claude-session", "st-acc-fill-codex-codex:secondary", "st-acc-fill-agy-gemini-weekly"] {
         assert!(tree.contains(text), "{text}: {tree}");
     }
@@ -512,19 +517,6 @@ fn accounts_list_each_codex_account_with_what_it_can_do(cx: &mut TestAppContext)
     assert!(run.tree.contains("give the account a folder of its own") && !run.tree.contains("st-acc-relink-codex-work"), "{}", run.tree);
 }
 
-/// The page can't import the limits mod (a mod imports only its own files), so
-/// it ships exact copies of the files it uses. Copy them again when this fails.
-#[test]
-fn accounts_copies_of_the_limits_mod_match_it() {
-    const COPIES: &str = "settings/accounts/limits/";
-    let copies: Vec<_> = FRAME_MODS.iter().filter(|(p, _)| p.starts_with(COPIES)).collect();
-    assert!(copies.len() >= 10, "{:?}", copies.iter().map(|(p, _)| p).collect::<Vec<_>>());
-    for (path, bytes) in copies {
-        let original = format!("limits/{}", &path[COPIES.len()..]);
-        let (_, shipped) = DEFAULT_MODS.iter().find(|(p, _)| *p == original).unwrap_or_else(|| panic!("{path} copies no {original}"));
-        assert!(shipped == bytes, "defaults/frame/{path} differs from defaults/mods/{original}: copy it again");
-    }
-}
 
 /// QUOTERM: the accounts registry is the app's: defaults/accounts/registry.js
 /// is the canonical file, and every mod or page that reads the registry (the

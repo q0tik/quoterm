@@ -99,7 +99,7 @@ async function modCode(app) {
     d("mods/bots/lib/botfiles.js"),
     d("mods/limits/providers/claude.js"),
     d("mods/limits/providers/codex.js"),
-    d("frame/settings/accounts/model.js"),
+    d("mods/limits/accounts/model.js"),
     d("mods/bots/chats/model.js"),
   ]);
   return { botfiles, claudeLimits, codexLimits, accounts, chats, defaults: join(app, "defaults"), helper: (p) => join(app, "defaults", "mods", p) };

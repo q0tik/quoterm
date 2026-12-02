@@ -1,16 +1,17 @@
-// QUOTERM: Settings → Office. Whether the pixel office shows, where (a tab
+// QUOTERM: Settings → Office, the office mod's page. Whether the pixel office shows, where (a tab
 // at the top right beside Files and Changes, or a strip above the status
 // bar), and whom it shows. The choice is the office mod's shared
 // "quoterm.office" ({ enabled, place, spaces, who }); this page writes it and
 // moves the office at once with layout commands. The office's own look (its
 // theme, life, decor, animals) is changed in the office, as in Pixel Office.
-// office/place.js is an exact copy of the mod's lib/place.js (a mod imports
-// only its own files); a test fails when they drift apart.
+// It is the office mod's page in Settings (mod.json "settings"): Settings
+// shows this view beside its list and knows nothing of the office.
 
-import { div, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { layout, run, setShared, shared } from "herdr";
-import { PREF, placeCommands, places, pref } from "./office/place.js";
+import { layout, run, setShared, shared, theme } from "herdr";
+import { PREF, placeCommands, places, pref } from "./lib/place.js";
+import { kit, page } from "./lib/settings-kit.js";
 
 const PLACES = [
   ["right", "Tab at the top right"],
@@ -92,7 +93,7 @@ export function officeSection(view, t, _cx) {
           .text_size(12.5)
           .line_height("18px")
           .text_color(t.dim)
-          .child(svg("frame/settings/office.svg").size(14).flex_none().mt(2))
+          .child(svg("mods/office/office.svg").size(14).flex_none().mt(2))
           .child(
             div().child(
               p.place === "bottom"
@@ -103,4 +104,10 @@ export function officeSection(view, t, _cx) {
       ),
     )
     .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("Click someone to open their terminal and their panel. The office's own buttons change its theme, life, decor and animals, and Legend (Cmd-Alt-L) explains the pictures. Its map and packs are yours to change in ~/.config/quoterm/office (Pixel Office's format). Nothing moves and nothing is asked of the core while the office isn't on screen."));
+}
+
+export default class OfficeSettings extends View {
+  render(cx) {
+    return page(officeSection(kit, theme(), cx));
+  }
 }

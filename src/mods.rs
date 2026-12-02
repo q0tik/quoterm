@@ -357,6 +357,41 @@ pub struct Hint {
     /// `false`: the mod draws its own start, so no startup animation plays over a layout showing it.
     #[serde(default)]
     pub splash: Option<bool>,
+    /// `{ "title", "icon"?, "view"? }`: the mod's page in Settings (see [`SettingsPage`]).
+    #[serde(default)]
+    pub settings: Option<Value>,
+}
+
+/// A mod's page in Settings (mod.json `"settings"`): listed under `title` with
+/// its `icon` (an svg in the mod's folder), drawn by `view` (default
+/// `settings.js`), a view file of the mod's folder that imports its files as
+/// `main.js` does. Settings opens it beside its own list, as the copy
+/// `<mod>:settings` ([`settings_copy`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SettingsPage {
+    pub title: String,
+    pub icon: Option<String>,
+    pub view: String,
+}
+
+impl Hint {
+    pub fn settings_page(&self) -> Option<SettingsPage> {
+        let s = self.settings.as_ref()?.as_object()?;
+        let title = s.get("title")?.as_str()?.trim();
+        let file = |k: &str| s.get(k).and_then(Value::as_str).map(str::trim).filter(|f| !f.is_empty() && !f.starts_with('/') && !f.split(['/', '\\']).any(|p| p == ".."));
+        let view = file("view").unwrap_or("settings.js");
+        (!title.is_empty()).then(|| SettingsPage { title: title.to_owned(), icon: file("icon").map(str::to_owned), view: view.to_owned() })
+    }
+}
+
+/// The copy that draws mod `name`'s Settings page.
+pub fn settings_copy(name: &str) -> String {
+    format!("{name}:settings")
+}
+
+/// The mod whose Settings page the copy `name` draws, if it is one.
+pub fn settings_page_of(name: &str) -> Option<&str> {
+    name.strip_suffix(":settings").filter(|m| !m.is_empty())
 }
 
 fn parse_link_rules(source: &std::io::Result<String>, link_manifest: bool) -> Result<Vec<links::Rule>, String> {

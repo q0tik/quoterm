@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { byId, draw, fakeCx, host, nodeOf, resetHost, texts } from "./stubs/host.mjs";
 
 const { default: Bots } = await import("../../../defaults/mods/bots/main.js");
-const { botsSection } = await import("../../../defaults/frame/settings/bots.js");
+const { botsSection } = await import("../../../defaults/mods/bots/settings.js");
 
 const CLAUDE = { name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
 const term = (address, extra = {}) => ({ address, name: "", state: "live", status: "idle", program: CLAUDE, labels: {}, ...extra });

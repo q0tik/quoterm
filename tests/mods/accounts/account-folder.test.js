@@ -1,4 +1,4 @@
-// QUOTERM: an added account's own folder (defaults/frame/settings/accounts/
+// QUOTERM: an added account's own folder (defaults/mods/limits/accounts/
 // account-folder.sh) for Claude and Codex, and the .claude.json a Claude
 // account starts with (claude-config.js).
 import { test } from "node:test";
@@ -7,9 +7,9 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sharedClaudeConfig } from "../../../defaults/frame/settings/accounts/claude-config.js";
+import { sharedClaudeConfig } from "../../../defaults/mods/limits/accounts/claude-config.js";
 
-const SCRIPT = new URL("../../../defaults/frame/settings/accounts/account-folder.sh", import.meta.url).pathname;
+const SCRIPT = new URL("../../../defaults/mods/limits/accounts/account-folder.sh", import.meta.url).pathname;
 const SHARED = ["settings.json", "settings.local.json", "CLAUDE.md", "keybindings.json", "statusline.sh", "skills", "agents", "commands", "hooks", "plugins", "output-styles"];
 const OWN = [
   ".claude.json", ".credentials.json", ".session_ingress_token", "history.jsonl", "projects", "sessions", "session-env", "transcripts", "file-history",

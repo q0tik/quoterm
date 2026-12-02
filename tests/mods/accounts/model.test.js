@@ -1,9 +1,9 @@
-// QUOTERM: Settings → Accounts, what it shows (defaults/frame/settings/accounts/model.js).
+// QUOTERM: Settings → Accounts, what it shows (defaults/mods/limits/accounts/model.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   accountGroups, accountView, claudeAccountFile, claudeIdentity, codexHomeArgs, codexIdentity, findLimitsMod, isDefault, kindOf, linkFindings, linkNote, modReads, providersIn, refreshCooling, signInArgv, startArgv, wantsReading, windowRow,
-} from "../../../defaults/frame/settings/accounts/model.js";
+} from "../../../defaults/mods/limits/accounts/model.js";
 
 const NOW = 1793779000;
 const HOME = "/home/pat";
@@ -127,7 +127,7 @@ test("accounts are grouped under their CLI, Claude first", () => {
 
 // QUOTERM: Codex accounts added in Settings, each its own CODEX_HOME.
 test("Codex accounts: under the Codex group, the default chosen here, each asked with its own CODEX_HOME", async () => {
-  const { addAccount, parseRegistry, setDefault } = await import("../../../defaults/frame/settings/accounts/limits/lib/registry.js");
+  const { addAccount, parseRegistry, setDefault } = await import("../../../defaults/mods/limits/lib/registry.js");
   const { reg, account } = addAccount(parseRegistry(null), "codex", "Work", HOME);
   const providers = providersIn(null, reg, HOME);
   assert.deepEqual(providers.map((p) => [p.id, kindOf(p)]), [["claude", "claude"], ["codex", "codex"], ["codex-work", "codex"], ["agy", "agy"]]);
@@ -148,7 +148,7 @@ test("Codex accounts: under the Codex group, the default chosen here, each asked
 });
 
 test("Start and Sign in: the account's folder through env, the CLI's own login as is", async () => {
-  const { PRIMARY, addAccount, parseRegistry } = await import("../../../defaults/frame/settings/accounts/limits/lib/registry.js");
+  const { PRIMARY, addAccount, parseRegistry } = await import("../../../defaults/mods/limits/lib/registry.js");
   const codexWork = addAccount(parseRegistry(null), "codex", "Work", HOME).account;
   const claudeWork = addAccount(parseRegistry(null), "claude", "Work", HOME).account;
   assert.deepEqual(startArgv("codex", codexWork, HOME), ["env", `CODEX_HOME=${codexWork.configDir}`, "codex", "--no-daemon"]);

@@ -45,6 +45,7 @@ export const v_flex = () => element("v_flex");
 export const svg = (path) => element("svg", [path]);
 export const image = (path) => element("image", [path]);
 export const ScrollHandle = { new: () => ({ items: [], scroll_to_item(i) { this.items.push(i); } }) };
+export const Scrollbar = { vertical: (id) => element("scrollbar", [id]) };
 export const canvas = (surface) => element("canvas", [surface?.id ?? null]);
 export const Input = { new: (state) => element("input", [state?.id ?? null]) };
 let inputs = 0;

@@ -1,14 +1,15 @@
 // QUOTERM: Settings → Accounts. Each CLI's account (Claude, Codex,
 // Antigravity), its plan and every limit window, read only.
 //
-// One source for the bar and this page: the limits mod's shared
-// "quoterm.limits.state". When that mod is in the shown layout and reads a
+// It is the limits mod's page in Settings (mod.json "settings"): Settings
+// shows this view beside its list and knows nothing of the limits.
+//
+// One source for the bar and this page: the mod's shared
+// "quoterm.limits.state". When the bar is in the shown layout and reads a
 // provider, a refresh goes through its own "quoterm.limits.refresh". When it
 // isn't (it ships in no layout), this page runs the mod's helpers itself, only
 // when it opens or Refresh is clicked, and writes the reading to the same
-// state, so the bar starts from it later. The mod's code can't be imported from
-// here (a mod may import only its own files), so accounts/limits/ holds exact
-// copies of the files used; `cargo test` fails when they drift apart.
+// state, so the bar starts from it later.
 //
 // Which account a CLI is signed in to (email, name) is read when the page opens
 // and kept on this page only: never in shared state, storage or logs. No token
@@ -25,16 +26,17 @@
 // a shell stays on ~/.claude or ~/.codex. When the page opens it checks each
 // added account's links (account-folder.sh check) and offers to link again.
 
-import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input } from "gpui-base";
-import { appHome, closeOverlay, exec, home, layout, props, readTextFile, run, setShared, shared, writeTextFile } from "herdr";
-import { runSh } from "./accounts/limits/io/sh.js";
-import { crashedState, fetchedState, NEVER_FETCHED } from "./accounts/limits/lib/fetch-state.js";
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { appHome, closeOverlay, exec, home, layout, props, readTextFile, run, setShared, shared, theme, writeTextFile } from "herdr";
+import { runSh } from "./io/sh.js";
+import { crashedState, fetchedState, NEVER_FETCHED } from "./lib/fetch-state.js";
+import { page } from "./lib/settings-kit.js";
 import {
   KEY_PREFS, KEY_REFRESH, KEY_STATE, LIMITS_MOD, MOD_REFRESH_WAIT_MS,
   ACCOUNT_KINDS, SIGN_IN_RUN, accountGroups, claudeAccountFile, claudeIdentity, codexHomeArgs, codexIdentity, findLimitsMod, kindOf, linkFindings, linkNote, modReads, providersIn, refreshCooling, signInArgv, startArgv, wantsReading,
 } from "./accounts/model.js";
-import { KEY_ACCOUNTS, REGISTRY_FILE, addAccount, parseRegistry, registryData, registryText, setDefault, setHidden } from "./accounts/limits/lib/registry.js";
+import { KEY_ACCOUNTS, REGISTRY_FILE, addAccount, parseRegistry, registryData, registryText, setDefault, setHidden } from "./lib/registry.js";
 import { sharedClaudeConfig } from "./accounts/claude-config.js";
 
 const TICK_MS = 1000;
@@ -48,7 +50,7 @@ const nowS = () => Math.floor(Date.now() / 1000);
 const states = () => shared(KEY_STATE) ?? {};
 const helper = (name) => `${appHome()}/mods/${LIMITS_MOD}/${name}`;
 const registryFile = () => `${appHome()}/${REGISTRY_FILE}`;
-const ACCOUNT_FOLDER = "frame/settings/accounts/account-folder.sh";
+const ACCOUNT_FOLDER = `mods/${LIMITS_MOD}/accounts/account-folder.sh`;
 const SHARING = {
   claude: "Each account keeps its own history: /resume lists only the sessions started on it. Settings, CLAUDE.md, skills, agents, commands, hooks and plugins are shared with ~/.claude (linked); MCP servers are copied when the account is added. claude typed in a shell stays on ~/.claude, and agents already running stay where they are.",
   codex: "Each account keeps its own history: codex resume lists only the sessions started on it. config.toml (settings, MCP servers, trusted projects), AGENTS.md, hooks, skills, rules, prompts and plugins are shared with ~/.codex (linked). codex typed in a shell stays on ~/.codex, and agents already running stay where they are.",
@@ -79,7 +81,7 @@ class Accounts {
     this.problem = null; // what went wrong with the last account change
     this.problemFor = null; // the CLI whose group shows it
     this.showHidden = {}; // CLI -> its hidden accounts are listed
-    this.nameInput = nameInput; // made by the settings view (frame/settings/main.js)
+    this.nameInput = nameInput; // made by the page's view (state can't be made during render)
   }
 
   // The registry --------------------------------------------------------
@@ -295,10 +297,6 @@ class Accounts {
   }
 
   tick(view, cx) {
-    if (view.section !== "accounts") {
-      this.shown = false;
-      return;
-    }
     const busy = Object.keys(this.waiting).length > 0;
     if (busy || Date.now() - this.drawnAt >= REDRAW_EVERY_MS) cx.notify();
   }
@@ -445,7 +443,7 @@ class Accounts {
     const refresh = div().id("st-acc-refresh").flex_none().flex().items_center().gap(6).px(12).py(5).rounded(7).border_1().border_color(t.border).bg(t.raised)
       .cursor_pointer().text_size(13).text_color(t.foreground).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.refresh(cx))
-      .child(busy ? svg(SPINNER).size(12).text_color(t.working).spin(900) : svg("frame/settings/refresh.svg").size(12).text_color(t.muted))
+      .child(busy ? svg(SPINNER).size(12).text_color(t.working).spin(900) : svg(`mods/${LIMITS_MOD}/icons/settings-refresh.svg`).size(12).text_color(t.muted))
       .child("Refresh");
     return v_flex().w_full()
       .child(h_flex().w_full().gap(16).items_start()
@@ -461,4 +459,17 @@ class Accounts {
 export function accountsSection(view, t, cx) {
   view.accounts ??= new Accounts(view.accountName);
   return view.accounts.render(view, t, cx);
+}
+
+/** Settings → Accounts: this mod's page in Settings. */
+export default class AccountsSettings extends View {
+  init() {
+    // Accounts → Add Claude account; state can't be made during render.
+    this.accountName = InputState.new({ placeholder: "Name, e.g. Work" });
+    this.accountName.on("submit", (_e, cx) => this.accounts?.add(cx));
+  }
+
+  render(cx) {
+    return page(accountsSection(this, theme(), cx));
+  }
 }

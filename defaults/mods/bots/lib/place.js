@@ -1,6 +1,5 @@
 // Where the bots go: the person's choice (Settings → Bots) and the layout
-// commands that put the panel there. Settings → Bots carries a copy of this
-// (frame/settings/bots.js: a mod imports only its own files); a test keeps the two the same.
+// commands that put the panel there (Settings → Bots is this mod's settings.js).
 
 /** The choice, in shared state: `{ enabled, place: "left" | "right" }`. */
 export const PREF = "quoterm.bots";

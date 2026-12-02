@@ -1271,8 +1271,20 @@ impl DescriptionSession {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Self> {
-        let root = crate::runtime::resolve_app_root(root.as_ref(), "main.js")?;
-        let view = load_view_with_policy(&runtime, &root, "main.js", Rc::new(policy), window, cx)?;
+        Self::load_entry(runtime, root, "main.js", policy, window, cx)
+    }
+
+    /// HERDR: another view file of the folder (a mod's `settings.js`).
+    pub fn load_entry(
+        runtime: Rc<ShellRuntime>,
+        root: impl AsRef<Path>,
+        entry: &str,
+        policy: Policy,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<Self> {
+        let root = crate::runtime::resolve_app_root(root.as_ref(), entry)?;
+        let view = load_view_with_policy(&runtime, &root, entry, Rc::new(policy), window, cx)?;
         Ok(Self { runtime, view, snapshot: None })
     }
 
@@ -1331,9 +1343,23 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<ShellRoot>> {
+        self.try_load_entry(root, None, window, cx)
+    }
+
+    /// HERDR: [`Self::try_load`] with another view file of the same folder
+    /// (`Some("settings.js")`): it imports the folder's files as `main.js` does.
+    pub fn try_load_entry(
+        self: &Rc<Self>,
+        root: impl AsRef<Path>,
+        entry: Option<&str>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<Entity<ShellRoot>> {
         let root = root.as_ref().to_path_buf();
         let manifest_path = root.join(MANIFEST_FILE);
-        let entry = if manifest_path.is_file() {
+        let entry = if let Some(entry) = entry {
+            entry.to_owned()
+        } else if manifest_path.is_file() {
             let manifest = PluginManifest::read(&root)?;
             manifest.entry().to_owned()
         } else {

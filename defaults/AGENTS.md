@@ -1063,6 +1063,16 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   its button to come or go. A child the layout hides (`layout.hide {id}`) has
   no button either way.
 
+- `"settings"` in `mod.json` gives the mod a page in Settings:
+  `"settings": { "title": "Office", "icon": "office.svg", "view": "settings.js" }`
+  (`icon` an svg in the mod's folder; `view` defaults to `settings.js`). Settings
+  lists it after its own pages, by title, and shows it beside its list: the
+  page is a view of its own (a default-exported `View`, like `main.js`) that
+  imports the mod's files, and writes the mod's shared state or runs layout
+  commands as the mod does. `app.settings {section}` opens it by the mod's
+  name or the page's title (`app.settings {"section":"accounts"}`). Office,
+  Bots and Accounts (the `limits` mod) are such pages.
+
 - `"palette"` in `mod.json` adds entries each time the command palette opens.
   For example, `"palette": [{ "title": "TUI sessions", "command": "mod.open", "args": { "name": "tui-sessions" }, "words": "agents" }]`.
   Use an app command with its required arguments in `args`, or this mod's own
@@ -1564,7 +1574,7 @@ again** (the file is kept as `<name>.own`; folders are never replaced: what
 it can't fix, a folder or a `<name>.own` already there, the page says how to
 fix by hand). An account folder that is `~/.claude` or `~/.codex` itself, or
 inside it, is refused. The
-folder script is `frame/settings/accounts/account-folder.sh make|check|link
+folder script is `mods/limits/accounts/account-folder.sh make|check|link
 <claude|codex> <folder>`.
 
 ### Terminal link handlers

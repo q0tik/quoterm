@@ -1,1 +1,1 @@
-{ "place": "none" }
+{ "place": "none", "settings": { "title": "Accounts", "icon": "icons/users.svg" } }
