@@ -383,3 +383,63 @@ fn odd_strokes_paint_without_stalling_or_panicking(cx: &mut TestAppContext) {
     let visible: bool = board.eval("board.screen.visible");
     assert!(visible, "painted");
 }
+
+/// A canvas nothing refers to any more is let go once QuickJS collects it, as
+/// a browser does: a sprite cache a mod clears doesn't keep its pictures until
+/// the mod's memory runs out. With and without a context (a cycle the
+/// collector finds); one released by hand is released once.
+#[gpui::test]
+fn canvases_nothing_refers_to_are_let_go(cx: &mut TestAppContext) {
+    let mut board = Board::open(cx);
+    let start = board.runtime.canvases().count();
+    let _: i32 = board.eval(
+        "{ const Canvas = board.sprite.constructor; \
+           for (let i = 0; i < 500; i++) new Canvas(16, 36); } 0",
+    );
+    board.frame();
+    assert_eq!(board.runtime.canvases().count(), start, "dropped canvases");
+
+    let _: i32 = board.eval(
+        "(() => { const Canvas = board.sprite.constructor; const cache = new Map(); \
+           for (let i = 0; i < 500; i++) { const c = new Canvas(16, 36); \
+             c.getContext('2d').fillRect(0, 0, 4, 4); cache.set(i, c); } \
+           cache.clear(); })(); \
+         (() => { const junk = []; for (let i = 0; i < 200000; i++) junk.push({ i }); })(); 0",
+    );
+    board.frame();
+    assert_eq!(board.runtime.canvases().count(), start, "a cleared cache's canvases");
+
+    let _: i32 = board.eval(
+        "{ const Canvas = board.sprite.constructor; globalThis.kept = new Canvas(4, 4); \
+           const gone = new Canvas(4, 4); gone.release(); gone.release(); } 0",
+    );
+    board.frame();
+    assert_eq!(board.runtime.canvases().count(), start + 1, "a kept canvas stays");
+}
+
+/// A canvas's pixels are the app's memory, not QuickJS's, so a mod that drops
+/// a big canvas each turn would pass its limit before QuickJS thought of
+/// collecting anything: the canvases made since the last collection ask for
+/// one, and the next turn finds room. 200 turns of a 4 MB canvas (800 MB in
+/// all, three times the limit), each with a context (a cycle), and no other
+/// garbage to wake the collector.
+#[gpui::test]
+fn big_dropped_canvases_are_collected_before_the_limit(cx: &mut TestAppContext) {
+    let mut board = Board::open(cx);
+    let start = board.runtime.canvases().count();
+    let made: i32 = board.eval("globalThis.made = 0; 0");
+    assert_eq!(made, 0);
+    for _ in 0..200 {
+        let _: i32 = board.eval(
+            "(() => { const c = new (board.sprite.constructor)(1024, 1024); \
+               c.getContext('2d').fillRect(0, 0, 1, 1); made++; })(); 0",
+        );
+    }
+    let made: i32 = board.eval("made");
+    assert_eq!(made, 200, "every canvas was made");
+    assert!(
+        board.runtime.canvases().count() < start + 40,
+        "dropped canvases pile up: {}",
+        board.runtime.canvases().count()
+    );
+}

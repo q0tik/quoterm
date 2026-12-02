@@ -162,6 +162,18 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
     }
 }
 
+/// `layout` without the blocks that show the mod `name`.
+fn without_mod(layout: &mut serde_json::Value, name: &str) {
+    match layout {
+        serde_json::Value::Array(items) => {
+            items.retain(|item| item.pointer("/content/mod").and_then(|m| m.as_str()) != Some(name));
+            items.iter_mut().for_each(|item| without_mod(item, name));
+        }
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(|value| without_mod(value, name)),
+        _ => {}
+    }
+}
+
 #[test]
 fn hidden_tabs_follow_the_window() {
     in_own_process("hidden_tabs_follow");
@@ -171,7 +183,9 @@ fn hidden_tabs_follow_the_window() {
 fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
     use gpui::{px, size};
     if !running_alone("hidden_tabs_follow") { return; }
-    let main: serde_json::Value = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+    let mut main: serde_json::Value = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+    // The office reads its map on a thread of its own as it mounts, which the test executor refuses.
+    without_mod(&mut main, "office");
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", main);
     // Tab "a" has two panes side by side; tab "b" is the one shown.
     let mut root = crate::model::pane("a", "probe-a");

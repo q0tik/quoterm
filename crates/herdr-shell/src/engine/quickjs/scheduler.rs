@@ -182,7 +182,16 @@ fn drain_runtime_job_batch(
                     }
                 }
             }
-            Ok(false) => return true,
+            Ok(false) => {
+                // Canvases nothing refers to are let go when QuickJS collects them,
+                // and their pixels don't count toward its own collection: the canvas
+                // store asks for one, then the finalizers it queues run here.
+                if runtime.canvases().collection_due() {
+                    runtime.js_runtime.run_gc();
+                    continue;
+                }
+                return true;
+            }
             Err(exception) => {
                 runtime
                     .pending_nested

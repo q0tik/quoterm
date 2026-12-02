@@ -1,0 +1,1674 @@
+{
+  "format": 1,
+  "id": "fantasy",
+  "name": "Фэнтези, роботы и духи",
+  "author": "Pixel Office contributors",
+  "license": "MIT",
+  "description": "Эльф, гном, орк, гоблин, роботы, пришельцы, привидение, зомби, вампир, мумия, дракон и единорог.",
+  "characters": [
+    {
+      "id": "elf",
+      "name": "Эльф",
+      "group": "Фэнтези",
+      "coats": [
+        {
+          "id": "forest",
+          "name": "Лесной",
+          "colors": {
+            "trim": "#d8c070",
+            "gem": "#5ad08a",
+            "robe": "#3a7a4a",
+            "robeDark": "#285a34",
+            "cloak": "#8a6438",
+            "cloakDark": "#5e4424"
+          }
+        },
+        {
+          "id": "moon",
+          "name": "Лунный",
+          "colors": {
+            "trim": "#d8dce6",
+            "gem": "#8ab4ff",
+            "robe": "#5a6a9a",
+            "robeDark": "#3e4a70",
+            "cloak": "#d8dce6",
+            "cloakDark": "#9ea4b4"
+          }
+        }
+      ],
+      "legend": {
+        "s": "%skin",
+        "h": "%hair",
+        "y": "$trim",
+        "g": "$gem",
+        "r": "$cloak",
+        "R": "$cloakDark",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "%skin",
+        "shirt": "$robe",
+        "shade": "$robeDark",
+        "pants": "$robeDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "..s......s..",
+          "..ss.yy.ss..",
+          "..shhgghhs..",
+          "..hyyyyyyh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hsessesh..",
+          "..hsessesh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hssssssh.."
+        ],
+        "back": [
+          "............",
+          "..s......s..",
+          "..ss....ss..",
+          "..hhhyyhhh..",
+          "..hyyyyyyh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh.."
+        ],
+        "side": [
+          "............",
+          ".....s......",
+          ".....ss.....",
+          "...hhhhhhg..",
+          "...hhyyyyy..",
+          "...hhhsssss.",
+          "...hhhsssss.",
+          "...hhhssess.",
+          "...hhhssess.",
+          "...hhhsssss.",
+          "...hhhsssss.",
+          "...hhhssss.."
+        ],
+        "sleep": [
+          "............",
+          "..s......s..",
+          "..ss.yy.ss..",
+          "..shhgghhs..",
+          "..hyyyyyyh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..heesseeh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hssssssh.."
+        ]
+      },
+      "mini": [
+        "....g.....",
+        ".hyyyyyyh.",
+        ".hhhhhhhh.",
+        ".hsessesh.",
+        ".hssssssh.",
+        ".ssssssss.",
+        "..ssssss.."
+      ],
+      "tail": {
+        "back": {
+          "x": 3,
+          "y": 12,
+          "rows": [
+            ".rrrrrrrr.",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "RrrrrrrrrR",
+            "RRRRRRRRRR"
+          ]
+        },
+        "side": {
+          "x": 1,
+          "y": 12,
+          "rows": [
+            "rr.",
+            "rrr",
+            "rrr",
+            "rrr",
+            "rrr",
+            "Rrr",
+            "RRr"
+          ]
+        },
+        "front": {
+          "x": 2,
+          "y": 12,
+          "rows": [
+            "r",
+            "r",
+            "r",
+            "r",
+            "R",
+            "R"
+          ]
+        }
+      }
+    },
+    {
+      "id": "dwarf",
+      "name": "Гном-кузнец",
+      "group": "Фэнтези",
+      "coats": [
+        {
+          "id": "iron",
+          "name": "Железный шлем",
+          "colors": {
+            "helm": "#8a929c",
+            "trim": "#c8a040",
+            "tunic": "#7a3a2a",
+            "tunicDark": "#562618"
+          }
+        },
+        {
+          "id": "bronze",
+          "name": "Бронзовый шлем",
+          "colors": {
+            "helm": "#b0743a",
+            "trim": "#e8c060",
+            "tunic": "#2a4a7a",
+            "tunicDark": "#1c3454"
+          }
+        }
+      ],
+      "legend": {
+        "s": "%skin",
+        "h": "%hair",
+        "t": "$helm",
+        "y": "$trim",
+        "g": "$trim",
+        "k": "@ink",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "%skin",
+        "shirt": "$tunic",
+        "shade": "$tunicDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "..tttyyttt..",
+          "..tttggttt..",
+          "..tttggttt..",
+          ".yyyyyyyyyy.",
+          "..hhhhhhhh..",
+          "..hssssssh..",
+          "..hsessesh..",
+          "..ssessess..",
+          "..hhkkkkhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh.."
+        ],
+        "back": [
+          "............",
+          "..tttyyttt..",
+          "..tttyyttt..",
+          "..tttyyttt..",
+          ".yyyyyyyyyy.",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "...ssssss..."
+        ],
+        "side": [
+          "............",
+          "....tyyyyy..",
+          "....tttttt..",
+          "...htttttt..",
+          ".yyyyyyyyyy.",
+          "...hhhsssss.",
+          "...hhhsssss.",
+          "...hhhssess.",
+          "...hhhssess.",
+          "...hhhhhhhh.",
+          "...ssshhhhh.",
+          "....sshhhhh."
+        ],
+        "sleep": [
+          "............",
+          "..tttyyttt..",
+          "..tttggttt..",
+          "..tttggttt..",
+          ".yyyyyyyyyy.",
+          "..hhhhhhhh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..seessees..",
+          "..hhkkkkhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh.."
+        ]
+      },
+      "mini": [
+        ".tttttttt.",
+        ".tttttttt.",
+        ".yyyyyyyy.",
+        ".ssessess.",
+        ".ssssssss.",
+        ".shhhhhhs.",
+        "..hhhhhh.."
+      ]
+    },
+    {
+      "id": "orc",
+      "name": "Орк",
+      "group": "Фэнтези",
+      "coats": [
+        {
+          "id": "green",
+          "name": "Зелёный",
+          "colors": {
+            "skin": "#6a9a4a",
+            "hairc": "#2a2a22",
+            "vest": "#6a4a2a",
+            "vestDark": "#4a321c"
+          }
+        },
+        {
+          "id": "grey",
+          "name": "Серый",
+          "colors": {
+            "skin": "#8a9488",
+            "hairc": "#1c1c20",
+            "vest": "#4a3a5a",
+            "vestDark": "#32283e"
+          }
+        }
+      ],
+      "legend": {
+        "s": "$skin",
+        "h": "$hairc",
+        "w": "#f4f0e0",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$skin",
+        "shirt": "$vest",
+        "shade": "$vestDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "..s......s..",
+          "..sh.hh.hs..",
+          "..shhhhhhs..",
+          ".hhhhhhhhhh.",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hsessesh..",
+          "..ssessess..",
+          "..swssssws..",
+          "..swssssws..",
+          "...ssssss..."
+        ],
+        "back": [
+          "............",
+          "..s......s..",
+          "..ss....ss..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "...ssssss..."
+        ],
+        "side": [
+          "............",
+          ".....s......",
+          "....hssh....",
+          "...hhhhhhh..",
+          "...hhhhhhh..",
+          "...hhhsssss.",
+          "...hhhsssss.",
+          "...hhhssess.",
+          "...hhhssess.",
+          "...hhhssssw.",
+          "...ssssssss.",
+          "....ssssss.."
+        ],
+        "sleep": [
+          "............",
+          "..s......s..",
+          "..sh.hh.hs..",
+          "..shhhhhhs..",
+          ".hhhhhhhhhh.",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..seessees..",
+          "..swssssws..",
+          "..swssssws..",
+          "...ssssss..."
+        ]
+      },
+      "mini": [
+        "..s....s..",
+        ".hhhhhhhh.",
+        ".hhhhhhhh.",
+        ".ssessess.",
+        ".ssssssss.",
+        ".sswsswss.",
+        "..ssssss.."
+      ]
+    },
+    {
+      "id": "goblin",
+      "name": "Гоблин",
+      "group": "Фэнтези",
+      "coats": [
+        {
+          "id": "lime",
+          "name": "Салатовый",
+          "colors": {
+            "skin": "#8ac24a",
+            "skinDark": "#5a8a2a",
+            "band": "#c03a3a",
+            "bandDark": "#f0d040"
+          }
+        },
+        {
+          "id": "teal",
+          "name": "Болотный",
+          "colors": {
+            "skin": "#5aa89a",
+            "skinDark": "#357a6c",
+            "band": "#3a4ac0",
+            "bandDark": "#f0f0f0"
+          }
+        }
+      ],
+      "legend": {
+        "s": "$skin",
+        "n": "$skinDark",
+        "t": "$band",
+        "y": "$bandDark",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$skin"
+      },
+      "head": {
+        "front": [
+          "............",
+          "..s......s..",
+          "..ss....ss..",
+          "..tttttttt..",
+          "..ttyttytt..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "..seessees..",
+          "..ssessess..",
+          "..sssnnsss..",
+          "..ssssssss..",
+          "...ssssss..."
+        ],
+        "back": [
+          "............",
+          "..s......s..",
+          "..ss....ss..",
+          "..tttttttt..",
+          "..ttyttytt..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "...ssssss..."
+        ],
+        "side": [
+          "............",
+          ".....s......",
+          ".....ss.....",
+          "...ttttttt..",
+          "...ttttttt..",
+          "..tssssssss.",
+          ".t.ssssssss.",
+          "...sssssees.",
+          "...sssssessn",
+          "...sssssssss",
+          "...ssssssss.",
+          "....ssssss.."
+        ],
+        "sleep": [
+          "............",
+          "..s......s..",
+          "..ss....ss..",
+          "..tttttttt..",
+          "..ttyttytt..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "..ssssssss..",
+          "..eeesseee..",
+          "..sssnnsss..",
+          "..ssssssss..",
+          "...ssssss..."
+        ]
+      },
+      "mini": [
+        "..s....s..",
+        ".tttttttt.",
+        ".tttttttt.",
+        ".ssessess.",
+        ".sssnnsss.",
+        ".ssssssss.",
+        "..ssssss.."
+      ]
+    },
+    {
+      "id": "box-bot",
+      "name": "Коробот",
+      "group": "Роботы",
+      "coats": [
+        {
+          "id": "yellow",
+          "name": "Жёлтый",
+          "colors": {
+            "metal": "#e8c040",
+            "metalDark": "#a07a1a",
+            "visor": "#262a33",
+            "led": "#7af0ff",
+            "body": "#d0a830",
+            "bodyDark": "#9a7a1c"
+          }
+        },
+        {
+          "id": "mint",
+          "name": "Мятный",
+          "colors": {
+            "metal": "#8ad8b8",
+            "metalDark": "#4a9a7c",
+            "visor": "#1c2a2a",
+            "led": "#ff7a8a",
+            "body": "#6ac0a0",
+            "bodyDark": "#3e8a70"
+          }
+        },
+        {
+          "id": "graphite",
+          "name": "Графит",
+          "colors": {
+            "metal": "#5a606c",
+            "metalDark": "#33373e",
+            "visor": "#0e1014",
+            "led": "#a8ff5a",
+            "body": "#4a5058",
+            "bodyDark": "#2c3036"
+          }
+        }
+      ],
+      "legend": {
+        "m": "$metal",
+        "d": "$metalDark",
+        "v": "$visor",
+        "l": "$led"
+      },
+      "body": {
+        "hands": "$metal",
+        "shirt": "$body",
+        "shade": "$bodyDark",
+        "pants": "$metalDark",
+        "shoes": "$metalDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "...dd..dd...",
+          "....d..d....",
+          "...mmmmmm...",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mvvvvvvm..",
+          "..mvlvvlvm..",
+          "..mvlvvlvm..",
+          "..mvvvvvvm..",
+          "..mmmmmmmm..",
+          "...mmmmmm..."
+        ],
+        "back": [
+          "............",
+          "...dd..dd...",
+          "....d..d....",
+          "...mmmmmm...",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "...mmmmmm..."
+        ],
+        "side": [
+          "............",
+          "......dd....",
+          "......d.....",
+          "....mmmmmm..",
+          "...mmmmmmmm.",
+          "...mmmmmmmm.",
+          "...mmmmvvvv.",
+          "...mmmmvvlv.",
+          "...mmmmvvvv.",
+          "...mmmmvvvv.",
+          "...mmmmmmmm.",
+          "....mmmmmm.."
+        ],
+        "sleep": [
+          "............",
+          "...dd..dd...",
+          "....d..d....",
+          "...mmmmmm...",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mvvvvvvm..",
+          "..mvvvvvvm..",
+          "..mvvvvvvm..",
+          "..mvvvvvvm..",
+          "..mmmmmmmm..",
+          "...mmmmmm..."
+        ]
+      },
+      "mini": [
+        "...d..d...",
+        "...d..d...",
+        "..mmmmmm..",
+        ".mvlvvlvm.",
+        ".mvvvvvvm.",
+        ".mmmmmmmm.",
+        "..mmmmmm.."
+      ]
+    },
+    {
+      "id": "dome-bot",
+      "name": "Купол-бот",
+      "group": "Роботы",
+      "coats": [
+        {
+          "id": "glass",
+          "name": "Стеклянный",
+          "colors": {
+            "metal": "#c8e4f0",
+            "metalDark": "#7aa8bc",
+            "visor": "#1a2a3a",
+            "led": "#ffe06a",
+            "body": "#8ab0c4",
+            "bodyDark": "#5a8094"
+          }
+        },
+        {
+          "id": "copper",
+          "name": "Медный",
+          "colors": {
+            "metal": "#d08a52",
+            "metalDark": "#8a5430",
+            "visor": "#2a1c14",
+            "led": "#6affc0",
+            "body": "#b06a3a",
+            "bodyDark": "#7a4424"
+          }
+        }
+      ],
+      "legend": {
+        "m": "$metal",
+        "v": "$visor",
+        "l": "$led",
+        "y": "$led"
+      },
+      "body": {
+        "hands": "$metalDark",
+        "shirt": "$body",
+        "shade": "$bodyDark",
+        "pants": "$bodyDark",
+        "shoes": "$metalDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "...yyyyyy...",
+          "..y......y..",
+          "...mmmmmm...",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mvvvvvvm..",
+          "..mvlvvlvm..",
+          "..mvlvvlvm..",
+          "..mvvvvvvm..",
+          "..mmmmmmmm..",
+          "...mmmmmm..."
+        ],
+        "back": [
+          "............",
+          "...yyyyyy...",
+          "..y......y..",
+          "...mmmmmm...",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "...mmmmmm..."
+        ],
+        "side": [
+          "............",
+          "....yyyyy...",
+          "............",
+          "....mmmmmm..",
+          "...mmmmmmmm.",
+          "...mmmmmmmm.",
+          "...mmmmvvvv.",
+          "...mmmmvvlv.",
+          "...mmmmvvvv.",
+          "...mmmmvvvv.",
+          "...mmmmmmmm.",
+          "....mmmmmm.."
+        ],
+        "sleep": [
+          "............",
+          "...yyyyyy...",
+          "..y......y..",
+          "...mmmmmm...",
+          "..mmmmmmmm..",
+          "..mmmmmmmm..",
+          "..mvvvvvvm..",
+          "..mvvvvvvm..",
+          "..mvvvvvvm..",
+          "..mvvvvvvm..",
+          "..mmmmmmmm..",
+          "...mmmmmm..."
+        ]
+      },
+      "mini": [
+        "..yyyyyy..",
+        "..........",
+        "..mmmmmm..",
+        ".mvlvvlvm.",
+        ".mvvvvvvm.",
+        ".mmmmmmmm.",
+        "..mmmmmm.."
+      ]
+    },
+    {
+      "id": "cyclops",
+      "name": "Циклоп",
+      "group": "Пришельцы",
+      "coats": [
+        {
+          "id": "purple",
+          "name": "Сиреневый",
+          "colors": {
+            "skin": "#a37ad8",
+            "skinDark": "#6a4a9a",
+            "suit": "#3a3f5a",
+            "suitDark": "#262a3e"
+          }
+        },
+        {
+          "id": "orange",
+          "name": "Оранжевый",
+          "colors": {
+            "skin": "#f0954a",
+            "skinDark": "#b0602a",
+            "suit": "#2a4a5a",
+            "suitDark": "#1a323e"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$skin",
+        "d": "$skinDark",
+        "e": "#1b1624",
+        "w": "#ffffff"
+      },
+      "body": {
+        "hands": "$skin",
+        "shirt": "$suit",
+        "shade": "$suitDark",
+        "pants": "$suitDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "...dd..dd...",
+          "....d..d....",
+          "....d..d....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffwwwwff..",
+          "..ffweewff..",
+          "..ffweewff..",
+          "..ffwwwwff..",
+          "..ffffffff..",
+          "....ffff...."
+        ],
+        "back": [
+          "............",
+          "...dd..dd...",
+          "....d..d....",
+          "....d..d....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "....ffff...."
+        ],
+        "side": [
+          "............",
+          "......dd....",
+          "......d.....",
+          "......d.....",
+          "....ffffff..",
+          "...ffffffff.",
+          "...fffffwwf.",
+          "...fffffwef.",
+          "...fffffwef.",
+          "...ffffffff.",
+          "...ffffffff.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "...dd..dd...",
+          "....d..d....",
+          "....d..d....",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffwwwwff..",
+          "..ffwffwff..",
+          "..ffeeeeff..",
+          "..ffwwwwff..",
+          "..ffffffff..",
+          "....ffff...."
+        ]
+      },
+      "mini": [
+        "...d..d...",
+        "...d..d...",
+        "..ffffff..",
+        ".fffewfff.",
+        ".ffffffff.",
+        ".ffffffff.",
+        "..ffffff.."
+      ]
+    },
+    {
+      "id": "squid",
+      "name": "Кальмар",
+      "group": "Пришельцы",
+      "coats": [
+        {
+          "id": "pink",
+          "name": "Розовый",
+          "colors": {
+            "skin": "#e87ab0",
+            "skinDark": "#a8487a",
+            "suit": "#4a4a6a",
+            "suitDark": "#32324a"
+          }
+        },
+        {
+          "id": "teal",
+          "name": "Бирюзовый",
+          "colors": {
+            "skin": "#5ac8c0",
+            "skinDark": "#2e8a84",
+            "suit": "#5a3a6a",
+            "suitDark": "#3e284a"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$skin",
+        "e": "#ffffff",
+        "k": "$skinDark"
+      },
+      "body": {
+        "hands": "$skin",
+        "shirt": "$suit",
+        "shade": "$suitDark",
+        "pants": "$skin",
+        "shoes": "$skinDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feeffeef..",
+          "..ffeffeff..",
+          "..ffffffff..",
+          "..fffkkfff..",
+          "...ffffff..."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeef.",
+          "...fffffeff.",
+          "...ffffffff.",
+          "...ffffffkf.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..eeeffeee..",
+          "..ffffffff..",
+          "..fffkkfff..",
+          "...ffffff..."
+        ]
+      },
+      "mini": [
+        "..........",
+        "..........",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".ffffffff.",
+        ".fffkkfff.",
+        "..ffffff.."
+      ]
+    },
+    {
+      "id": "ghost",
+      "name": "Привидение",
+      "group": "Духи и нежить",
+      "coats": [
+        {
+          "id": "white",
+          "name": "Белое",
+          "colors": {
+            "sheet": "#eef0f6",
+            "sheetDark": "#c4c8d6"
+          }
+        },
+        {
+          "id": "mint",
+          "name": "Мятное",
+          "colors": {
+            "sheet": "#cdf2e4",
+            "sheetDark": "#9ccab8"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$sheet",
+        "e": "#2a2433",
+        "k": "#2a2433"
+      },
+      "body": {
+        "hands": "$sheet",
+        "shirt": "$sheet",
+        "shade": "$sheetDark",
+        "pants": "$sheet",
+        "shoes": "$sheetDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feeffeef..",
+          "..ffeffeff..",
+          "..ffffffff..",
+          "..fffkkfff..",
+          "...ffffff..."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeef.",
+          "...fffffeff.",
+          "...ffffffff.",
+          "...ffffffkf.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..eeeffeee..",
+          "..ffffffff..",
+          "..fffkkfff..",
+          "...ffffff..."
+        ]
+      },
+      "mini": [
+        "..........",
+        "..........",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".ffffffff.",
+        ".fffkkfff.",
+        "..ffffff.."
+      ]
+    },
+    {
+      "id": "zombie",
+      "name": "Зомби",
+      "group": "Духи и нежить",
+      "coats": [
+        {
+          "id": "green",
+          "name": "Зеленоватый",
+          "colors": {
+            "skin": "#9ab88a",
+            "skinDark": "#6a8a5a",
+            "hairc": "#3a3226",
+            "rag": "#6a6a7a",
+            "ragDark": "#4a4a58"
+          }
+        }
+      ],
+      "legend": {
+        "s": "$skin",
+        "h": "$hairc",
+        "n": "$skinDark",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$skin",
+        "shirt": "$rag",
+        "shade": "$ragDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "...h.hh.h...",
+          "...hhhhhh...",
+          ".hhhhhhhhhh.",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hsessesh..",
+          "..ssessess..",
+          "..sssnnsss..",
+          "..ssssssss..",
+          "...ssssss..."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "...ssssss..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "....h..h....",
+          "...hhhhhhh..",
+          "...hhhhhhh..",
+          "...hhhsssss.",
+          "...hhhsssss.",
+          "...hhhssess.",
+          "...hhhssessn",
+          "...hhhssssss",
+          "...ssssssss.",
+          "....ssssss.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "...h.hh.h...",
+          "...hhhhhh...",
+          ".hhhhhhhhhh.",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..seessees..",
+          "..sssnnsss..",
+          "..ssssssss..",
+          "...ssssss..."
+        ]
+      },
+      "mini": [
+        "..........",
+        ".hhhhhhhh.",
+        ".hhhhhhhh.",
+        ".ssessess.",
+        ".sssnnsss.",
+        ".ssssssss.",
+        "..ssssss.."
+      ]
+    },
+    {
+      "id": "vampire",
+      "name": "Вампир",
+      "group": "Духи и нежить",
+      "coats": [
+        {
+          "id": "classic",
+          "name": "Классика",
+          "colors": {
+            "skin": "#e8e4ec",
+            "hairc": "#1c1a22",
+            "cape": "#9a1e2a",
+            "capeDark": "#5a1018",
+            "suit": "#26222c",
+            "suitDark": "#16141a"
+          }
+        },
+        {
+          "id": "violet",
+          "name": "Фиалковый",
+          "colors": {
+            "skin": "#ece4f0",
+            "hairc": "#2a1c3a",
+            "cape": "#5a2a8a",
+            "capeDark": "#36184e",
+            "suit": "#22202a",
+            "suitDark": "#141218"
+          }
+        }
+      ],
+      "legend": {
+        "s": "$skin",
+        "h": "$hairc",
+        "w": "#ffffff",
+        "r": "$cape",
+        "R": "$capeDark",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$skin",
+        "shirt": "$suit",
+        "shade": "$suitDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "...hhhhhh...",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hssssssh..",
+          "..hsessesh..",
+          "..ssessess..",
+          "..swssssws..",
+          "..swssssws..",
+          "...ssssss..."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "...ssssss..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "...hhhhhhh..",
+          "...hhhhhhh..",
+          "...hhhsssss.",
+          "...hhhsssss.",
+          "...hhhssess.",
+          "...hhhssess.",
+          "...hhhssssw.",
+          "...ssssssss.",
+          "....ssssss.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "...hhhhhh...",
+          "..hhhhhhhh..",
+          "..hhhhhhhh..",
+          "..hssssssh..",
+          "..hssssssh..",
+          "..seessees..",
+          "..swssssws..",
+          "..swssssws..",
+          "...ssssss..."
+        ]
+      },
+      "mini": [
+        "..........",
+        ".hhhhhhhh.",
+        ".hhhhhhhh.",
+        ".ssessess.",
+        ".ssssssss.",
+        ".sswsswss.",
+        "..ssssss.."
+      ],
+      "tail": {
+        "back": {
+          "x": 3,
+          "y": 12,
+          "rows": [
+            ".rrrrrrrr.",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "rrrrrrrrrr",
+            "RrrrrrrrrR",
+            "RRRRRRRRRR"
+          ]
+        },
+        "side": {
+          "x": 1,
+          "y": 12,
+          "rows": [
+            "rr.",
+            "rrr",
+            "rrr",
+            "rrr",
+            "rrr",
+            "Rrr",
+            "RRr"
+          ]
+        },
+        "front": {
+          "x": 2,
+          "y": 12,
+          "rows": [
+            "r",
+            "r",
+            "r",
+            "r",
+            "R",
+            "R"
+          ]
+        }
+      }
+    },
+    {
+      "id": "mummy",
+      "name": "Мумия",
+      "group": "Духи и нежить",
+      "coats": [
+        {
+          "id": "linen",
+          "name": "Льняная",
+          "colors": {
+            "wrap": "#e8dcc0",
+            "wrapDark": "#b8a888"
+          }
+        },
+        {
+          "id": "old",
+          "name": "Древняя",
+          "colors": {
+            "wrap": "#c8b48a",
+            "wrapDark": "#94805a"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$wrap",
+        "d": "$wrapDark",
+        "e": "#e8c040"
+      },
+      "body": {
+        "hands": "$wrap",
+        "shirt": "$wrap",
+        "shade": "$wrapDark",
+        "pants": "$wrap",
+        "shoes": "$wrapDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dfeffefd..",
+          "..ffeffeff..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "back": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "....ffffff..",
+          "...fddfffff.",
+          "...ffffffff.",
+          "...fddffeff.",
+          "...fffffeff.",
+          "...fddfffff.",
+          "...ffffffff.",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "............",
+          "............",
+          "............",
+          "...ffddff...",
+          "..dffffffd..",
+          "..ffffffff..",
+          "..dffffffd..",
+          "..feeffeef..",
+          "..dffffffd..",
+          "..ffffffff..",
+          "...ffffff..."
+        ]
+      },
+      "mini": [
+        "..........",
+        "..........",
+        "..ffdfff..",
+        ".dfeffefd.",
+        ".ffffffff.",
+        ".ffffffff.",
+        "..ffffff.."
+      ]
+    },
+    {
+      "id": "dragon",
+      "name": "Дракон",
+      "group": "Мифические",
+      "coats": [
+        {
+          "id": "red",
+          "name": "Огненный",
+          "colors": {
+            "fur": "#c8402e",
+            "furDark": "#7a2218",
+            "belly": "#f0c060",
+            "wing": "#e06a4a",
+            "wingDark": "#8a2e20"
+          }
+        },
+        {
+          "id": "emerald",
+          "name": "Изумрудный",
+          "colors": {
+            "fur": "#3a9a5a",
+            "furDark": "#22603a",
+            "belly": "#d8e890",
+            "wing": "#5ac07a",
+            "wingDark": "#2a7a48"
+          }
+        },
+        {
+          "id": "night",
+          "name": "Ночной",
+          "colors": {
+            "fur": "#3a3a5a",
+            "furDark": "#1e1e34",
+            "belly": "#9aa0d0",
+            "wing": "#5a5a8a",
+            "wingDark": "#2e2e50"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "n": "@ink",
+        "a": "$wing",
+        "A": "$wingDark",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          ".d....d...d.",
+          ".d...dd...d.",
+          "..ddddd.dd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffeffeff..",
+          "..ffeffeff..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "...wwwwww..."
+        ],
+        "back": [
+          "............",
+          ".d....d...d.",
+          ".d...dd...d.",
+          "..ddddd.dd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "...ffffff..."
+        ],
+        "side": [
+          "............",
+          "...d........",
+          "....dd......",
+          "....ddd.....",
+          "....ffffff..",
+          "...ffffffff.",
+          "...ffffffff.",
+          "...fffffeff.",
+          "...fffffewwn",
+          "...ffffffwww",
+          "...ffffffwww",
+          "....ffffff.."
+        ],
+        "sleep": [
+          "............",
+          ".d....d...d.",
+          ".d...dd...d.",
+          "..ddddd.dd..",
+          "...ffffff...",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..ffffffff..",
+          "..feeffeef..",
+          "..fwwnnwwf..",
+          "..fwwwwwwf..",
+          "...wwwwww..."
+        ]
+      },
+      "mini": [
+        "..d..d.d..",
+        "..d.dd.d..",
+        "..ffffff..",
+        ".ffeffeff.",
+        ".fffnnfff.",
+        ".ffwwwwff.",
+        "..ffffff.."
+      ],
+      "tail": {
+        "back": {
+          "x": 0,
+          "y": 12,
+          "rows": [
+            "aa..........aa",
+            "aaa........aaa",
+            "aAaa......aaAa",
+            ".aAa......aAa.",
+            "..aa......aa.."
+          ]
+        },
+        "side": {
+          "x": 0,
+          "y": 13,
+          "rows": [
+            "aaa.",
+            "aAaa",
+            ".aAa",
+            "..aa"
+          ]
+        },
+        "front": {
+          "x": 0,
+          "y": 13,
+          "rows": [
+            "a",
+            "a",
+            "A"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unicorn",
+      "name": "Единорог",
+      "group": "Мифические",
+      "coats": [
+        {
+          "id": "white",
+          "name": "Белый",
+          "colors": {
+            "fur": "#f6f2f6",
+            "furDark": "#c8c0d0",
+            "belly": "#ffffff",
+            "mane": "#c88ae0",
+            "horn": "#f0d060"
+          }
+        },
+        {
+          "id": "night",
+          "name": "Ночной",
+          "colors": {
+            "fur": "#4a4a6a",
+            "furDark": "#2c2c44",
+            "belly": "#8a8ab0",
+            "mane": "#7ae0f0",
+            "horn": "#f0f0ff"
+          }
+        }
+      ],
+      "legend": {
+        "f": "$fur",
+        "d": "$furDark",
+        "w": "$belly",
+        "p": "#e89aa8",
+        "n": "@ink",
+        "m": "$mane",
+        "y": "$horn",
+        "e": "@eye"
+      },
+      "body": {
+        "hands": "$fur",
+        "shoes": "$furDark"
+      },
+      "head": {
+        "front": [
+          "............",
+          "..d..y...d..",
+          ".mdpmyympdm.",
+          "mmddmyymddmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffeffeffmm",
+          "mmffeffeffmm",
+          "mmffwnnwffmm",
+          "mmffwwwwffmm",
+          "mm.ffffff.mm"
+        ],
+        "back": [
+          "............",
+          "..d......d..",
+          ".mddmmmmddm.",
+          "mmddmmmmddmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mm.ffffff.mm"
+        ],
+        "side": [
+          "............",
+          ".....d....y.",
+          ".....dd...y.",
+          ".mmmmdpm.y..",
+          ".mm.ffffff..",
+          ".mmffffffff.",
+          ".mmffffffff.",
+          ".mmfffffeff.",
+          ".mmfffffewwn",
+          ".mmffffffwww",
+          ".mmffffffwww",
+          ".mm.ffffff.."
+        ],
+        "sleep": [
+          "............",
+          "..d..y...d..",
+          ".mdpmyympdm.",
+          "mmddmyymddmm",
+          "mm.ffffff.mm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmffffffffmm",
+          "mmfeeffeefmm",
+          "mmffwnnwffmm",
+          "mmffwwwwffmm",
+          "mm.ffffff.mm"
+        ]
+      },
+      "mini": [
+        "..d.yy.d..",
+        "mmdmmmmdmm",
+        "m.ffffff.m",
+        "mffeffeffm",
+        "mfffnnfffm",
+        "mffwwwwffm",
+        "m.ffffff.m"
+      ],
+      "tail": {
+        "side": {
+          "x": 0,
+          "y": 13,
+          "rows": [
+            ".mm",
+            "mm.",
+            "m..",
+            "mm.",
+            ".m."
+          ]
+        },
+        "back": {
+          "x": 6,
+          "y": 18,
+          "rows": [
+            "mmmm",
+            ".mm.",
+            ".mm.",
+            "..m."
+          ]
+        },
+        "front": {
+          "x": 13,
+          "y": 15,
+          "rows": [
+            "m",
+            "m"
+          ]
+        }
+      }
+    }
+  ]
+}
