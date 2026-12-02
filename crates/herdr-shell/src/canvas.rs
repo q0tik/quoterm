@@ -1048,6 +1048,10 @@ impl CanvasStore {
         if self.is_screen(id) {
             let mut partial = false;
             self.with_screen(id, |screen, width, height| {
+                // Before its first size nothing can be known to lie under it.
+                if width == 0 || height == 0 {
+                    return;
+                }
                 if rect[0] <= 0.
                     && rect[1] <= 0.
                     && rect[0] + rect[2] >= width as f32
@@ -2697,6 +2701,87 @@ mod tests {
         )
         .unwrap();
         assert_eq!(draws(&s, id), 3);
+        // Nor does a clearRect: at 0×0 any rectangle looks like all of it.
+        s.apply(&[op::CLEAR_RECT as f64, id as f64, 0., 0., 10., 10.], &[])
+            .unwrap();
+        assert_eq!(draws(&s, id), 3);
+    }
+
+    /// What the kept pictures of `s` really take, counted from the pictures.
+    fn kept(s: &CanvasStore) -> u64 {
+        s.canvases
+            .borrow()
+            .values()
+            .map(|c| match &c.surface {
+                Surface::Memory(m) => {
+                    let size = |p: &Rc<Picture>| {
+                        let image = &p.image;
+                        (image.size(0).width.0 * image.size(0).height.0 * 4) as u64
+                    };
+                    m.picture.iter().map(|(_, p)| size(p)).sum::<u64>()
+                        + m.parts.values().map(size).sum::<u64>()
+                }
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// The count of kept pictures follows a sheet that is drawn on (its old
+    /// parts and its old whole picture go) and one that is resized past what
+    /// is left (every kept picture goes).
+    #[test]
+    fn the_count_follows_redrawn_and_resized_sheets() {
+        let s = CanvasStore {
+            limit: 4 * 1024 * 1024,
+            ..CanvasStore::default()
+        };
+        let id = s.create(0, 0, true).unwrap();
+        sized(&s, id, 256, 256);
+        let sheet = s.create(256, 256, false).unwrap();
+        let paint = |color: f64| {
+            s.apply(
+                &[
+                    op::FILL_RECT as f64,
+                    sheet as f64,
+                    0.,
+                    0.,
+                    256.,
+                    256.,
+                    color,
+                    1.,
+                    0.,
+                ],
+                &[],
+            )
+            .unwrap();
+        };
+        let show = || {
+            let mut ops = image_op(id, sheet, [0., 0., 256., 256.], [0., 0., 32., 32.], 1.);
+            ops.extend(image_op(
+                id,
+                sheet,
+                [16., 16., 16., 16.],
+                [40., 0., 16., 16.],
+                1.,
+            ));
+            s.apply(&ops, &[]).unwrap();
+        };
+        paint(RED);
+        show();
+        let one = 256 * 256 * 4 + 16 * 16 * 4;
+        assert_eq!((s.cached.get(), kept(&s)), (one, one));
+        // Drawn on: the next frame's parts and whole replace the old ones.
+        for color in [BLUE, RED, BLUE] {
+            paint(color);
+            show();
+            assert_eq!((s.cached.get(), kept(&s)), (one, one), "redrawn in {color}");
+        }
+        // Grown so that it fits only without the kept pictures: they go.
+        s.apply(&[op::SIZE as f64, sheet as f64, 1024., 1000.], &[])
+            .unwrap();
+        assert_eq!(s.bytes.get(), 1024 * 1000 * 4);
+        assert_eq!((s.cached.get(), kept(&s)), (0, 0));
+        assert!(s.bytes.get() + s.cached.get() <= s.limit);
     }
 
     /// The pictures kept for the GPU (whole and parts) count with the canvases
@@ -2728,24 +2813,6 @@ mod tests {
             )
             .unwrap();
         }
-        // What the kept pictures really take, counted from them.
-        let kept = |s: &CanvasStore| -> u64 {
-            s.canvases
-                .borrow()
-                .values()
-                .map(|c| match &c.surface {
-                    Surface::Memory(m) => {
-                        let size = |p: &Rc<Picture>| {
-                            let image = &p.image;
-                            (image.size(0).width.0 * image.size(0).height.0 * 4) as u64
-                        };
-                        m.picture.iter().map(|(_, p)| size(p)).sum::<u64>()
-                            + m.parts.values().map(size).sum::<u64>()
-                    }
-                    _ => 0,
-                })
-                .sum()
-        };
         // 40 frames of a camera scrolling a pixel at a time over 16×16 tiles of every sheet.
         for frame in 0..40 {
             let mut ops = vec![
