@@ -1733,12 +1733,18 @@ All of it is in `herdr.d.ts`. In short:
 - A window `in` a block: `in: "tab"` (the block showing the tab's
   terminals: the app's center) or a block's id. It is drawn in place of
   what that block shows, as big as the block, and stays there: nothing
-  drags it, its presses are its own. It takes the keyboard when it opens
-  (focus your own handle in `init` to get the keys) and gives it back to
-  the pane when it closes; Esc is the mod's to close it with
+  drags it, its presses are its own. It has the keyboard while it's open,
+  as a dialog does (focus your own handle in `init` to get the keys): a
+  split, `pane.go` or an agent's new pane move the focused pane under it,
+  never the keys, and the close keys (Cmd-W, Cmd-Shift-W) close it, not the
+  tab or pane under it. `pane.focus` and `agent.focus` / `next` / `prev` /
+  `select` show a pane: they close it first. Closed, the keyboard goes back
+  to the pane. Esc is the mod's to close it with
   (`closeOverlay(props().overlay)`). The block's own content (the
-  terminals) stays as it was under it. `in: "tab"` closes when another tab
-  is shown. With the block not on screen it covers the whole window.
+  terminals) stays as it was under it, unseen: a done agent there stays
+  unread. One window per block: another `in` the same block replaces it.
+  `in: "tab"` closes when another tab is shown. With the block not on
+  screen it covers the whole window.
   `openOverlay({ mod: "my-board", kind: "window", key: "board", in: "tab" })`.
   A window can hold a layout, terminals too: a terminal keeps its presses
   (selecting text), so give it a mod block to drag by, a title bar:

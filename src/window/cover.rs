@@ -13,16 +13,76 @@ use super::*;
 /// `in`'s word for the block showing the tab's terminals.
 pub const TAB: &str = "tab";
 
+/// Whether `in: cover` names block `n`: its id, or `"tab"` for the block showing the tab.
+fn in_block(cover: Option<&str>, n: &Node) -> bool {
+    cover.is_some_and(|b| b == n.id || (b == TAB && matches!(n.content(), Some(Content::Context { .. }))))
+}
+
 impl AppWindow {
-    /// The window drawn in block `n` now: the last one opened in it.
+    /// The window drawn in block `n` now (one per block: opening another replaces it).
     pub(super) fn cover_of(&self, n: &Node) -> Option<&Overlay> {
-        let tab = matches!(n.content(), Some(Content::Context { .. }));
-        self.overlays.iter().rev().find(|o| o.cover.as_deref().is_some_and(|b| b == n.id || (b == TAB && tab)))
+        self.overlays.iter().rev().find(|o| in_block(o.cover.as_deref(), n))
     }
 
     /// The window in a block opened last, which has the keyboard when no dialog does.
     pub(super) fn top_cover(&self) -> Option<&Overlay> {
         self.overlays.iter().rev().find(|o| o.cover.is_some())
+    }
+
+    /// What has the keyboard instead of the panes: the top dialog, else the
+    /// window in a block opened last. While one is open, nothing that moves the
+    /// focused pane (a split, `pane.go`, an agent's new pane) takes the keys
+    /// to a pane, and the close keys close it, not what's under it.
+    pub(super) fn key_holder(&self) -> Option<&Overlay> {
+        self.overlays.iter().rev().find(|o| o.kind.modal_keys()).or_else(|| self.top_cover())
+    }
+
+    /// The block of the layout a window `in` names, when on screen.
+    pub(super) fn cover_block(&self, cover: &str) -> Option<&Node> {
+        self.chrome.visible_blocks().into_iter().find(|n| in_block(Some(cover), n))
+    }
+
+    /// What windows in blocks hide: the blocks they're drawn in, and true when
+    /// one has no block on screen and so covers the whole window. Hidden
+    /// terminals aren't looked at (done stays unread) and can't get the keys.
+    pub(super) fn hidden_by_covers(&self) -> (HashSet<String>, bool) {
+        let mut blocks = HashSet::new();
+        for b in self.overlays.iter().filter_map(|o| o.cover.as_deref()) {
+            match self.cover_block(b) {
+                Some(n) => blocks.insert(n.id.clone()),
+                None => return (blocks, true),
+            };
+        }
+        (blocks, false)
+    }
+
+    /// One window per block: the ones already in the block `cover` names go.
+    pub(super) fn replace_cover(&mut self, cover: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let block = self.cover_block(cover).map(|n| n.id.clone());
+        let same = |b: &str| b == cover || block.as_deref().is_some_and(|id| self.cover_block(b).is_some_and(|n| n.id == id));
+        let gone: Vec<String> = self.overlays.iter().filter(|o| o.cover.as_deref().is_some_and(same)).map(|o| o.id.clone()).collect();
+        for id in gone {
+            self.remove_overlay(&id, window, cx);
+        }
+    }
+
+    /// `pane.focus` and the agent commands show a pane: the windows hiding the
+    /// tab (or the block `target`) close first, so the pane is seen with the keys.
+    pub(super) fn uncover(&mut self, target: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let gone: Vec<String> = self
+            .overlays
+            .iter()
+            .filter(|o| {
+                o.cover.as_deref().is_some_and(|b| match self.cover_block(b) {
+                    None => true,
+                    Some(n) => matches!(n.content(), Some(Content::Context { .. })) || Some(n.id.as_str()) == target,
+                })
+            })
+            .map(|o| o.id.clone())
+            .collect();
+        for id in gone {
+            self.close_overlay(&id, window, cx);
+        }
     }
 
     /// A window in a block: as big as the block, with a pane's corners unless `frame: "none"`.
