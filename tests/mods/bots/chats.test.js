@@ -460,3 +460,90 @@ test("a codex or agy bot's chat says its steps are in its terminal, and reads no
   assert.ok(note && texts(note).some((x) => x.includes("in its terminal")));
   assert.equal(host.execs.filter(([c]) => c === "grep").length, 0);
 });
+
+/** The pictures drawn in a node: image() paths. */
+function images(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  if (node.kind === "image") out.push(node.args[0]);
+  for (const a of node.args ?? []) if (a && typeof a === "object") images(a, out);
+  for (const [, args] of node.calls ?? []) for (const a of args.flat()) if (a && typeof a === "object") images(a, out);
+  return out;
+}
+
+test("the bot's avatar shows in the chat as in the sidebar: its tabs, its head, its letters and a new chat's first screen", async () => {
+  const bf = await import("../../../defaults/mods/bots/lib/botfiles.js");
+  const root = join(host.home, "bots");
+  mkdirSync(join(root, "cto"), { recursive: true });
+  writeFileSync(join(root, "cto/bot.md"), "---\nname: CTO\ncommand: claude\n---\nYou are the CTO.\n");
+  writeFileSync(join(root, "cto/avatar.png"), "png");
+  bf.resetRoot(root);
+  try {
+    const { tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }, { bot: "cto", thread: null, draft: "new-1" }], active: "cto#th9" });
+    let t = tree();
+    const face = images(byId(t, "chat-head"))[0];
+    assert.match(face ?? "", /^\.bots\/avatars\/cto-\d+-3\.png$/, "the head draws the avatar");
+    assert.deepEqual(images(byId(t, "chat-tab-cto#th9")), [face], "the chat's tab");
+    assert.deepEqual(images(byId(t, "chat-tab-cto#new-1")), [face], "a new chat's tab");
+    assert.deepEqual(images(byId(t, "chat-letter-m2")), [face], "the bot's letter");
+    assert.ok(!texts(byId(t, "chat-head")).includes("C"), "no initials beside it");
+    // The same copy the sidebar draws.
+    const sidebar = new Map();
+    await bf.refreshAvatars(sidebar, await bf.listFolders(root));
+    assert.equal(sidebar.get("cto").path, face);
+
+    host.shared[model.KEY_TABS] = { tabs: [{ bot: "cto", thread: null, draft: "new-1" }], active: "cto#new-1" };
+    t = tree();
+    assert.deepEqual(images(byId(t, "chat-empty")), [face], "a new chat's first screen");
+  } finally {
+    bf.resetRoot();
+  }
+});
+
+test("a bot without a picture keeps its initials in the chat", async () => {
+  const { tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  const t = tree();
+  assert.deepEqual(images(t), []);
+  assert.ok(texts(byId(t, "chat-head")).includes("CT"), texts(byId(t, "chat-head")).join("|"));
+});
+
+// The owner's ask, the bot's agent answering by mail, then saying on its screen what it did
+// (and, typed the same letter again, that it already answered): only the letter is the bot's answer.
+const NOISY = [
+  line({ type: "assistant", uuid: "n1", timestamp: new Date(NOW - 290000).toISOString(), message: { content: [{ type: "tool_use", id: "y1", name: "Bash", input: { command: "qc mail ls --thread th9" } }] } }),
+  line({ type: "user", uuid: "n2", timestamp: new Date(NOW - 289000).toISOString(), message: { content: [{ type: "tool_result", tool_use_id: "y1" }] } }),
+  line({ type: "assistant", uuid: "n3", timestamp: new Date(NOW - 121000).toISOString(), message: { content: [{ type: "tool_use", id: "y2", name: "Bash", input: { command: "qc mail reply m1 \"**4**\"" } }] } }),
+  line({ type: "assistant", uuid: "n4", timestamp: new Date(NOW - 119000).toISOString(), message: { content: [{ type: "text", text: "4, answered in thread th9 (message m2, delivered)." }] } }),
+  line({ type: "user", uuid: "n5", timestamp: new Date(NOW - 118000).toISOString(), message: { content: '<qc mail="m1" from="owner" thread="th9">What is 2+2?</qc>' } }),
+  line({ type: "assistant", uuid: "n6", timestamp: new Date(NOW - 116000).toISOString(), message: { content: [{ type: "text", text: "I already answered m1 (m2); this one came again." }] } }),
+].join("\n");
+
+test("what the agent wrote on its screen is no bubble: it folds behind the turn's bar, and unfolds on a click", async () => {
+  const feed = model.feedOf(model.lettersOf(MAIL_TH9, "bot:cto#th9", "th9"), model.parseTranscript(NOISY));
+  assert.deepEqual(feed.map((i) => i.type), ["letter", "steps", "letter", "steps"]);
+  assert.equal(model.runTitle(feed[3]), "Worked for 4s", "from the bot's letter to its last word");
+  assert.equal(model.runTitle(feed[3], true), "Working…");
+  assert.equal(model.duration(185000), "3m 5s");
+
+  const dir = join(host.home, ".claude", "projects", model.projectDir(CTO.dir));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "s1.jsonl"), `${NOISY}\n`);
+  const { cx, tree } = await windowOn({ tabs: [{ bot: "cto", thread: "th9" }], active: "cto#th9" });
+  let t = tree();
+  const said = (w) => w.includes("answered in thread th9") || w.includes("came again");
+  assert.ok(!texts(t).some(said), `folded: ${texts(t).join("|")}`);
+  const markdown = (n, out = []) => {
+    if (!n || typeof n !== "object") return out;
+    if (n.kind === "TextView") out.push(n.args[1]);
+    for (const [, args] of n.calls ?? []) for (const a of args.flat()) markdown(a, out);
+    return out;
+  };
+  assert.deepEqual(markdown(byId(t, "chat-letter-m2")), ["**4**"], "the bot's bubble is its letter only");
+  const key = model.runKey(feed[3]);
+  const head = byId(t, `chat-steps-${key}-head`);
+  assert.ok(head && texts(head).includes("Worked for 4s"), texts(head ?? {}).join("|"));
+  head.handlers.on_click({}, cx);
+  t = tree();
+  const list = byId(t, `chat-steps-${key}-list`);
+  assert.ok(list && texts(list).some(said), texts(list ?? {}).join("|"));
+  assert.ok(!texts(byId(t, "chat-letter-m2")).some(said), "never in the bot's letter");
+});

@@ -10,11 +10,11 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState, TextView } from "gpui-base";
 import { agents, checking, closeOverlay, nextCommand, openOverlay, pickFiles, run, setShared, shared, terminals, theme, window as appWindow } from "herdr";
-import { botsRoot, initials, readBot, tint } from "../lib/botfiles.js";
+import { botsRoot, initials, listFolders, readBot, refreshAvatars, tint } from "../lib/botfiles.js";
 import * as core from "./core.js";
 import {
   KEY_TABS, NOTICE, OWNER, WORDS, ICONS, callLabel, category, chatsOf, feedOf, isImage, lettersOf, markOf, noticeOf, parseInto,
-  readPlan, runKey, runSentence, sentDraft, splitAttachments, tabKey, tabsOf, transcriptState, typedOf, unreadIds, wholeLines,
+  readPlan, runKey, runTitle, sentDraft, splitAttachments, tabKey, tabsOf, transcriptState, typedOf, unreadIds, wholeLines,
   withAttachments, withChat, withDraft, withoutTab, withTyped, workingFor,
 } from "./model.js";
 
@@ -27,6 +27,8 @@ const TICK_MS = 250;
 const TRANSPARENT = "#00000000";
 /** The longest wait between looks for a chat's transcript while none is found. */
 const SEARCH_MAX_MS = 60_000;
+/** How often the bots' avatars are looked at again (a new picture shows within this). */
+const AVATARS_MS = 30_000;
 
 /** Whether the chat shows the bot's agent's steps: Claude Code's transcript is read; other
  *  agents' steps are in their terminal. */
@@ -69,6 +71,9 @@ export class ChatWindow {
     this.chat = new Map();
     // The bots' files (their cwd), read once.
     this.botFiles = new Map();
+    // The bots' avatars, as the sidebar draws them: bot id → { key, path } (refreshAvatars).
+    this.avatars = new Map();
+    this.avatarsAt = 0;
     // The tab the composer shows; each tab's unsent text and files are kept in its tab (KEY_TABS).
     this.shownKey = null;
     this.typedDirty = false;
@@ -117,7 +122,7 @@ export class ChatWindow {
     if (c === "chats-send") return this.submit(cx);
     if (c === "chats-stop") return this.stop(cx);
     if (c === "chats-steps") {
-      const runs = this.feed().filter((i) => i.type === "steps" && i.calls.length);
+      const runs = this.feed().filter((i) => i.type === "steps");
       const open = !runs.every((r) => this.isOpen(r));
       for (const r of runs) this.runs.set(runKey(r), open);
       return null;
@@ -206,6 +211,7 @@ export class ChatWindow {
       if (r.bots) this.bots = r.bots;
       if (r.titles) this.titles = r.titles;
       this.error = r.error ?? null;
+      if (Date.now() - this.avatarsAt >= AVATARS_MS) await this.readAvatars();
       const tab = this.active();
       const chat = this.chatOf(tab);
       if (chat) await this.readChat(tab, chat);
@@ -214,6 +220,12 @@ export class ChatWindow {
     }
     if (first) this.toBottom();
     cx.notify();
+  }
+
+  async readAvatars() {
+    this.avatarsAt = Date.now();
+    const folders = await botsRoot().then((root) => listFolders(root)).catch(() => []);
+    await refreshAvatars(this.avatars, folders);
   }
 
   async readChat(tab, chat) {
@@ -426,7 +438,10 @@ export class ChatWindow {
 
   // ------------------------------------------------------------ drawing
 
+  /** The bot's face: its avatar (the sidebar's picture), else its initials on its color. */
   face(t, botId, size) {
+    const asset = this.avatars.get(botId)?.path;
+    if (asset) return image(asset).size(size).flex_none().rounded(size / 2);
     const bot = this.botOf(botId);
     return div().size(size).flex_none().rounded(size / 2).bg(tint(t, botId)).flex().items_center().justify_center()
       .text_size(Math.max(8, Math.round(size * 0.42))).font_semibold().text_color(t.background).child(initials(bot?.name || botId).slice(0, size < 20 ? 1 : 2));
@@ -548,23 +563,22 @@ export class ChatWindow {
       .when(files.length > 0, (el) => el.child(this.attachmentsOf(t, files, `${id}-files`)));
   }
 
+  /** A run of the agent's work, folded under its header (Orca's tool-run row): its calls, then
+   *  what it wrote on its screen. Never a bubble: the bot's answer is its letter. */
   steps(t, r) {
     const key = runKey(r);
     const id = `chat-steps-${key}`;
-    if (!r.calls.length) {
-      return v_flex().id(id).w_full().py(2).gap(2).children(r.notes.map((n, i) => div().id(`${id}-note-${i}`).text_size(12.5).line_height("18px")
-        .text_color(t.muted).child(TextView.markdown(`${id}-note-${i}-text`, n.text).raw_html(false).selectable(true))));
-    }
     const open = this.isOpen(r);
-    const pending = r.live && r.calls.some((c) => !c.done);
+    const pending = r.live && (r.calls.some((c) => !c.done) || !r.calls.length);
     const failed = r.calls.filter((c) => c.error).length;
+    const glyph = r.calls.length ? ICONS[category(r.calls[0].name)] ?? "wrench" : "message-square";
     const head = control(h_flex().id(`${id}-head`).h(26).gap(7).px(4).rounded(6).items_center().cursor_pointer()
       .hover((x) => x.bg(t.hover))
       .on_click((_e, cx) => { this.runs.set(key, !open); cx.notify(); })
       .child(svg(ICON(`chevron-${open ? "down" : "right"}`)).size(11).flex_none().text_color(t.dim))
       .child(pending ? svg(ICON("spinner")).size(12).flex_none().text_color(t.working).spin(900)
-        : svg(ICON(ICONS[category(r.calls[0].name)] ?? "wrench")).size(12).flex_none().text_color(t.dim))
-      .child(div().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(runSentence(r.calls, pending)))
+        : svg(ICON(glyph)).size(12).flex_none().text_color(t.dim))
+      .child(div().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(runTitle(r, pending)))
       .when(failed > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.blocked).child(`${failed} failed`))));
     const body = !open ? null : v_flex().id(`${id}-list`).pl(22).gap(1)
       .children(r.calls.map((c) => h_flex().id(`${id}-${c.id}`).h(22).gap(7).items_center()

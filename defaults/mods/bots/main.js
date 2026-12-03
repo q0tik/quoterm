@@ -11,7 +11,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, checking, closeOverlay, home, launchPermissions, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
-import { avatarAsset, botsRoot, coreBots, initials, listFolders, syncInherited, tint } from "./lib/botfiles.js";
+import { botsRoot, coreBots, initials, listFolders, refreshAvatars, syncInherited, tint } from "./lib/botfiles.js";
 import { Card, openCard } from "./card/card.js";
 import { ImportScreen, openImport } from "./import/screen.js";
 import { NewBotScreen, openNewBot } from "./card/new.js";
@@ -198,11 +198,7 @@ export default class Bots extends View {
 
   async readFolders(root) {
     [this.folders, this.core] = await Promise.all([listFolders(root).catch(() => []), coreBots().catch(() => null)]);
-    for (const f of this.folders) {
-      const key = f.avatar ? `${f.id}:${f.avatar.stamp}` : null;
-      if (key && this.assets.get(f.id)?.key === key) continue;
-      this.assets.set(f.id, { key, path: key ? await avatarAsset(f.id, f.avatar) : null });
-    }
+    await refreshAvatars(this.assets, this.folders);
   }
 
   // The bot's face in the list: its avatar, else its program's icon, else initials.

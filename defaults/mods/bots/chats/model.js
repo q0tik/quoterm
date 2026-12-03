@@ -386,12 +386,34 @@ function clip(s) {
   return one.length > LABEL_MAX ? `${one.slice(0, LABEL_MAX - 1)}…` : one;
 }
 
+/** Orca's turn time: "45s", "3m 5s", "1h 2m 5s" (formatNativeChatDuration). */
+export function duration(ms) {
+  const total = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
+  if (total < 60) return `${total}s`;
+  const m = Math.floor(total / 60);
+  if (m < 60) return `${m}m ${total % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m ${total % 60}s`;
+}
+
+/** A run's header: its calls in Orca's sentence; a run of only the agent's words (what it
+ *  wrote on its screen, e.g. "answered in th80, m196") folds behind Orca's turn bar,
+ *  "Worked for 2s", from the letter before it to its last word. */
+export function runTitle(run, live = false) {
+  if (run.calls.length) return runSentence(run.calls, live);
+  if (live) return WORDS.working;
+  const last = run.notes[run.notes.length - 1]?.at ?? run.at;
+  return `Worked for ${duration(Math.max(1000, last - (run.since ?? run.at)))}`;
+}
+
 /**
  * The chat's feed, oldest first: letters, and between them the agent's work
- * as runs of steps (`{ type: "steps", calls, notes, live }`). A step belongs
- * to the gap before the first letter written after it; work after the last
- * letter is live while the agent works. Calls whose effect a letter shows
- * (the bot's `qc mail reply`) are left out; a run with nothing left is too.
+ * as runs of steps (`{ type: "steps", calls, notes, since, live }`), folded:
+ * the bot's answer is its letter (`qc mail reply`), never what the agent wrote
+ * on its screen (`notes`, Orca folds a turn's other words behind its answer).
+ * A step belongs to the gap before the first letter written after it; work
+ * after the last letter is live while the agent works. Calls whose effect a
+ * letter shows (the bot's `qc mail reply`) are left out; a run with nothing
+ * left is too. `since`: when the letter before the run was written.
  */
 export function feedOf(letters, events = [], { working = false } = {}) {
   const items = [];
@@ -403,14 +425,16 @@ export function feedOf(letters, events = [], { working = false } = {}) {
     run = null;
   };
   const evs = [...events].sort((a, b) => a.at - b.at);
+  let since = null;
   for (const e of evs) {
     while (i < sorted.length && (sorted[i].created_ms ?? 0) <= e.at) {
       flush();
       items.push({ type: "letter", letter: sorted[i] });
+      since = sorted[i].created_ms ?? null;
       i += 1;
     }
     if (shownElsewhere(e)) continue;
-    run ??= { type: "steps", calls: [], notes: [], at: e.at, live: false };
+    run ??= { type: "steps", calls: [], notes: [], at: e.at, since: since ?? e.at, live: false };
     if (e.kind === "tool") run.calls.push(e);
     else run.notes.push(e);
   }
