@@ -4,6 +4,7 @@
   "icon": "mods/bots/bot.svg",
   "tab": { "shared": "quoterm.bots", "default": { "enabled": true, "place": "left" }, "when": { "enabled": true, "place": "right" } },
   "settings": { "title": "Bots", "icon": "bot.svg" },
+  "commands": ["card-*", "open-*", "new", "import", "import-*"],
   "palette": [
     { "title": "New bot", "command": "bots.new", "words": "bot create новый бот" }
   ]

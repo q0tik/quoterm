@@ -153,6 +153,24 @@ test("bots.import-<folder> (for agents: herdr-app do) imports that Orca bot and 
   assert.equal(host.overlays.length, before, "only the copy where the bots show answers");
 });
 
+test("with no bots copy on screen, the copy the app starts for bots.card-<id> (mod.json commands) opens the card wherever the panel is, then closes", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("../../../defaults/mods/bots/mod.json", import.meta.url), "utf8"));
+  assert.deepEqual(manifest.commands, ["card-*", "open-*", "new", "import", "import-*"]);
+  for (const choice of [{ enabled: false }, { enabled: true, place: "right" }, { enabled: true, place: "left" }]) {
+    host.shared["quoterm.bots"] = choice;
+    host.props = { command: "card-qa.soul", overlay: "o7" };
+    const before = host.overlays.length;
+    const runner = new Bots();
+    const cx = fakeCx();
+    runner.init(host.props, cx);
+    await finish(cx);
+    assert.equal(host.overlays.length, before + 1, JSON.stringify(choice));
+    assert.deepEqual(host.overlays.at(-1), { mod: "bots", kind: "window", key: "bot-card", width: 900, height: 0.9, props: { bot: "qa", tab: "soul" } });
+    assert.equal(host.closed.at(-1), "o7", "it closes itself");
+    assert.deepEqual(texts(nodeOf(draw(runner))), [], "it draws nothing");
+  }
+});
+
 test("the panel waits between looks when the bots' folder can't be watched (no busy loop)", async () => {
   host.props = { place: "left" };
   host.watch = () => Promise.reject(new Error("no such folder"));

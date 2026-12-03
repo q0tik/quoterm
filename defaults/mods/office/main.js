@@ -52,27 +52,6 @@ const TOOL = 26;
 /** GPUI's key names as the browser's. */
 const KEYS = { escape: "Escape", left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown" };
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-/** Where the bots panel's copy listens for `bots.card-<id>` now, if anywhere. */
-function botsListening(root) {
-  const b = shared("quoterm.bots");
-  if (b?.enabled === false) return false;
-  if (b?.place === "right") {
-    const panel = find(root, "panel");
-    return Boolean(find(root, "bots-panel") && panel && !panel.hidden && find(root, "panel-body")?.active === "bots-panel");
-  }
-  const left = find(root, "bots");
-  return Boolean(left && !left.hidden);
-}
-
 /** Every copy of the office loaded now (module code is shared by a build's copies). */
 const copies = new Set();
 /** The last command handed on and the copies it reached: the app sends a
@@ -180,7 +159,7 @@ export default class Office extends View {
       // A bot's plate at its desk: its card; the owner's desk: what waits for them, in Items.
       clickedPlate: (key) => {
         const who = data.find(key);
-        if (who?.bot) this.openCard(who.bot, cx);
+        if (who?.bot) this.openCard(who.bot);
       },
       clickedThing: (type) => {
         if (type === "ceo-desk") run("mod.open", { name: "items" });
@@ -493,23 +472,14 @@ export default class Office extends View {
     if (p.pane && this.place === "window" && this.overlay) closeOverlay(this.overlay);
     if (p.pane) run("pane.focus", { pane: p.pane });
     else if (p.address) run("terminal.peek", { terminal: p.address });
-    else if (p.bot) this.openCard(p.bot, cx);
+    else if (p.bot) this.openCard(p.bot);
     else return false;
     return true;
   }
 
-  openCard(id, cx) {
-    if (botsListening(layout())) return run(`bots.card-${id}`);
-    // The bots panel isn't there to open it: the card's own window.
-    const spec = { mod: "bots", kind: "window", key: "bot-card", width: 900, height: 0.9, props: { bot: id, tab: "settings" } };
-    if (this.card) {
-      closeOverlay(this.card);
-      this.card = null;
-      cx?.spawn?.(async (next) => {
-        await next.sleep(150);
-        this.card = openOverlay(spec);
-      });
-    } else this.card = openOverlay(spec);
+  /** The bots mod opens its card wherever its panel is, or with none on screen. */
+  openCard(id) {
+    run(`bots.card-${id}`);
   }
 
   fold(open) {

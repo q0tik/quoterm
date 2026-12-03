@@ -177,6 +177,9 @@ those files or the generated guide. The app rewrites them on start.
   `palette` list in `mod.json` adds named actions to the command palette.
   `"focusable": true` in `mod.json` lets `pane.go` move onto a copy; it receives
   `"focus"` from `nextCommand()` and focuses its own keyboard handle.
+  `"commands": ["card-*"]` in `mod.json` makes `<mod>.<command>` work with no
+  copy on screen: the app starts an undrawn one with `props().command` for
+  each listed command, even while copies are on screen.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder
   is no longer shown. It resolves with `[]` and releases only that call.
 - Shipped mods belong to Quoterm: duplicate with `mod.clone` before editing.

@@ -368,7 +368,12 @@ struct Overlay {
     cover: Option<String>,
     /// For `in: "tab"`: the tab it covers; showing another tab closes it.
     cover_tab: Option<String>,
+    /// Not drawn: a copy started for a command (`start_for_command`).
+    unseen: bool,
 }
+
+/// How long a copy started for a command may stay without closing itself.
+const UNSEEN_FOR: Duration = Duration::from_secs(60);
 
 struct Drag {
     container: String,
@@ -3175,14 +3180,21 @@ impl AppWindow {
             return self.run_as(n, args, person, window, cx);
         }
         let Some(command) = crate::commands::find(name) else {
-            // `<mod>.<command>` goes to that mod's nextCommand().
-            if let Some((m, c)) = name.split_once('.')
-                && mods::send_command(m, c)
-            {
-                return json!({ "ok": true });
+            // `<mod>.<command>`: one its mod.json lists goes to a copy started
+            // for it (a copy on screen, such as a window of the mod, may read
+            // nextCommand() for its own commands and drop this one); any other
+            // to the nextCommand() of the mod's copies on screen.
+            if let Some((m, c)) = name.split_once('.') {
+                if self.folders.get(m).is_some_and(|f| f.hint.takes_command(c)) {
+                    self.start_for_command(m, c, window, cx);
+                    return json!({ "ok": true });
+                }
+                if mods::send_command(m, c) {
+                    return json!({ "ok": true });
+                }
             }
             tracing::warn!("unknown command {name:?}");
-            return json!({ "error": format!("unknown command {name:?}: see `herdr-app commands`; a mod's are <mod>.<command> and need the mod loaded") });
+            return json!({ "error": format!("unknown command {name:?}: see `herdr-app commands`; a mod's are <mod>.<command> and need the mod on screen or listed in its mod.json \"commands\"") });
         };
         if let Err(error) = crate::commands::validate_args(command, &args) {
             return json!({ "error": error });
@@ -4197,6 +4209,7 @@ impl AppWindow {
             frame: spec.get("mod").and_then(Value::as_str).is_some_and(|m| m.starts_with("frame-")),
             cover_tab: (cover.as_deref() == Some(cover::TAB)).then(|| self.model.active_tab().map(|t| t.id.clone())).flatten(),
             cover,
+            unseen: false,
         });
         if let Some(k) = &key {
             if spec.get("keep").and_then(Value::as_bool) == Some(true) {
@@ -4220,6 +4233,20 @@ impl AppWindow {
             self.publish_shown_copies();
         }
         cx.notify();
+    }
+
+    /// `<mod>.<command>` whose mod.json lists the command (`"commands"`),
+    /// whatever copies are on screen: a copy of it that isn't drawn, given
+    /// `props.command`. It runs the command and closes itself
+    /// (`closeOverlay(props().overlay)`); one that doesn't goes after
+    /// [`UNSEEN_FOR`]. Until then the mod's other commands reach it too.
+    fn start_for_command(&mut self, m: &str, c: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let id = mods::new_overlay_id();
+        self.open_overlay(id.clone(), json!({ "mod": m, "kind": "window", "frame": "none", "props": { "command": c } }), window, cx);
+        if let Some(o) = self.overlays.iter_mut().find(|o| o.id == id) {
+            o.unseen = true;
+            o.expires = Some(Instant::now() + UNSEEN_FOR);
+        }
     }
 
     fn peek_terminal(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -5141,7 +5168,7 @@ impl AppWindow {
         let mut toasts = Vec::new();
         let inset = settings::z(16.0);
         let gap = settings::z(8.0);
-        for o in &self.overlays {
+        for o in self.overlays.iter().filter(|o| !o.unseen) {
             if o.cover.is_some() {
                 // Drawn in its block; with that block not on screen, over the whole window.
                 if !self.covered.borrow().contains(&o.id) && o.cover.as_deref().is_some_and(|b| self.cover_block(b).is_none()) {
@@ -8381,6 +8408,86 @@ export default class Page extends View { render() { return div().child("page"); 
         let list = &list[..list.find("];").unwrap()];
         let ids: Vec<&str> = list.split("id: \"").skip(1).map(|r| &r[..r.find('"').unwrap()]).collect();
         assert_eq!(ids, super::OWN_SETTINGS);
+    }
+
+    #[test]
+    fn a_command_a_mod_lists_reaches_it_with_no_copy_on_screen() {
+        in_own_process("unseen_copy_for_a_command");
+    }
+
+    #[gpui::test]
+    fn unseen_copy_for_a_command(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("unseen_copy_for_a_command") {
+            return;
+        }
+        let probe = r#"import { View, div } from "gpui-kit";
+import { closeOverlay, nextCommand, props, setShared } from "herdr";
+
+export default class Probe extends View {
+  init(_, cx) {
+    const p = props() ?? {};
+    // A window of the mod reading nextCommand() for its own commands (as the
+    // bots' card, new-bot and chat windows do): it drops the rest.
+    if (p.window) { cx.spawn(async () => { for (;;) setShared("probe.window", await nextCommand()); }); return; }
+    if (!p.command) return;
+    cx.spawn(async (next) => {
+      setShared("probe.ran", [...(globalThis.ran ??= []), p.command]);
+      globalThis.ran.push(p.command);
+      if (p.command !== "stay") closeOverlay(p.overlay);
+    });
+  }
+  render() { return div().child("probe"); }
+}
+"#;
+        let (view, cx) = open_window(cx, "probe", probe, json!({ "id": "root", "type": "block", "content": { "tab": "active" } }));
+        std::fs::write(crate::mods::app_dir().join("mods/probe/mod.json"), r#"{ "place": "none", "commands": ["go-*", "stay"] }"#).unwrap();
+        cx.update(|window, cx| view.update(cx, |this, cx| this.sync_folders(window, cx)));
+        cx.run_until_parked();
+        let run = |cx: &mut gpui::VisualTestContext, name: &str| {
+            let out = cx.update(|window, cx| view.update(cx, |this, cx| this.run_as(name, json!({}), false, window, cx)));
+            cx.run_until_parked();
+            out
+        };
+        let unseen = |cx: &mut gpui::VisualTestContext| view.update(cx, |this, _| this.overlays.iter().filter(|o| o.unseen).count());
+
+        assert!(run(cx, "probe.other")["error"].as_str().is_some_and(|e| e.contains("unknown command")), "a command mod.json doesn't list");
+        assert_eq!(unseen(cx), 0);
+        assert_eq!(run(cx, "probe.go-home"), json!({ "ok": true }));
+        assert_eq!(crate::mods::shared("probe.ran"), Some(json!(["go-home"])), "a copy started with props.command");
+        assert_eq!(unseen(cx), 0, "it closed itself");
+
+        // One that doesn't close goes after a while; meanwhile it is on screen for the mod's commands.
+        let drawn = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| view.update(cx, |this, cx| this.render_overlays(window.viewport_size(), &mut std::collections::HashSet::new(), cx).len()));
+        let before = drawn(cx);
+        assert_eq!(run(cx, "probe.stay"), json!({ "ok": true }));
+        assert_eq!(unseen(cx), 1);
+        assert_eq!(drawn(cx), before, "it isn't drawn");
+        assert!(crate::mods::send_command("probe", "anything"), "the mod's commands reach it");
+        // Its time is the wall clock's (as a toast's): set it past instead of waiting.
+        view.update(cx, |this, _| {
+            let o = this.overlays.iter_mut().find(|o| o.unseen).unwrap();
+            let left = o.expires.unwrap().saturating_duration_since(std::time::Instant::now());
+            assert!(left > super::UNSEEN_FOR - std::time::Duration::from_secs(10) && left <= super::UNSEEN_FOR, "{left:?}");
+            o.expires = Some(std::time::Instant::now());
+        });
+        cx.update(|window, cx| view.update(cx, |this, cx| this.poll(window, cx)));
+        cx.run_until_parked();
+        assert_eq!(unseen(cx), 0, "gone after UNSEEN_FOR");
+
+        // A window of the mod on screen reads nextCommand() and drops what isn't
+        // its own: a listed command still goes to a copy started for it.
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("probe-window".into(), json!({ "mod": "probe", "kind": "window", "props": { "window": true } }), window, cx)));
+        cx.run_until_parked();
+        let _ = drawn(cx);
+        cx.run_until_parked();
+        assert!(crate::mods::send_command("probe", "its-own"), "the window is on screen, reading nextCommand()");
+        cx.run_until_parked();
+        assert_eq!(crate::mods::shared("probe.window"), Some(json!("its-own")));
+        assert_eq!(run(cx, "probe.go-card"), json!({ "ok": true }));
+        assert_eq!(crate::mods::shared("probe.ran"), Some(json!(["go-home", "stay", "go-card"])), "the listed command ran in a copy started for it");
+        assert_eq!(crate::mods::shared("probe.window"), Some(json!("its-own")), "the window didn't get it");
+        assert_eq!(unseen(cx), 0, "it closed itself");
     }
 
     #[test]
