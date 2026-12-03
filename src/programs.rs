@@ -43,6 +43,18 @@ struct Entry {
     /// How to start it, for an agent people can start from a menu (`knownAgents()`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     run: Vec<String>,
+    /// What each permission mode adds to the agent's command (launch.rs): `{"full-access":
+    /// "--dangerously-skip-permissions"}`; leading `NAME=value` words are environment.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    permissions: BTreeMap<String, String>,
+    /// Every flag of the agent's own that says a permission, and whether it takes a
+    /// value (`{"-a": true, "--yolo": false}`), beyond the ones its `permissions` use:
+    /// a command that names one gets no permission flags from Settings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    permission_flags: BTreeMap<String, bool>,
+    /// Names other programs use too (`agent`): launch defaults leave them alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shared: Vec<String>,
 }
 
 impl Entry {
@@ -57,6 +69,11 @@ impl Entry {
         }
         if !mine.run.is_empty() {
             self.run = mine.run;
+        }
+        self.permissions.extend(mine.permissions);
+        self.permission_flags.extend(mine.permission_flags);
+        if !mine.shared.is_empty() {
+            self.shared = mine.shared;
         }
     }
 }
@@ -76,6 +93,8 @@ pub fn startable() -> Vec<Value> {
                 let e = &t.programs[k];
                 let mut v = shown(k, e, None, false, true);
                 v["run"] = json!(e.run);
+                v["permissions"] = json!(e.permissions);
+                v["shared"] = json!(e.shared);
                 v
             })
             .collect()
@@ -195,6 +214,51 @@ pub fn load() -> Result<(), String> {
     };
     TABLE.with(|t| *t.borrow_mut() = table);
     result
+}
+
+/// An agent launch defaults apply to (launch.rs): its key, what each permission mode
+/// adds, and every flag that says a permission with whether it takes a value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Launchable {
+    pub key: String,
+    pub modes: BTreeMap<String, String>,
+    pub flags: BTreeMap<String, bool>,
+}
+
+/// The agent a command starts (`claude`, `agy`, `/opt/bin/codex`): an entry people start
+/// (`run`) or with permission modes, by a name that is its own (not `shared`). None otherwise.
+/// `agent`: the key of the agent the app itself starts this as (the New menu starts
+/// Cursor as `agent`): then a shared name is that agent's too.
+pub fn launchable(command: &str, agent: Option<&str>) -> Option<Launchable> {
+    TABLE.with(|t| launchable_in(&t.borrow(), command, agent))
+}
+
+fn launchable_in(t: &Table, command: &str, agent: Option<&str>) -> Option<Launchable> {
+    let name = base(command);
+    let (key, e) = find(t, name)?;
+    let started_as = agent.is_some_and(|a| a == key);
+    if (e.run.is_empty() && e.permissions.is_empty()) || (!started_as && e.shared.iter().any(|s| s.eq_ignore_ascii_case(name))) {
+        return None;
+    }
+    let mut flags = e.permission_flags.clone();
+    // The recipes' own flags: each one's first word, and its long flags.
+    for recipe in e.permissions.values() {
+        let (_, words) = crate::launch::words(recipe);
+        for (i, w) in words.iter().enumerate() {
+            if (i == 0 && w.starts_with('-')) || w.starts_with("--") {
+                let (flag, inline) = w.split_once('=').map_or((w.as_str(), false), |(f, _)| (f, true));
+                let value = !inline && words.get(i + 1).is_some_and(|n| !n.starts_with('-'));
+                flags.entry(flag.to_owned()).or_insert(value);
+            }
+        }
+    }
+    Some(Launchable { key: key.to_owned(), modes: e.permissions.clone(), flags })
+}
+
+/// `launchable` from the shipped table alone, for tests on any thread.
+#[cfg(test)]
+pub fn shipped_launchable(command: &str, agent: Option<&str>) -> Option<Launchable> {
+    launchable_in(&serde_json::from_str(BUILT_IN).expect("defaults/programs.json"), command, agent)
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the

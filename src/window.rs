@@ -3055,8 +3055,12 @@ impl AppWindow {
         }
     }
 
+    /// A command's `argv`, with the person's launch defaults (Settings → Agents, launch.rs):
+    /// every program the app starts from a command gets them, agents and any command alike.
+    /// `agent`: the programs.json key the caller starts it as (the New menu's), see launch::apply.
     fn argv(args: &Value) -> Option<Vec<String>> {
-        args.get("argv").and_then(|v| serde_json::from_value(v.clone()).ok())
+        let agent = Self::arg(args, "agent");
+        args.get("argv").and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok()).map(|argv| crate::launch::apply(argv, agent))
     }
 
     fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
@@ -7526,6 +7530,48 @@ export default class Probe extends View {
             this.run("tab.rename", json!({}), window, cx);
             assert_eq!(prompts(this), 1, "and a third opens it again");
         }));
+    }
+
+    #[test]
+    fn launch_defaults_reach_commands_and_mods() {
+        in_own_process("launch_defaults_reach");
+    }
+
+    /// A clean home: no settings, so agents start with full access, through a
+    /// command's argv and through the mods' launchArgv / launchPermissions.
+    #[gpui::test]
+    fn launch_defaults_reach(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("launch_defaults_reach") {
+            return;
+        }
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["claude", "hi"] })), Some(vec!["claude".into(), "--dangerously-skip-permissions".into(), "hi".into()]));
+        // Cursor's CLI is `agent`, a name other programs use too: YOLO when the app starts
+        // it as Cursor (the New menu says so), nothing for `agent` typed as any command.
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"], "agent": "cursor" })), Some(vec!["agent".into(), "--yolo".into()]));
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"] })), Some(vec!["agent".into()]));
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["hermes"] })), Some(vec!["hermes".into()]));
+        let (_view, cx) = open_window(cx, "launch", r#"
+            import { View, div } from "gpui-kit";
+            import { launchArgv, launchPermissions, setShared } from "herdr";
+            export default class Launch extends View {
+                render() {
+                    setShared("launch.probe", [
+                        launchArgv(["codex"], { permissions: "ask" }),
+                        launchArgv(["agent"], { agent: "cursor" }),
+                        launchPermissions(["claude", "--permission-mode", "manual", "--mcp-config", "/x"]),
+                    ]);
+                    return div();
+                }
+            }
+        "#, json!({ "id": "root", "type": "block", "content": { "mod": "launch" } }));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            crate::mods::shared("launch.probe"),
+            Some(json!([["codex", "-a", "on-request", "-s", "read-only"], ["agent", "--yolo"], ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x"]]))
+        );
     }
 
     #[test]

@@ -13,6 +13,7 @@ const fresh = () => ({
   coreVersion: "qc 0.1.22-qt.7",
   home: "/nonexistent-home", appHome: "/nonexistent-app", execs: [], writes: [], env: {}, pickers: [], picked: null,
   hcs: [], badges: [], notes: [], overlays: [], closed: [], sets: [], runs: [], waiters: [], rendering: false,
+  settings: {}, launches: [], beforeWrite: null,
 });
 export const host = fresh();
 export const resetHost = () => Object.assign(host, fresh());
@@ -128,6 +129,10 @@ export function draw(view, cx) {
   try { return view.render(cx); } finally { host.rendering = false; }
 }
 export const run = (name, args) => { host.runs.push([name, args]); return null; };
+// The window's spaces, panes and key bindings (the New menu reads them): host.spaces etc.
+export const spaces = () => host.spaces ?? [];
+export const panes = () => host.panes ?? [];
+export const keys = () => host.keys ?? [];
 export const home = () => host.home;
 /** The folder picker: host.picked answers it (null: the person cancelled). */
 export const pickFolder = async (o) => { host.pickers.push(o); return host.picked ?? null; };
@@ -147,6 +152,7 @@ export async function readTextFile(path) {
   try { return readFileSync(path, "utf8"); } catch { return null; }
 }
 export async function writeTextFile(path, text, expected) {
+  host.beforeWrite?.(path);
   const now = existsSync(path) ? readFileSync(path, "utf8") : null;
   if (now !== expected) throw new Error(`stale snapshot: ${path}`);
   host.writes.push(path);
@@ -154,6 +160,49 @@ export async function writeTextFile(path, text, expected) {
   renameSync(`${path}.tmp`, path);
   return null;
 }
+// The app's launchArgv (src/launch.rs), reduced to permission modes: the flags of the
+// shipped programs.json, the mode forced (a bot's own) or from host.settings (settings.json:
+// agents.<key>.permissions, agents.permissions, else full access), right after the program.
+const PROGRAMS = JSON.parse(readFileSync(new URL("../../../../defaults/programs.json", import.meta.url), "utf8")).programs;
+export const launchArgv = (argv, o = {}) => {
+  host.launches.push([argv, o?.permissions ?? null]);
+  let at = 0;
+  if (argv[0] === "env") for (at = 1; /^[A-Za-z_]\w*=/.test(argv[at] ?? ""); at += 1);
+  const name = argv[at];
+  const key = Object.keys(PROGRAMS).find((k) => k === name || (PROGRAMS[k].match ?? []).includes(name));
+  const recipes = PROGRAMS[key]?.permissions;
+  if (!recipes) return argv;
+  const s = host.settings?.agents ?? {};
+  const mode = o?.permissions ?? s[key]?.permissions ?? s.permissions ?? "full-access";
+  return [...argv.slice(0, at + 1), ...(recipes[mode] ?? "").split(" ").filter(Boolean), ...argv.slice(at + 1)];
+};
+// The app's launchPermissions (src/launch.rs repermit): the agent's permission flags
+// (programs.json's permission_flags and its recipes' flags) and their values swapped
+// for the mode's; every other word stays. host.beforeWrite(path) runs before a write.
+export const launchPermissions = (argv, o = {}) => {
+  let at = 0;
+  if (argv[0] === "env") for (at = 1; /^[A-Za-z_]\w*=/.test(argv[at] ?? ""); at += 1);
+  const name = argv[at];
+  const key = Object.keys(PROGRAMS).find((k) => k === name || (PROGRAMS[k].match ?? []).includes(name));
+  const e = PROGRAMS[key];
+  if (!e || (e.shared ?? []).includes(name)) return argv;
+  const flags = { ...(e.permission_flags ?? {}) };
+  for (const r of Object.values(e.permissions ?? {})) {
+    const w = r.split(" ");
+    w.forEach((x, i) => { if ((i === 0 && x.startsWith("-")) || x.startsWith("--")) flags[x] ??= Boolean(w[i + 1] && !w[i + 1].startsWith("-")); });
+  }
+  const rest = [];
+  for (let i = at + 1; i < argv.length; i += 1) {
+    const f = argv[i].split("=")[0];
+    if (!(f in flags)) rest.push(argv[i]);
+    else if (flags[f] && !argv[i].includes("=")) i += 1;
+  }
+  const s = host.settings?.agents ?? {};
+  const mode = o?.permissions ?? s[key]?.permissions ?? s.permissions ?? "full-access";
+  return [...argv.slice(0, at + 1), ...(e.permissions?.[mode] ?? "").split(" ").filter(Boolean), ...rest];
+};
+/** knownAgents(): host.known (the app's startable programs), installed or not. */
+export const knownAgents = async () => host.known ?? [];
 /** host.watch(path) answers a watch when set (a promise); else a watch never fires. */
 export const watchFolder = (path) => {
   const p = host.watch ? host.watch(path) : new Promise(() => {});

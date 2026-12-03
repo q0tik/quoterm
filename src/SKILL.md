@@ -68,6 +68,11 @@ without `--machine` still use this computer; `--machine ''` explicitly chooses i
 The agent menu checks and starts agents in the remote Unix user's
 login/interactive shell (sh, bash, zsh, dash, ksh or fish), including its
 configured PATH. Other shells keep the sh launcher.
+A program started with `--argv` gets the person's launch defaults from
+Settings → Agents (settings.json `agents`, `commands`): its permission flags
+(full access unless they chose otherwise), arguments and environment, e.g.
+`["claude"]` runs `claude --dangerously-skip-permissions`. Put a permission flag
+in `--argv` yourself (`--permission-mode plan`) to start it with that one.
 `terminal.open --folder /path --place down` starts the split in that folder,
 including when `--argv` supplies a program. Without `--folder`, it follows the
 focused terminal's folder. If an inherited local folder was deleted, new spaces,

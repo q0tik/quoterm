@@ -8,10 +8,10 @@
 // Import from Orca window (props {import: true}).
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, home, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
+import { agents, checking, home, launchPermissions, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
-import { avatarAsset, botsRoot, coreBots, initials, listFolders, tint } from "./lib/botfiles.js";
+import { avatarAsset, botsRoot, coreBots, initials, listFolders, syncInherited, tint } from "./lib/botfiles.js";
 import { Card, openCard } from "./card/card.js";
 import { ImportScreen, openImport } from "./import/screen.js";
 import { NewBotScreen, openNewBot } from "./card/new.js";
@@ -143,6 +143,23 @@ export default class Bots extends View {
     cx.notify();
   }
 
+  // Bots whose permissions follow Settings → Agents: their command's permission
+  // flags swapped when what Settings → Agents gives the bots' agents changed
+  // since the last look (launchPermissions reads settings.json), which comes
+  // with each read of the folders (lib/botfiles.js syncInherited). Both panels
+  // may run it; a write checks what it replaces, and a bot someone wrote
+  // meanwhile is tried again on the next look.
+  // Null when nothing changed (no wait added to the folders' loop), else the sync's promise.
+  followLaunch(root) {
+    const key = JSON.stringify([...["claude", "codex", "agy"].map((a) => launchPermissions([a])), (this.folders ?? []).map((f) => f.id)]);
+    if (key === this.launchSeen) return null;
+    if (!this.folders?.length) {
+      this.launchSeen = key;
+      return null;
+    }
+    return syncInherited(root, launchPermissions, this.folders).then((r) => { if (!r.failed) this.launchSeen = key; }, () => {});
+  }
+
   // The bots' folders and the core's list of them: read now, again on each
   // change under the folders, and at least every FOLDERS_POLL_MS.
   watchFolders(cx) {
@@ -150,6 +167,8 @@ export default class Bots extends View {
       const root = await botsRoot();
       for (;;) {
         await this.readFolders(root);
+        const synced = this.followLaunch(root);
+        if (synced) await synced;
         next.notify();
         // No folder yet (or no watch to be had): look again in a while, never in a busy loop.
         const watch = watchFolder(root);

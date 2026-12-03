@@ -184,8 +184,10 @@ fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
     use gpui::{px, size};
     if !running_alone("hidden_tabs_follow") { return; }
     let mut main: serde_json::Value = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
-    // The office reads its map on a thread of its own as it mounts, which the test executor refuses.
+    // The office reads its map on a thread of its own as it mounts, which the test executor refuses;
+    // so does the bots panel (its folders, the core's list, Settings → Agents for its bots).
     without_mod(&mut main, "office");
+    without_mod(&mut main, "bots");
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", main);
     // Tab "a" has two panes side by side; tab "b" is the one shown.
     let mut root = crate::model::pane("a", "probe-a");

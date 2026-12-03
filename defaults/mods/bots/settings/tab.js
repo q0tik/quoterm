@@ -6,19 +6,23 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { home, shared } from "herdr";
-import { AGENTS, EFFORTS, buildCommand, fieldsFor, saveBotMd, updateBotMd } from "../lib/botfiles.js";
+import { AGENTS, EFFORTS, buildCommand, fieldsFor, followsSettings, saveBotMd, updateBotMd } from "../lib/botfiles.js";
 import { accountsOf, parseRegistry, KEY_ACCOUNTS } from "../lib/registry.js";
 import { field, mono, row, saveBar, section, segmented } from "../card/kit.js";
 import * as avatar from "../avatar/view.js";
 
 const AGENT_NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", pi: "Pi", other: "Other" };
-const PERMS = [["ask", "Ask"], ["auto", "Auto"], ["full", "Full access"]];
+// "Settings" follows Settings → Agents (its default: full access); Accept edits is Claude's only.
+const PERMS = [["inherit", "Settings"], ["ask", "Ask"], ["accept-edits", "Accept edits"], ["auto", "Auto"], ["full", "Full access (YOLO)"]];
+const permsOf = (agent) => PERMS.filter(([p]) => p !== "accept-edits" || agent === "claude");
 const TEXTS = ["name", "description", "model", "cwd", "custom"];
 
 /** The settings being edited, from the inputs and choices. */
 export function draft(state) {
   const s = { ...state.choice };
   for (const k of TEXTS) s[k] = state.inputs[k].value();
+  // A mode the agent picked now doesn't have (Accept edits is Claude's): Ask, as shown.
+  if (!permsOf(s.agent).some(([p]) => p === s.permissions)) s.permissions = "ask";
   return s;
 }
 
@@ -85,7 +89,15 @@ function agentRows(t, bot, state, registry) {
         accounts.map((a) => [a.primary ? "" : a.id, a.name]), accounts.some((a) => a.id === s.account) ? s.account : "", pick(state, "account"))));
     }
     if (s.agent !== "pi") {
-      rows.push(row(t, "Permissions", "Ask before acting, decide by itself, or full access (no sandbox).", segmented(t, "bot-settings-permissions", PERMS, s.permissions, pick(state, "permissions"))));
+      rows.push(row(t, "Permissions", "Settings: as Settings → Agents says for this agent, and changes with it. Or the bot's own: ask before acting, accept edits, decide by itself, or full access (no sandbox, no questions).",
+        segmented(t, "bot-settings-permissions", permsOf(s.agent), s.permissions, pick(state, "permissions"))));
+      // bot.md's command as it is now: one written by hand (more than plain words, or
+      // another program) keeps its own flags until it's saved from here.
+      const saved = bot.settings;
+      if (saved.permissions === "inherit" && saved.agent === s.agent && !followsSettings({ agent: saved.agent, command: saved.custom })) {
+        rows.push(row(t, "", null, div().id("bot-settings-own-command").text_size(12).text_color(t.dim)
+          .child("Own command: Settings → Agents flags don't apply to it.")));
+      }
     }
   }
   rows.push(row(t, "Working folder", "Empty: the bot's own folder.", field(t, "bot-settings-cwd", state.inputs.cwd)));

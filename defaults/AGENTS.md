@@ -750,7 +750,8 @@ The main ones:
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
-  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `accounts`, `bots`;
+  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, `agents`, `accounts`, `bots`;
+  Agents (Quoterm) sets the permission mode and the arguments agents and any command start with, see settings.json's `agents` and `commands`;
   Bots (Quoterm) turns the bots panel off or moves it, see Bots below; Machines lists, updates, renames and removes ssh machines; Accounts (Quoterm) shows the account Claude, Codex and agy are signed in to, its plan and every limit window from the `limits` mod's readings, and adds more Claude and Codex accounts (see Accounts below); settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer core of this generation, terminals kept;
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
@@ -822,6 +823,58 @@ What's about the user, never a look:
   Open / Remove worktree still use Git's checkout list. No mod clones needed.
   The app does not read the TUI's config.toml; set its `[worktrees] directory`
   to the same place if both should create checkouts together.
+- `agents` and `commands` (Quoterm; Settings → Agents): what the app adds to
+  every program it starts from a command (`tab.new`, `space.new`,
+  `pane.split`, `terminal.open` with `argv`: new tabs, the New menu,
+  worktrees, `herdr-app do tab.new --argv`) and to the commands of bots set to
+  Settings (their routines too). Read at each start, so a change applies to
+  the next one; running agents keep theirs.
+
+  ```json
+  "agents": {
+    "permissions": "full-access",
+    "claude": { "permissions": "ask", "args": "--model sonnet", "env": { "DEBUG": "1" } }
+  },
+  "commands": { "gemini": "--yolo", "codex": "--search" }
+  ```
+
+  `agents.permissions` is every agent's mode: `own` (no flag: the agent's own
+  config decides), `ask`, `accept-edits`, `auto`, `full-access` (no
+  questions, no sandbox: YOLO). Absent: `full-access`. `agents.<key>` (a
+  programs.json key: `claude`, `codex`, `antigravity` for `agy`, `pi`, ...;
+  any agent people start) has the agent's own `permissions` (where it has
+  modes), `args` (one line, words as sh splits them) and `env`. A name other
+  programs use too (programs.json's `shared`: `agent`, `hermes`) gets nothing
+  from `agents` when typed as any command; when the app starts the agent
+  itself (the New menu passes `agent: "cursor"` to `tab.new`; the same
+  `agent` on `space.new`, `pane.split`, `terminal.open` and `launchArgv`) it
+  gets its agent's flags. Each mode's flags are programs.json's
+  `permissions` (Claude: `--permission-mode manual|acceptEdits|auto`,
+  `--dangerously-skip-permissions`; Codex: `-a on-request -s read-only`,
+  `-a on-request -s workspace-write`,
+  `--dangerously-bypass-approvals-and-sandbox`; agy: `--mode auto`,
+  `--dangerously-skip-permissions`); a mode an agent has no flag for adds
+  nothing. `commands.<name>`: arguments for that command (its file name, any
+  program); leading `NAME=value` words are its environment. Flags go right
+  after the program (`claude <added> <yours>`), environment through `env`
+  in front (`env DEBUG=1 claude ...`, beside an account's
+  `CLAUDE_CONFIG_DIR`). A command, or its `args` / `commands` from Settings,
+  that names any permission flag of its agent (programs.json's
+  `permission_flags` and its modes' flags: Claude `--permission-mode`,
+  `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`;
+  Codex `-a`/`--ask-for-approval`, `-s`/`--sandbox`, `--yolo`, `--full-auto`,
+  `--approve-for-me`, `--dangerously-bypass-approvals-and-sandbox`; agy
+  `--mode`, `--yolo`, `--dangerously-skip-permissions`) gets no mode flags:
+  `claude --permission-mode plan` stays as it is. A one-value option the
+  command already gives wins over the same option from Settings (a bot's
+  `-m o3` over `args: "-m gpt-5"`); repeatable ones (`--add-dir`,
+  `--mcp-config`, `-e`) are added beside it, and `-c`/`--config key=value`
+  from Settings is left out only when the command sets that key (a Codex
+  bot's `-c model_reasoning_effort=high` beats Settings' for that key;
+  Settings' `-c foo=1` is still added). A mod gets the same with `launchArgv(argv, {
+  permissions? })`, and `launchPermissions(argv, { permissions? })` swaps
+  only an argv's permission flags. What you type in a
+  shell runs as typed: Quoterm doesn't change your shell.
 - `terminal_line_height` (default 1, 0.8..2), `terminal_cell_width`
   (default 1, 0.8..2) and `terminal_scroll_speed` (default 1, 0.1..5):
   terminal row height, column width and wheel/trackpad speed, used where the
@@ -1304,7 +1357,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (required), `description`, `command` (required; what runs, through `sh`),
   `cwd` (default: the bot's folder), `agent` (`claude` | `codex` | `agy` |
   `pi` | `other`), `model`, `effort`, `account` (an id from `accounts.json`),
-  `permissions` (`ask` | `auto` | `full`), `paused` (`yes`: nothing of it
+  `permissions` (`inherit` | `ask` | `accept-edits` | `auto` | `full`; absent: `ask`), `paused` (`yes`: nothing of it
   starts); unknown fields are kept.
   Values are the text after the first colon, one line, no quotes:
 
@@ -1343,9 +1396,16 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   from there); while it runs, Open shows that same terminal: its pane, else
   the peek. **Settings** edits name, purpose, agent, model, effort, account
   (Settings → Accounts), permissions and working folder, and shows the final
-  command it writes into `command:`. Permissions are always in it: Claude
-  `--permission-mode manual|auto|bypassPermissions` (ask, auto, full), so the
-  owner's own default never stands in for "ask"; a Codex bot always gets
+  command it writes into `command:`. Its permission flags, the agent's
+  arguments and environment and any command's arguments come from Settings →
+  Agents (`launchArgv`, see below). Permissions **Settings** (`inherit`, what
+  a new bot gets) follows Settings → Agents: when a mode there changes, the
+  bots panel swaps only the permission flags in such a bot's command (its MCP
+  config, prompt files and the rest stay), if the command is plain words that
+  start its agent; one with more (`$(...)`, a pipe, another program) is left
+  alone and its card says so ("Own command"); a bot's own
+  Ask, Accept edits (Claude), Auto or Full access (YOLO) wins over the settings,
+  so the owner's default never stands in for "ask"; a Codex bot always gets
   `--disable image_generation` (pictures only from the owner's button). **Soul and memory** edits SOUL.md
   and MEMORY.md. Saving refuses a file changed meanwhile (the bot edits its
   memory too); a new conversation uses the change, a running one keeps its own.
