@@ -1,7 +1,5 @@
-// The office's settings (Settings → Office) and the layout commands that put
-// it where the person chose. Settings → Office carries a copy of this
-// (frame/settings/office/place.js: a mod imports only its own files); a test
-// keeps the two the same.
+// The office's settings (Settings → Office, this mod's settings.js) and the
+// layout commands that put it where the person chose.
 
 /** The choice, in shared state: `{ enabled, place, spaces, who }`. */
 export const PREF = "quoterm.office";

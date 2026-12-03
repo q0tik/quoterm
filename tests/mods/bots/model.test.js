@@ -1,7 +1,7 @@
 // Who the bots are, what each row says, and where the panel goes: pure functions.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { botOf, firstUnread, listBots, statusOf, urgent } from "../../../defaults/mods/bots/lib/model.js";
 import { LEFT, PREF, RIGHT, placeCommands, places, pref } from "../../../defaults/mods/bots/lib/place.js";
 
@@ -145,10 +145,12 @@ test("a layout without the bots' blocks (the person's own, Terminals) gets no co
   assert.deepEqual(placeCommands(null, null), []);
 });
 
-test("Settings → Bots carries an exact copy of place.js", () => {
-  const mod = readFileSync(new URL("../../../defaults/mods/bots/lib/place.js", import.meta.url));
-  const copy = readFileSync(new URL("../../../defaults/frame/settings/bots/place.js", import.meta.url));
-  assert.ok(mod.equals(copy), "defaults/frame/settings/bots/place.js differs from defaults/mods/bots/lib/place.js: copy it again");
+// Settings knows no bots: the page is the mod's own view (mod.json "settings").
+test("Settings → Bots is the bots mod's page, not a copy in Settings", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../../../defaults/mods/bots/mod.json", import.meta.url), "utf8"));
+  assert.deepEqual(manifest.settings, { title: "Bots", icon: "bot.svg" });
+  assert.ok(!existsSync(new URL("../../../defaults/frame/settings/bots.js", import.meta.url)));
+  assert.ok(!existsSync(new URL("../../../defaults/frame/settings/bots", import.meta.url)));
 });
 
 test("the shipped main layout has both places, the left one above the projects", () => {

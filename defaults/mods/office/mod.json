@@ -3,6 +3,7 @@
   "title": "Office",
   "icon": "mods/office/office.svg",
   "tab": { "shared": "quoterm.office", "default": { "enabled": true, "place": "right" }, "when": { "enabled": true, "place": "right" } },
+  "settings": { "title": "Office", "icon": "office.svg" },
   "overlay": { "kind": "window", "key": "office", "in": "tab" },
   "palette": [{ "title": "Office", "command": "mod.open", "args": { "name": "office" }, "words": "pixel office bots agents people офис пиксельный" }]
 }

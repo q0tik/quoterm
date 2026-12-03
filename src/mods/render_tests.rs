@@ -116,6 +116,19 @@ impl Staged {
         entries.sort();
         entries
     }
+    /// The mods' Settings pages, `mods/<name>/<view>`.
+    fn settings_pages(&self) -> Vec<String> {
+        let mut pages = Vec::new();
+        for entry in std::fs::read_dir(self.0.join("mods")).unwrap() {
+            let dir = entry.unwrap().path();
+            let hint: Option<crate::mods::Hint> = std::fs::read_to_string(dir.join("mod.json")).ok().and_then(|s| serde_json::from_str(&s).ok());
+            if let Some(page) = hint.and_then(|h| h.settings_page()) {
+                pages.push(format!("mods/{}/{}", dir.file_name().unwrap().to_str().unwrap(), page.view));
+            }
+        }
+        pages.sort();
+        pages
+    }
     fn wrapper(&self, entry: &str, setup: &str) -> PathBuf {
         let dir = self.0.clone();
         std::fs::write(dir.join("main.js"), format!(
@@ -642,9 +655,13 @@ fn describe_values(
         .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]))
         .with_host_module(module(values, calls.clone()))?;
     let runtime = ShellRuntime::new_isolated()?;
-    let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
+    // QUOTERM: `mods/<name>/settings.js`: another view file of a mod (its Settings page).
+    let (root, file) = match entry.strip_suffix(".js").and_then(|_| entry.rsplit_once('/')) {
+        Some((folder, file)) => (staged.0.join(folder), file),
+        None => (setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry)), "main.js"),
+    };
     let window = cx.add_window(|_, _| Empty);
-    let mut session = window.update(cx, |_, window, cx| DescriptionSession::load(runtime, root, policy, window, cx))??;
+    let mut session = window.update(cx, |_, window, cx| DescriptionSession::load_entry(runtime, root, file, policy, window, cx))??;
     let first = window.update(cx, |_, window, cx| session.describe(window, cx))??;
     if settle {
         cx.run_until_parked();
@@ -669,7 +686,9 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let start = Instant::now();
     let staged = Staged::new();
-    let entries = staged.entries();
+    let mut entries = staged.entries();
+    // QUOTERM: and each mod's page in Settings (mod.json "settings").
+    entries.extend(staged.settings_pages());
     let mut count = 0;
     for entry in &entries {
         for populated in [false, true] {
@@ -1546,16 +1565,17 @@ fn settings_sections_and_updates(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let start = Instant::now();
     let staged = Staged::new();
-    for section in ["look", "alerts", "privacy", "updates", "bots"] {
+    for section in ["look", "alerts", "privacy", "updates", "mods/bots/settings.js"] {
         let mut p = props();
         p["section"] = json!(section);
-        let tree = describe(cx, &staged, "frame/settings", true, p, updates("current", "current"), None).unwrap();
+        let entry = if section.ends_with(".js") { section } else { "frame/settings" };
+        let tree = describe(cx, &staged, entry, true, p, updates("current", "current"), None).unwrap();
         if section == "look" {
             assert!(tree.contains("st-startup-animation") && tree.contains("Startup animation"), "the startup animation switch: {tree}");
         }
-        // QUOTERM: Settings → Bots: the switch and the two places.
-        if section == "bots" {
-            for id in ["st-s-bots", "st-bots-enabled", "st-bots-left", "st-bots-right"] {
+        // QUOTERM: Settings → Bots (the bots mod's page): the switch and the two places.
+        if section.ends_with(".js") {
+            for id in ["st-bots-enabled", "st-bots-left", "st-bots-right"] {
                 assert!(tree.contains(id), "{id}: {tree}");
             }
         }

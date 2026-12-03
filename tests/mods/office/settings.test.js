@@ -3,10 +3,10 @@
 import "./stubs/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { byId, fakeCx, host, nodeOf, resetHost } from "./stubs/host.mjs";
 
-const { officeSection } = await import("../../../defaults/frame/settings/office.js");
+const { officeSection } = await import("../../../defaults/mods/office/settings.js");
 const { pref, placeCommands, onScreen } = await import("../../../defaults/mods/office/lib/place.js");
 
 const LAYOUT = (o = {}) => ({ id: "root", children: [
@@ -25,10 +25,13 @@ const toggle = (tree) => tree.calls.flatMap(([, a]) => a).find((n) => n?.kind ==
 const click = (node) => node.handlers.on_click({}, fakeCx());
 const fresh = (o) => { resetHost(); host.layout = LAYOUT(o); };
 
-test("Settings → Office carries an exact copy of the mod's place.js", () => {
-  const mod = readFileSync(new URL("../../../defaults/mods/office/lib/place.js", import.meta.url), "utf8");
-  const copy = readFileSync(new URL("../../../defaults/frame/settings/office/place.js", import.meta.url), "utf8");
-  assert.equal(copy, mod);
+// Settings knows no office: the page is the mod's own view (mod.json "settings").
+test("Settings → Office is the office mod's page, not a copy in Settings", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/mod.json", import.meta.url), "utf8"));
+  assert.deepEqual(manifest.settings, { title: "Office", icon: "office.svg" });
+  assert.ok(existsSync(new URL("../../../defaults/mods/office/office.svg", import.meta.url)));
+  assert.ok(!existsSync(new URL("../../../defaults/frame/settings/office.js", import.meta.url)));
+  assert.ok(!existsSync(new URL("../../../defaults/frame/settings/office", import.meta.url)));
 });
 
 test("Settings → Office: on, in the tab, this space, everyone, by default", () => {

@@ -299,6 +299,11 @@ const SWAP: &str = "#swap";
 /// new VM instead of reloading into the old one (`files_changed`).
 const RESTART_MODS_AT: f64 = 0.75;
 
+/// QUOTERM: Settings' own pages, the ids of `SECTIONS` in
+/// defaults/frame/settings/main.js: `app.settings {section}` opens these there
+/// even when a mod is named or titles its page the same.
+const OWN_SETTINGS: &[&str] = &["look", "keyboard", "machines", "alerts", "updates", "privacy", "agents"];
+
 /// QuickJS reports allocation failures both as exceptions and as host errors.
 fn out_of_memory(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
@@ -1910,7 +1915,49 @@ impl AppWindow {
     }
 
     fn view_mod(&self, name: &str) -> Option<&Found> {
-        self.folders.get(name).filter(|folder| folder.has_view)
+        match mods::settings_page_of(name) {
+            // A mod's Settings page: its own folder, another view file.
+            Some(m) => self.folders.get(m).filter(|folder| folder.hint.settings_page().is_some()),
+            None => self.folders.get(name).filter(|folder| folder.has_view),
+        }
+    }
+
+    /// The mod whose Settings page `section` names: `mod:<name>`, the mod's
+    /// name, or the page's title (`accounts` for a page titled Accounts).
+    /// Settings' own pages ([`OWN_SETTINGS`]) win over a mod named or titled
+    /// the same; `mod:<name>` still reaches that mod.
+    fn settings_page_for(&self, section: &str) -> Option<String> {
+        let section = section.trim();
+        let named = match section.strip_prefix("mod:") {
+            Some(named) => named,
+            None if OWN_SETTINGS.iter().any(|own| own.eq_ignore_ascii_case(section)) => return None,
+            None => section,
+        };
+        if self.view_mod(&mods::settings_copy(named)).is_some() {
+            return Some(named.to_owned());
+        }
+        self.folders
+            .iter()
+            .filter(|(name, f)| !name.starts_with("frame-") && f.has_view)
+            .find(|(_, f)| f.hint.settings_page().is_some_and(|p| p.title.eq_ignore_ascii_case(section)))
+            .map(|(name, _)| name.clone())
+    }
+
+    /// The mods' pages in Settings (mod.json `"settings"`), by title: what
+    /// Settings lists after its own pages, as `{ id: "mod:<name>", title, icon }`.
+    fn settings_pages(&self) -> Vec<Value> {
+        let mut pages: Vec<(String, Value)> = self
+            .folders
+            .iter()
+            .filter(|(name, f)| !name.starts_with("frame-") && f.has_view)
+            .filter_map(|(name, f)| {
+                let page = f.hint.settings_page()?;
+                let icon = page.icon.map(|i| format!("mods/{name}/{i}"));
+                Some((page.title.to_lowercase(), json!({ "id": format!("mod:{name}"), "title": page.title, "icon": icon })))
+            })
+            .collect();
+        pages.sort_by(|a, b| a.0.cmp(&b.0));
+        pages.into_iter().map(|(_, p)| p).collect()
     }
 
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
@@ -1921,7 +1968,8 @@ impl AppWindow {
         };
         copy.id = mods::prepare_load(&copy.inst);
         self.mod_stamps.borrow_mut().entry(copy.inst.name.clone()).or_insert_with(|| crate::files::mod_stamp(&folder.dir));
-        match runtime.try_load(&folder.dir, window, cx) {
+        let entry = mods::settings_page_of(&copy.inst.name).and_then(|_| folder.hint.settings_page()).map(|p| p.view);
+        match runtime.try_load_entry(&folder.dir, entry.as_deref(), window, cx) {
             Ok(root) => {
                 if self.file_events.is_none() {
                     copy._watch = runtime.watch(&root, window, cx).map_err(|e| tracing::warn!("{}: no hot reload: {e:#}", copy.inst.name)).ok();
@@ -3788,7 +3836,19 @@ impl AppWindow {
                     self.close_overlay("settings", window, cx);
                 }
                 if !open || section.is_some() {
-                    let spec = json!({ "mod": "frame-settings", "kind": "dialog", "width": 880, "props": { "section": section } });
+                    // QUOTERM: a mod's page (`mod:<name>`) shows beside Settings' own list: the
+                    // list is Settings, the page is the mod's view (mod.json "settings").
+                    let pages = self.settings_pages();
+                    let page = section.as_deref().and_then(|s| self.settings_page_for(s));
+                    let section = page.as_ref().map(|m| format!("mod:{m}")).or(section);
+                    let spec = match page {
+                        Some(m) => json!({ "kind": "dialog", "width": 880, "height": 620, "layout": {
+                            "id": "settings", "type": "row", "children": [
+                                { "id": "list", "type": "block", "size": { "px": 190 }, "content": { "mod": "frame-settings", "props": { "section": section, "pages": pages, "list": true } } },
+                                { "id": "page", "type": "block", "content": { "mod": mods::settings_copy(&m) } },
+                            ] } }),
+                        None => json!({ "mod": "frame-settings", "kind": "dialog", "width": 880, "props": { "section": section, "pages": pages } }),
+                    };
                     self.open_overlay("settings".into(), spec, window, cx);
                 }
                 return;
@@ -8282,6 +8342,45 @@ export default class Probe extends View {
             let focused = crate::mods::shared("probe.focused").unwrap();
             assert_eq!(focused["selection"]["end"], json!({"row": 0, "col": col}), "{slot}: {focused}");
         }
+    }
+
+    #[test]
+    fn settings_own_pages_win_over_a_mod_of_the_same_name() {
+        in_own_process("settings_own_pages_win");
+    }
+
+    #[gpui::test]
+    fn settings_own_pages_win(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("settings_own_pages_win") {
+            return;
+        }
+        let page = r#"import { View, div } from "gpui-kit";
+export default class Page extends View { render() { return div().child("page"); } }
+"#;
+        let (view, cx) = open_window(cx, "agents", page, json!({ "id": "root", "type": "block", "content": { "tab": "active" } }));
+        let mods = crate::mods::app_dir().join("mods");
+        std::fs::write(mods.join("agents/mod.json"), r#"{ "place": "none", "settings": { "title": "Agents" } }"#).unwrap();
+        std::fs::write(mods.join("agents/settings.js"), page).unwrap();
+        std::fs::create_dir_all(mods.join("helper")).unwrap();
+        std::fs::write(mods.join("helper/mod.json"), r#"{ "place": "none", "settings": { "title": "Privacy" } }"#).unwrap();
+        std::fs::write(mods.join("helper/main.js"), page).unwrap();
+        std::fs::write(mods.join("helper/settings.js"), page).unwrap();
+        cx.update(|window, cx| view.update(cx, |this, cx| this.sync_folders(window, cx)));
+        cx.run_until_parked();
+        view.update(cx, |this, _| {
+            assert_eq!(this.settings_page_for("agents"), None, "Settings → Agents is the app's, though a mod is named agents");
+            assert_eq!(this.settings_page_for("Agents"), None);
+            assert_eq!(this.settings_page_for("privacy"), None, "a mod's page titled Privacy doesn't take Settings' own");
+            assert_eq!(this.settings_page_for("mod:agents").as_deref(), Some("agents"), "asked by mod:, the mod's page");
+            assert_eq!(this.settings_page_for("helper").as_deref(), Some("helper"));
+        });
+        // The ids are Settings' own list.
+        let main = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/defaults/frame/settings/main.js")).unwrap();
+        let list = &main[main.find("const SECTIONS = [").unwrap()..];
+        let list = &list[..list.find("];").unwrap()];
+        let ids: Vec<&str> = list.split("id: \"").skip(1).map(|r| &r[..r.find('"').unwrap()]).collect();
+        assert_eq!(ids, super::OWN_SETTINGS);
     }
 
     #[test]

@@ -3,13 +3,14 @@
 // Files and Changes. The choice is the bots mod's shared "quoterm.bots"
 // ({ enabled, place }); this page writes it and moves the panel at once with
 // layout commands. Bringing bots over from Orca starts here only (the bots
-// mod's bots.import opens its window). bots/place.js is an exact copy of the mod's lib/place.js
-// (a mod imports only its own files); a test fails when they drift apart.
+// mod's bots.import opens its window). It is the bots mod's page in Settings
+// (mod.json "settings"): Settings shows this view beside its list.
 
-import { div, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { layout, run, setShared, shared } from "herdr";
-import { PREF, placeCommands, places, pref } from "./bots/place.js";
+import { layout, run, setShared, shared, theme } from "herdr";
+import { PREF, placeCommands, places, pref } from "./lib/place.js";
+import { kit, page } from "./lib/settings-kit.js";
 
 const PLACES = [
   ["left", "Left, above projects"],
@@ -81,7 +82,7 @@ export function botsSection(view, t, _cx) {
           .text_size(12.5)
           .line_height("18px")
           .text_color(t.dim)
-          .child(svg("frame/settings/bot.svg").size(14).flex_none().mt(2))
+          .child(svg("mods/bots/bot.svg").size(14).flex_none().mt(2))
           .child(
             div().child(
               p.place === "left"
@@ -100,4 +101,10 @@ export function botsSection(view, t, _cx) {
       ),
     )
     .child(div().pt(14).text_size(12.5).line_height("18px").text_color(t.dim).child("A bot is an agent with a name, a soul and a memory; agents without a name stay in the Agents list."));
+}
+
+export default class BotsSettings extends View {
+  render(cx) {
+    return page(botsSection(kit, theme(), cx));
+  }
 }

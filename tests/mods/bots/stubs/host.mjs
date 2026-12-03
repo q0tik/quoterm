@@ -68,6 +68,7 @@ export const InputState = {
 };
 export const TextView = { markdown: (id, text) => element("TextView", [id, text]) };
 export const ScrollHandle = { new: () => ({ items: [], scroll_to_item(i) { this.items.push(i); } }) };
+export const Scrollbar = { vertical: (id) => element("scrollbar", [id]) };
 export const TextareaState = {
   new: (o = {}) => {
     notWhileRendering("TextareaState.new(...)");

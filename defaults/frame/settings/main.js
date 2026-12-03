@@ -3,12 +3,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
 import { qc, run, theme, themes, fonts, updates, telemetry, settings, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
-// QUOTERM: Settings → Accounts.
-import { accountsSection } from "./accounts.js";
-// QUOTERM: Settings → Bots.
-import { botsSection } from "./bots.js";
-// QUOTERM: Settings → Office.
-import { officeSection } from "./office.js";
 // QUOTERM: Settings → Agents.
 import { agentsPage, agentsSection } from "./agents.js";
 
@@ -22,10 +16,14 @@ const SECTIONS = [
   { id: "updates", title: "Updates", icon: "refresh" },
   { id: "privacy", title: "Privacy", icon: "shield" },
   { id: "agents", title: "Agents", icon: "agents" }, // QUOTERM
-  { id: "accounts", title: "Accounts", icon: "users" }, // QUOTERM
-  { id: "bots", title: "Bots", icon: "bot" }, // QUOTERM
-  { id: "office", title: "Office", icon: "office" }, // QUOTERM
 ];
+
+// QUOTERM: the mods' pages (mod.json "settings"), after Settings' own: the app
+// lists them (`{ id: "mod:<name>", title, icon }`) and shows the one picked
+// beside this list, drawn by the mod's own view. Settings knows no mod.
+const pages = () => (Array.isArray(props()?.pages) ? props().pages.filter((p) => typeof p?.id === "string" && typeof p.title === "string") : []);
+// This copy is only the list, beside a mod's page.
+const listOnly = () => props()?.list === true;
 
 const APPEARANCES = [
   [null, "System"],
@@ -46,15 +44,12 @@ const learnCli = () => qc(["--version"]).then((r) => { if (r?.code === 0) cli = 
 export default class Settings extends View {
   init(_props, cx) {
     const asked = props()?.section;
-    this.section = SECTIONS.some((s) => s.id === asked) ? asked : "look";
+    this.section = SECTIONS.some((s) => s.id === asked) || (listOnly() && pages().some((p) => p.id === asked)) ? asked : "look";
     this.picking = null; // "font" | "ui_font" while its list is open
     this.filter = "";
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
     this.fontInput.on("change", (_e, cx) => { this.filter = this.fontInput.value(); cx.notify(); });
     this.renameInput = InputState.new();
-    // QUOTERM: Accounts → Add Claude account; state can't be made during render.
-    this.accountName = InputState.new({ placeholder: "Name, e.g. Work" });
-    this.accountName.on("submit", (_e, cx) => this.accounts?.add(cx));
     // QUOTERM: Settings → Agents' inputs (made here: never during render).
     this.agentsPage = agentsPage();
     this.renameInput.on("focus", (_e, cx) => { this.renameFocused = true; cx.notify(); });
@@ -942,8 +937,9 @@ export default class Settings extends View {
       .border_color(t.border)
       .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Settings"))
       .children(
-        SECTIONS.map((s) => {
+        [...SECTIONS, ...pages()].map((s) => {
           const on = s.id === this.section;
+          const mod = s.id.startsWith("mod:");
           return h_flex()
             .id(`st-s-${s.id}`)
             .gap(10)
@@ -955,6 +951,11 @@ export default class Settings extends View {
             .bg(on ? t.raised : "#00000000")
             .hover((st) => st.bg(t.raised))
             .on_click((_e, cx) => {
+              // A mod's page shows beside this list; from there, Settings' own pages come back here.
+              if (mod || listOnly()) {
+                if (s.id !== this.section) run("app.settings", { section: s.id });
+                return;
+              }
               this.section = s.id;
               this.picking = null;
               this.machineEdit = null;
@@ -962,11 +963,17 @@ export default class Settings extends View {
               if (s.id === "machines") cx.spawn(async (cx) => { await this.loadMachines(); cx.notify(); });
               cx.notify();
             })
-            .child(svg(I(s.icon)).size(15).text_color(on ? t.accent : t.dim))
+            .child(svg(mod ? s.icon ?? I("palette") : I(s.icon)).size(15).text_color(on ? t.accent : t.dim))
             .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(s.title))
             .when(s.id === "updates" && waiting, (el) => el.child(div().w(7).h(7).rounded(4).bg(t.accent)));
         }),
       );
+    const feedback = this.button(t, "st-feedback", "Send feedback", () => { closeOverlay(props()?.overlay); run("app.feedback"); });
+    if (listOnly()) {
+      return v_flex().id("settings-list").track_focus(this.handle).size_full().h(620)
+        .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.close(); } })
+        .child(nav.w_full().h_full().child(div().flex_1()).child(feedback));
+    }
     return h_flex()
       .id("settings")
       .track_focus(this.handle)
@@ -998,7 +1005,7 @@ export default class Settings extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(nav.h_full().child(div().flex_1()).child(this.button(t, "st-feedback", "Send feedback", () => { closeOverlay(props()?.overlay); run("app.feedback"); })))
+      .child(nav.h_full().child(div().flex_1()).child(feedback))
       .child(
         // A bar that always shows: the pages are taller than the dialog and
         // people should see that they scroll.
@@ -1031,12 +1038,6 @@ export default class Settings extends View {
                           ? this.privacy(t)
                         : this.section === "agents" // QUOTERM
                           ? agentsSection(this, t, cx)
-                        : this.section === "accounts" // QUOTERM
-                          ? accountsSection(this, t, cx)
-                        : this.section === "bots" // QUOTERM
-                          ? botsSection(this, t, cx)
-                        : this.section === "office" // QUOTERM
-                          ? officeSection(this, t, cx)
                           : this.updates(t),
                   ),
               ),

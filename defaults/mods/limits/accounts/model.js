@@ -1,15 +1,15 @@
 // QUOTERM: what Settings → Accounts shows, without drawing it. Pure: no
-// herdr or gpui imports, so it is tested in Node beside the limits mod.
+// herdr or gpui imports, so it is tested in Node.
 //
 // Readings are the limits mod's own (shared "quoterm.limits.state"); the
 // account a CLI is signed in to is read here, kept in memory and never
 // written anywhere.
 
-import { providersFor } from "./limits/providers/index.js";
-import { effectivePrefs, inPanel, isShown } from "./limits/lib/prefs.js";
-import { ago, level, pace, timeLeft } from "./limits/lib/format.js";
-import { jsonLines } from "./limits/lib/report.js";
-import { accountsOf, argvAs, defaultAccount } from "./limits/lib/registry.js";
+import { providersFor } from "../providers/index.js";
+import { effectivePrefs, inPanel, isShown } from "../lib/prefs.js";
+import { ago, level, pace, timeLeft } from "../lib/format.js";
+import { jsonLines } from "../lib/report.js";
+import { accountsOf, argvAs, defaultAccount } from "../lib/registry.js";
 
 // The limits mod's keys (defaults/mods/limits/actions.js).
 export const KEY_STATE = "quoterm.limits.state";
