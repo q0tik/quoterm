@@ -249,6 +249,11 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 {
                     Some(Value::Null)
                 }
+                // QUOTERM: the tab bar names its panel buttons from their mods' mod.json.
+                "readTextFile" if first.as_str().is_some_and(|p| p.starts_with("/fixture/app/mods/") && p.ends_with("/mod.json")) => {
+                    let path = first.as_str().unwrap().trim_start_matches("/fixture/app/mods/");
+                    Some(DEFAULT_MODS.iter().find(|(p, _)| *p == path).map_or(Value::Null, |(_, b)| json!(String::from_utf8_lossy(b))))
+                }
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
@@ -608,6 +613,22 @@ fn describe_with_values(
     values: BTreeMap<String, Value>,
     setup: Option<&str>,
 ) -> anyhow::Result<String> {
+    describe_values(cx, staged, entry, values, setup, false)
+}
+
+/// QUOTERM: described again once what its first render started (reads) has finished.
+fn describe_settled(cx: &mut TestAppContext, staged: &Staged, entry: &str, values: BTreeMap<String, Value>) -> anyhow::Result<String> {
+    describe_values(cx, staged, entry, values, None, true)
+}
+
+fn describe_values(
+    cx: &mut TestAppContext,
+    staged: &Staged,
+    entry: &str,
+    values: BTreeMap<String, Value>,
+    setup: Option<&str>,
+    settle: bool,
+) -> anyhow::Result<String> {
     let calls = Rc::new(RefCell::new(Calls::default()));
     // QUOTERM: `shared` in the values seeds what shared() reads.
     let mut values = values;
@@ -622,13 +643,14 @@ fn describe_with_values(
     let runtime = ShellRuntime::new_isolated()?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);
-    let result = window.update(cx, |_, window, cx| {
-        let mut session = DescriptionSession::load(runtime, root, policy, window, cx)?;
-        let first = session.describe(window, cx)?;
-        let second = session.describe(window, cx)?;
-        assert!(!first.is_empty() && !second.is_empty(), "empty description: {entry}");
-        Ok(second)
-    })?;
+    let mut session = window.update(cx, |_, window, cx| DescriptionSession::load(runtime, root, policy, window, cx))??;
+    let first = window.update(cx, |_, window, cx| session.describe(window, cx))??;
+    if settle {
+        cx.run_until_parked();
+    }
+    let second = window.update(cx, |_, window, cx| session.describe(window, cx))??;
+    assert!(!first.is_empty() && !second.is_empty(), "empty description: {entry}");
+    let result = Ok::<_, anyhow::Error>(second);
     window.update(cx, |_, window, _| window.remove_window())?;
     // localStorage writes land on the executor: let them finish while the
     // staged folder is still there, or they recreate it after its drop.
@@ -720,28 +742,39 @@ fn tabs_leave_room_for_macos_traffic_lights(cx: &mut TestAppContext) {
     }
 }
 
-/// QUOTERM: the office's tab sits beside Files and Changes on a home that
-/// never opened Settings → Office (its default is the top right), and leaves
-/// when the choice is the strip or off.
+/// QUOTERM: the tab bar's panel buttons are the right panel's children the
+/// layout shows, named from their mods' mod.json: Files, Changes and Office on
+/// a fresh home (the bots start on the left), Bots while the choice puts them
+/// on the right, no Office while it is in the strip or off (each mod.json's
+/// "tab" condition, read by the tab bar, which names neither), and none for a
+/// child the layout hides.
 #[gpui::test]
 fn the_office_tab_is_there_by_default(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let main: Value = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
-    for (choice, shown) in [
-        (None, true),
-        (Some(json!({"place": "right"})), true),
-        (Some(json!({"place": "bottom"})), false),
-        (Some(json!({"enabled": false})), false),
+    for (shared, office_hidden, bots, office) in [
+        (json!({}), false, false, true),
+        (json!({"quoterm.office": {"place": "right"}}), false, false, true),
+        (json!({"quoterm.office": {"place": "bottom"}}), false, false, false),
+        (json!({"quoterm.office": {"enabled": false}}), false, false, false),
+        (json!({"quoterm.bots": {"place": "right"}}), false, true, true),
+        (json!({"quoterm.bots": {"enabled": false, "place": "right"}}), false, false, true),
+        (json!({}), true, false, false),
     ] {
+        let mut layout = main.clone();
+        let body = &mut layout["children"][1]["children"][1]["children"][1]["children"][0];
+        assert_eq!(body["id"], "panel-body");
+        let child = body["children"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == "office-panel").unwrap();
+        child["hidden"] = json!(office_hidden);
         let mut values = fixture(true, props(), updates("current", "current"));
-        values.insert("layout".into(), main.clone());
-        if let Some(choice) = &choice {
-            values.insert("shared".into(), json!({"quoterm.office": choice}));
-        }
-        let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
-        assert!(tree.contains("panel-files") && tree.contains("panel-changes"), "{choice:?}: {tree}");
-        assert_eq!(tree.contains("panel-office-panel"), shown, "{choice:?}: {tree}");
+        values.insert("layout".into(), layout);
+        values.insert("shared".into(), shared.clone());
+        let tree = describe_settled(cx, &staged, "mods/tabs", values).unwrap();
+        assert!(tree.contains("panel-files") && tree.contains("panel-changes"), "{shared}: {tree}");
+        assert!(tree.contains("mods/files/file.svg") && tree.contains("Changes"), "{shared}: {tree}");
+        assert_eq!(tree.contains("panel-bots-panel"), bots, "{shared}/{office_hidden}: {tree}");
+        assert_eq!(tree.contains("panel-office-panel"), office, "{shared}/{office_hidden}: {tree}");
     }
 }
 

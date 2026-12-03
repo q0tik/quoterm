@@ -81,3 +81,16 @@ test("place.js: the choice's defaults, and where a copy is on screen", () => {
   assert.equal(onScreen(null, "window"), true);
   assert.deepEqual(placeCommands(LAYOUT({ panelHidden: false, active: "office-panel" }), { place: "bottom" }), [["layout.hide", { id: "panel" }]]);
 });
+
+// The tab bar shows the Office button from mod.json's "tab" condition (it runs
+// no office code): it has to say what pref() says about the right panel.
+test("mod.json's tab condition shows the Office button exactly while pref() puts the office on the right", () => {
+  const { tab } = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/mod.json", import.meta.url), "utf8"));
+  assert.equal(tab.shared, "quoterm.office");
+  for (const v of [null, {}, { place: "right" }, { place: "bottom" }, { enabled: false }, { enabled: false, place: "bottom" }, { enabled: true, place: "right", who: "bots" }]) {
+    const value = { ...tab.default, ...(v ?? {}) };
+    const shown = Object.entries(tab.when).every(([k, x]) => value[k] === x);
+    const p = pref(v);
+    assert.equal(shown, p.enabled && p.place === "right", JSON.stringify(v));
+  }
+});

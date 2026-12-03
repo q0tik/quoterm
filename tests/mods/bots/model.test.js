@@ -215,3 +215,16 @@ test("listBots from the core's list (hc bots --json, §11.3): those bots, headed
   assert.equal(old.find((b) => b.id === "cto").address, "t32", "kind=direct heads it on both paths");
   assert.deepEqual(listBots([], [], null, [], []), [], "an empty list from the core is no bots");
 });
+
+// The tab bar shows the Bots button from mod.json's "tab" condition (it runs
+// no bots code): it has to say what pref() says about the right panel.
+test("mod.json's tab condition shows the Bots button exactly while pref() puts the bots on the right", () => {
+  const { tab } = JSON.parse(readFileSync(new URL("../../../defaults/mods/bots/mod.json", import.meta.url), "utf8"));
+  assert.equal(tab.shared, PREF);
+  for (const v of [null, {}, { place: "right" }, { enabled: true, place: "right" }, { enabled: false, place: "right" }, { enabled: false }, { place: "left" }]) {
+    const value = { ...tab.default, ...(v ?? {}) };
+    const shown = Object.entries(tab.when).every(([k, x]) => value[k] === x);
+    const p = pref(v);
+    assert.equal(shown, p.enabled && p.place === "right", JSON.stringify(v));
+  }
+});

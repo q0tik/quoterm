@@ -1,6 +1,8 @@
 {
   "place": "none",
   "title": "Bots",
+  "icon": "mods/bots/bot.svg",
+  "tab": { "shared": "quoterm.bots", "default": { "enabled": true, "place": "left" }, "when": { "enabled": true, "place": "right" } },
   "palette": [
     { "title": "New bot", "command": "bots.new", "words": "bot create новый бот" }
   ]
