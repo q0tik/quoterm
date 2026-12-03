@@ -9,7 +9,7 @@
 // The pure half (parse, write, the command an agent runs) takes no host; the
 // rest reads and writes through `herdr` (readTextFile, writeTextFile, exec),
 // so the settings, the importer, "Open" and the panel share one reader.
-import { appHome, exec, home, launchArgv, launchPermissions, readTextFile, writeTextFile, window as appWindow } from "herdr";
+import { appHome, exec, home, launchArgv, launchPermissions, launchSkill, readTextFile, writeTextFile, window as appWindow } from "herdr";
 import { argvAs, accountsOf, parseRegistry } from "./registry.js";
 import { call, configName, named } from "../conversations/core.js";
 
@@ -114,8 +114,8 @@ export const shJoin = (argv) => argv.map(shQuote).join(" ");
  * it; the core knows no vendors. Permission flags, the agent's own arguments
  * and environment and any command's arguments come from Settings → Agents
  * through `launch` (the host's launchArgv, as every terminal the app starts
- * gets them): a bot's own permissions win over the settings' mode, `inherit`
- * takes it. A Codex bot always gets `--disable image_generation`: pictures
+ * gets them, with the agent's qc skill): a bot's own permissions win over the
+ * settings' mode, `inherit` takes it. A Codex bot always gets `--disable image_generation`: pictures
  * only come from the owner's button. `account` is an id from Settings →
  * Accounts (`registry`, shared "quoterm.accounts"): its folder goes in through
  * `env`, as the New menu does. `other` keeps `custom` (the command the person
@@ -216,16 +216,18 @@ export function followsSettings(fields) {
 }
 
 /**
- * bot.md with its command's permission flags swapped for what Settings → Agents
- * says now (`permit`: the host's launchPermissions), or null when it stays: only
- * a bot whose permissions are `inherit` and whose command `followsSettings`.
+ * bot.md with its command in step with what the app gives its agent now, or null
+ * when it stays: only a bot whose command `followsSettings`. A bot whose
+ * permissions are `inherit` gets its permission flags swapped for what Settings →
+ * Agents says (`permit`: the host's launchPermissions); every such bot gets its
+ * agent's qc skill when it hasn't got it (`skill`: the host's launchSkill).
  * Every other word of the command (an MCP config, a system prompt file) stays.
  */
-export function inheritedUpdate(text, permit = launchPermissions) {
+export function inheritedUpdate(text, permit = launchPermissions, skill = launchSkill) {
   const { fields, error } = parseBotMd(text);
-  if (error || fields.permissions !== "inherit" || !followsSettings(fields)) return null;
+  if (error || !followsSettings(fields)) return null;
   const words = shellWords(fields.command);
-  const next = permit(words, { permissions: null });
+  const next = skill(fields.permissions === "inherit" ? permit(words, { permissions: null }) : words);
   if (JSON.stringify(next) === JSON.stringify(words)) return null;
   return updateBotMd(text, { command: shJoin(next) });
 }
@@ -407,20 +409,20 @@ export async function createBot(root, id, fields, body) {
 }
 
 /**
- * Swaps the permission flags of every bot that follows Settings → Agents
- * (inheritedUpdate), each only if its bot.md didn't change meanwhile. The
+ * Brings every bot that follows Settings → Agents in step (inheritedUpdate:
+ * permission flags, the qc skill), each only if its bot.md didn't change meanwhile. The
  * bots panel runs it with each read of the folders (on start, on a change
  * under them, at least every 15 s) when Settings → Agents changed.
  * `folders`: a listing already read (listFolders). Returns `{ changed }` (the
  * ids it rewrote) and `failed` (bots someone wrote meanwhile: the next pass).
  */
-export async function syncInherited(root, permit = launchPermissions, folders = null) {
+export async function syncInherited(root, permit = launchPermissions, folders = null, skill = launchSkill) {
   const changed = [];
   let failed = 0;
   for (const f of folders ?? (await listFolders(root))) {
     const text = await readTextFile(join(f.dir, "bot.md")).catch(() => null);
     if (text == null) continue;
-    const next = inheritedUpdate(text, permit);
+    const next = inheritedUpdate(text, permit, skill);
     if (!next) continue;
     try {
       await saveBotMd(f.dir, next, text);

@@ -8,7 +8,7 @@
 // Import from Orca window (props {import: true}).
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, checking, closeOverlay, home, launchPermissions, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
+import { agents, checking, closeOverlay, home, launchPermissions, launchSkill, layout, nextCommand, notify, props, run, shared, terminals, theme, watchFolder } from "herdr";
 import { MAIL_PEERS, firstUnread, listBots, urgent } from "./lib/model.js";
 import { PREF, placeCommands, pref } from "./lib/place.js";
 import { botsRoot, coreBots, initials, listFolders, refreshAvatars, syncInherited, tint } from "./lib/botfiles.js";
@@ -159,21 +159,22 @@ export default class Bots extends View {
     cx.notify();
   }
 
-  // Bots whose permissions follow Settings → Agents: their command's permission
-  // flags swapped when what Settings → Agents gives the bots' agents changed
-  // since the last look (launchPermissions reads settings.json), which comes
+  // Bots whose command follows Settings → Agents: their permission flags (when
+  // they inherit them) and their agent's qc skill brought in step when what the
+  // app gives the bots' agents changed since the last look (launchPermissions
+  // reads settings.json, launchSkill the skill kit), which comes
   // with each read of the folders (lib/botfiles.js syncInherited). Both panels
   // may run it; a write checks what it replaces, and a bot someone wrote
   // meanwhile is tried again on the next look.
   // Null when nothing changed (no wait added to the folders' loop), else the sync's promise.
   followLaunch(root) {
-    const key = JSON.stringify([...["claude", "codex", "agy"].map((a) => launchPermissions([a])), (this.folders ?? []).map((f) => f.id)]);
+    const key = JSON.stringify([...["claude", "codex", "agy"].map((a) => [launchPermissions([a]), launchSkill([a])]), (this.folders ?? []).map((f) => f.id)]);
     if (key === this.launchSeen) return null;
     if (!this.folders?.length) {
       this.launchSeen = key;
       return null;
     }
-    return syncInherited(root, launchPermissions, this.folders).then((r) => { if (!r.failed) this.launchSeen = key; }, () => {});
+    return syncInherited(root, launchPermissions, this.folders, launchSkill).then((r) => { if (!r.failed) this.launchSeen = key; }, () => {});
   }
 
   // The bots' folders and the core's list of them: read now, again on each

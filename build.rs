@@ -1,7 +1,7 @@
 //! Embeds the default mods (defaults/mods/**), the program icons
-//! (defaults/icons/*), the frame's mods (defaults/frame/**), the layouts
-//! (defaults/layouts/*) and the themes (defaults/themes/*) so Quoterm can
-//! install them.
+//! (defaults/icons/*), the frame's mods (defaults/frame/**), the qc skill kit
+//! (defaults/qc-skill/**), the layouts (defaults/layouts/*) and the themes
+//! (defaults/themes/*) so Quoterm can install them.
 //!
 //! Worktrees may share one target dir, and with it this script and its output.
 //! So nothing here names this checkout: paths are relative to the package and
@@ -85,6 +85,7 @@ fn main() {
     embed(&base, "defaults/mods", "DEFAULT_MODS", "default_mods.rs");
     embed(&base, "defaults/icons", "DEFAULT_ICONS", "default_icons.rs");
     embed(&base, "defaults/frame", "FRAME_MODS", "frame_mods.rs");
+    embed(&base, "defaults/qc-skill", "QC_SKILL", "qc_skill.rs");
 
     // Windows takes the window, taskbar and Start menu icon from the program file.
     #[cfg(windows)]

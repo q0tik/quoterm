@@ -13,8 +13,12 @@
 //! choice, 2026-12-02). `own` adds no permission flag: the agent's own config
 //! decides. Flags go right after the program (`claude <added> <given>`);
 //! environment through `env` in front of it, which an account's `env
-//! CLAUDE_CONFIG_DIR=...` already uses. A command that already names one of
-//! its agent's permission flags keeps it and gets no other.
+//! CLAUDE_CONFIG_DIR=...` already uses (a variable the command sets there
+//! keeps its value). A command that already names one of its agent's
+//! permission flags keeps it and gets no other.
+//!
+//! Last comes the agent's qc skill (programs.json's `skill`, see skill.rs): what
+//! makes an agent Quoterm starts know `qc`. Only commands Quoterm starts get it.
 
 use crate::programs::Launchable;
 use serde_json::Value;
@@ -33,6 +37,8 @@ pub struct Defaults {
     pub agents: BTreeMap<String, Agent>,
     /// Any command (by name): its arguments, leading `NAME=value` words its environment.
     pub commands: BTreeMap<String, String>,
+    /// The qc skill kit (skill.rs); None: no skills (tests, and before it is written).
+    pub kit: Option<crate::skill::Kit>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -74,13 +80,16 @@ impl Defaults {
         d
     }
 
-    /// settings.json as it is now (read on every launch, so changes apply at once).
+    /// settings.json as it is now (read on every launch, so changes apply at once),
+    /// with the qc skill kit.
     pub fn load() -> Defaults {
-        std::fs::read_to_string(crate::settings::path())
+        let mut d = std::fs::read_to_string(crate::settings::path())
             .ok()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .map(|v| Defaults::from_settings(&v))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        d.kit = crate::skill::current();
+        d
     }
 
     /// The mode an agent starts with: `forced` (a bot's own), else its own, else all agents'.
@@ -272,6 +281,9 @@ pub fn groups(
         }
     }
     out.extend(settings);
+    if let Some(skill) = agent.as_ref().and_then(|a| skill_group(a, d.kit.as_ref()?)) {
+        out.push(skill);
+    }
     out.retain(|g| !g.env.is_empty() || !g.args.is_empty());
     // Every spelling of a flag skips its group: Settings' `--model` loses to the
     // command's `-m` (and the core reads the same lists from launch.json).
@@ -293,6 +305,31 @@ pub fn groups(
     out
 }
 
+/// The group an agent's qc skill adds (programs.json's `skill`, `{skill}` filled
+/// with the kit's folder), unless it needs a flag its CLI hasn't shown. It is
+/// skipped when the command already gives the same option: a keyed one's key
+/// (`-c developer_instructions=`), else the option with the same value (the kit's
+/// `--add-dir`), so a command that has it never gets it twice.
+fn skill_group(a: &Launchable, kit: &crate::skill::Kit) -> Option<Group> {
+    let recipe = a.skill.as_deref()?;
+    if a.skill_needs.is_some() && !kit.ready.contains(&a.key) {
+        return None;
+    }
+    let fill = |w: String| w.replace(crate::skill::PLACEHOLDER, &kit.dir);
+    let (env, args) = words(recipe);
+    let env: Vec<(String, String)> = env.into_iter().map(|(k, v)| (k, fill(v))).collect();
+    let args: Vec<String> = args.into_iter().map(fill).collect();
+    let mut unless = Vec::new();
+    for g in options(vec![], args.clone()) {
+        let Some(flag) = g.args.first().filter(|w| w.starts_with('-')) else { continue };
+        unless.extend(g.unless);
+        if let ([_, value], false) = (&g.args[..], KEYED.contains(&flag.as_str())) {
+            unless.push(format!("{flag} {value}"));
+        }
+    }
+    Some(Group { env, args, unless })
+}
+
 /// `argv` with the launch defaults added. `agent_of` finds a command's agent
 /// (programs.json); `forced` is a mode that wins over the settings (a bot's own).
 pub fn apply_with(
@@ -302,18 +339,75 @@ pub fn apply_with(
     agent_of: impl Fn(&str) -> Option<Launchable>,
 ) -> Vec<String> {
     let Some(at) = program_at(&argv) else { return argv };
+    let groups = groups(&argv[at], d, forced, agent_of);
+    add(argv, at, groups)
+}
+
+/// `argv` (its program at `at`) with `groups` added, each unless the command (or a
+/// group before it) names one of its `unless`. A variable the command's `env`
+/// prefix sets keeps the command's value.
+fn add(argv: Vec<String>, at: usize, groups: Vec<Group>) -> Vec<String> {
+    let set: Vec<String> = argv[..at].iter().filter_map(|w| w.split_once('=').map(|(k, _)| k.to_owned())).collect();
     let mut seen: Vec<String> = argv[at + 1..].to_vec();
     let mut env: Vec<(String, String)> = Vec::new();
     let mut args: Vec<String> = Vec::new();
-    for g in groups(&argv[at], d, forced, agent_of) {
+    for g in groups {
         if names_flag(&seen, &g.unless) {
             continue;
         }
         seen.extend(g.args.iter().cloned());
-        env.extend(g.env);
+        env.extend(g.env.into_iter().filter(|(k, _)| !set.contains(k)));
         args.extend(g.args);
     }
     put(argv, at, env, args)
+}
+
+/// `argv` with its agent's qc skill added when it hasn't got it; nothing else changes.
+pub fn with_skill_with(argv: Vec<String>, d: &Defaults, agent_of: impl Fn(&str) -> Option<Launchable>) -> Vec<String> {
+    let Some(at) = program_at(&argv) else { return argv };
+    let Some(skill) = agent_of(&argv[at]).and_then(|a| skill_group(&a, d.kit.as_ref()?)) else { return argv };
+    add(argv, at, vec![skill])
+}
+
+/// `argv` without its agent's qc skill: for another machine, where the kit's
+/// folder isn't. The skill's environment words and its arguments (where they
+/// stand together) go; everything else stays.
+pub fn without_skill_with(argv: Vec<String>, d: &Defaults, agent_of: impl Fn(&str) -> Option<Launchable>) -> Vec<String> {
+    let Some(at) = program_at(&argv) else { return argv };
+    let Some(agent) = agent_of(&argv[at]) else { return argv };
+    let Some(kit) = d.kit.as_ref() else { return argv };
+    // Whatever the probe says now: a skill added earlier still goes.
+    let kit = crate::skill::Kit { dir: kit.dir.clone(), ready: [agent.key.clone()].into() };
+    let Some(skill) = skill_group(&agent, &kit) else { return argv };
+    let drop: Vec<String> = skill.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let mut prefix: Vec<String> = argv[..at].iter().filter(|w| !drop.contains(w)).cloned().collect();
+    if prefix.len() == 1 {
+        prefix.clear(); // only `env` was left
+    }
+    let mut rest: Vec<String> = argv[at + 1..].to_vec();
+    let n = skill.args.len();
+    if let Some(i) = (n > 0).then(|| rest.windows(n).position(|w| w == skill.args.as_slice())).flatten() {
+        rest.drain(i..i + n);
+    }
+    prefix.push(argv[at].clone());
+    prefix.extend(rest);
+    prefix
+}
+
+/// The environment every terminal the app starts on this machine gets from the
+/// agents' skills (Claude Code's plugin folder), so an agent typed in its shell
+/// knows `qc` too. Only skills that need no flag: environment can't wait for one.
+pub fn skill_env_with(d: &Defaults, agents: &[Launchable]) -> Vec<(String, String)> {
+    let Some(kit) = d.kit.as_ref() else { return vec![] };
+    let mut env: Vec<(String, String)> = Vec::new();
+    for a in agents.iter().filter(|a| a.skill_needs.is_none()) {
+        for (k, v) in skill_group(a, kit).map(|g| g.env).unwrap_or_default() {
+            if !env.iter().any(|(e, _)| *e == k) {
+                env.push((k, v));
+            }
+        }
+    }
+    env
 }
 
 /// `argv` with `env` in front of its program (through `env`) and `args` right after it.
@@ -484,6 +578,21 @@ pub fn apply_forced(argv: Vec<String>, forced: Option<&str>, agent: Option<&str>
 /// As `repermit_with`, with the person's settings.
 pub fn repermit(argv: Vec<String>, forced: Option<&str>, agent: Option<&str>) -> Vec<String> {
     repermit_with(argv, &Defaults::load(), forced, |c| crate::programs::launchable(c, agent))
+}
+
+/// As `with_skill_with`, with the kit as it is now.
+pub fn with_skill(argv: Vec<String>, agent: Option<&str>) -> Vec<String> {
+    with_skill_with(argv, &Defaults::load(), |c| crate::programs::launchable(c, agent))
+}
+
+/// As `without_skill_with`, with the kit as it is now.
+pub fn without_skill(argv: Vec<String>) -> Vec<String> {
+    without_skill_with(argv, &Defaults::load(), |c| crate::programs::launchable(c, None))
+}
+
+/// As `skill_env_with`, with the kit and the programs table as they are now.
+pub fn skill_env() -> Vec<(String, String)> {
+    skill_env_with(&Defaults::load(), &crate::programs::launchables())
 }
 
 #[cfg(test)]
@@ -801,6 +910,126 @@ mod tests {
         assert_eq!(read, t);
         assert!(write_table_in(&dir, &json!({})).unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn kit(ready: &[&str]) -> Defaults {
+        Defaults { kit: Some(crate::skill::Kit { dir: "/q/qc-skill".into(), ready: ready.iter().map(|s| s.to_string()).collect() }), ..Defaults::default() }
+    }
+
+    fn with(d: &Defaults, argv: &[&str]) -> String {
+        line(apply_with(argv.iter().map(|s| s.to_string()).collect(), d, None, shipped))
+    }
+
+    /// Codex's skill: `-c developer_instructions="..."`, a pointer to `qc --skill`.
+    fn codex_skill() -> String {
+        let (_, args) = words(&shipped("codex").unwrap().skill.unwrap());
+        assert_eq!(args[0], "-c");
+        assert!(args[1].starts_with("developer_instructions=\"You run in a Quoterm terminal") && args[1].contains("run `qc --skill`"), "{}", args[1]);
+        format!("-c {}", args[1])
+    }
+
+    #[test]
+    fn every_agent_quoterm_starts_gets_its_qc_skill() {
+        let d = kit(&["antigravity"]);
+        assert_eq!(with(&d, &["claude"]), "env CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude claude --dangerously-skip-permissions");
+        assert_eq!(with(&d, &["codex", "--no-daemon"]), format!("codex --dangerously-bypass-approvals-and-sandbox {} --no-daemon", codex_skill()));
+        assert_eq!(with(&d, &["agy"]), "agy --dangerously-skip-permissions --add-dir /q/qc-skill/agy");
+        assert_eq!(with(&d, &["pi"]), "pi", "no skill for Pi");
+        assert_eq!(with(&d, &["vim", "x"]), "vim x", "not an agent");
+        assert_eq!(with(&Defaults::default(), &["claude"]), "claude --dangerously-skip-permissions", "no kit written: no skill");
+    }
+
+    #[test]
+    fn an_older_cli_without_the_flag_its_skill_needs_starts_as_before() {
+        // agy's skill needs `--add-dir`: until `agy --help` showed it, nothing is added.
+        let older = kit(&[]);
+        assert_eq!(with(&older, &["agy", "--model", "m"]), "agy --dangerously-skip-permissions --model m");
+        assert_eq!(core_table(&older, ["agy".to_string()], shipped)["agy"].as_array().unwrap().len(), 1, "launch.json: permission flags only");
+        // Skills that need no flag (an environment variable, a config key) don't wait.
+        assert!(with(&older, &["claude"]).starts_with("env CLAUDE_CODE_PLUGIN_DIRS="));
+        assert!(with(&older, &["codex"]).contains("developer_instructions="));
+    }
+
+    #[test]
+    fn the_owners_settings_and_flags_stay_beside_the_skill() {
+        let mut d = kit(&["antigravity"]);
+        let settings = Defaults::from_settings(&json!({
+            "agents": {"permissions": "ask", "claude": {"permissions": "full-access", "args": "--model haiku", "env": {"DEBUG": "1"}}},
+            "commands": {"agy": "--effort low"}
+        }));
+        d.permissions = settings.permissions;
+        d.agents = settings.agents;
+        d.commands = settings.commands;
+        assert_eq!(
+            with(&d, &["claude", "fix it"]),
+            "env DEBUG=1 CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude claude --dangerously-skip-permissions --model haiku fix it"
+        );
+        assert_eq!(with(&d, &["agy"]), "agy --effort low --add-dir /q/qc-skill/agy");
+        assert_eq!(with(&d, &["codex", "-m", "o3"]), format!("codex -a on-request -s read-only {} -m o3", codex_skill()));
+        // The person's own flags, and a bot's forced mode, are kept.
+        assert_eq!(
+            with(&d, &["claude", "--permission-mode", "plan"]),
+            "env DEBUG=1 CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude claude --model haiku --permission-mode plan"
+        );
+        let bot = apply_with(vec!["claude".into()], &kit(&[]), Some("auto"), shipped);
+        assert_eq!(line(bot), "env CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude claude --permission-mode auto");
+    }
+
+    #[test]
+    fn a_command_that_gives_the_skills_option_or_variable_keeps_its_own() {
+        let d = kit(&["antigravity"]);
+        assert_eq!(with(&d, &["codex", "-c", "developer_instructions=mine"]), "codex --dangerously-bypass-approvals-and-sandbox -c developer_instructions=mine");
+        assert_eq!(with(&d, &["codex", "--config=developer_instructions=mine"]), "codex --dangerously-bypass-approvals-and-sandbox --config=developer_instructions=mine");
+        assert_eq!(
+            with(&d, &["env", "CLAUDE_CODE_PLUGIN_DIRS=/mine", "claude"]),
+            "env CLAUDE_CODE_PLUGIN_DIRS=/mine claude --dangerously-skip-permissions",
+            "the command's own plugin folders"
+        );
+        assert_eq!(with(&d, &["agy", "--add-dir", "/work"]), "agy --dangerously-skip-permissions --add-dir /q/qc-skill/agy --add-dir /work", "another folder: both");
+        // Applied twice (a saved command started again): nothing doubles.
+        for argv in [&["claude"][..], &["codex", "--no-daemon"], &["agy"], &["env", "CLAUDE_CONFIG_DIR=/h/w", "claude"]] {
+            let once = apply_with(argv.iter().map(|s| s.to_string()).collect(), &d, None, shipped);
+            assert_eq!(apply_with(once.clone(), &d, None, shipped), once, "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn with_skill_adds_only_the_skill_and_only_once() {
+        let d = kit(&["antigravity"]);
+        let skill = |argv: &[&str]| line(with_skill_with(argv.iter().map(|s| s.to_string()).collect(), &d, shipped));
+        assert_eq!(skill(&["claude", "--permission-mode", "manual"]), "env CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude claude --permission-mode manual");
+        assert_eq!(skill(&["env", "CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude", "claude"]), "env CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude claude");
+        assert_eq!(skill(&["agy", "--mode", "auto", "--add-dir", "/q/qc-skill/agy"]), "agy --mode auto --add-dir /q/qc-skill/agy");
+        assert_eq!(skill(&["agy"]), "agy --add-dir /q/qc-skill/agy");
+        assert_eq!(skill(&["sh", "-c", "claude"]), "sh -c claude", "a shell line: not ours to read");
+        assert_eq!(line(with_skill_with(vec!["agy".into()], &kit(&[]), shipped)), "agy", "an older agy");
+    }
+
+    #[test]
+    fn another_machine_gets_no_skill() {
+        let d = kit(&["antigravity"]);
+        for argv in [&["claude", "x"][..], &["codex", "--no-daemon"], &["agy", "--model", "m"], &["env", "CLAUDE_CONFIG_DIR=/h", "claude"]] {
+            let given: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
+            let with_it = apply_with(given.clone(), &d, None, shipped);
+            let without = without_skill_with(with_it, &d, shipped);
+            assert_eq!(without, apply_with(given, &Defaults::default(), None, shipped), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn terminals_get_the_skills_environment_only() {
+        let agents: Vec<Launchable> = ["claude", "codex", "agy", "pi"].iter().filter_map(|c| shipped(c)).collect();
+        assert_eq!(skill_env_with(&kit(&["antigravity"]), &agents), vec![("CLAUDE_CODE_PLUGIN_DIRS".to_string(), "/q/qc-skill/claude".to_string())]);
+        assert!(skill_env_with(&Defaults::default(), &agents).is_empty());
+    }
+
+    #[test]
+    fn qc_run_gets_the_same_skills_from_launch_json() {
+        let t = core_table(&kit(&["antigravity"]), ["claude", "codex", "agy"].map(String::from), shipped);
+        let last = |k: &str| t[k].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(last("claude"), json!({"args": [], "env": {"CLAUDE_CODE_PLUGIN_DIRS": "/q/qc-skill/claude"}}));
+        assert_eq!(last("agy"), json!({"args": ["--add-dir", "/q/qc-skill/agy"], "unless": ["--add-dir /q/qc-skill/agy"]}));
+        assert_eq!(last("codex")["unless"], json!(["-c developer_instructions=", "--config developer_instructions="]));
     }
 
     #[test]

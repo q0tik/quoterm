@@ -79,6 +79,10 @@ pub fn write_workspace() -> std::io::Result<()> {
         let _ = std::fs::remove_file(dir.join("CLAUDE.md"));
     }
     write_if_changed(&dir.join("herdr.d.ts"), DECLARATIONS)?;
+    // The qc skill's kit (skill.rs): agents start without it when it can't be written.
+    if let Err(e) = crate::skill::install() {
+        eprintln!("herdr-app: cannot write {}: {e}", crate::skill::dir().display());
+    }
     let types = herdr_shell::type_declarations(&herdr_shell::FrozenComponentRegistry::default());
     write_if_changed(&dir.join("gpui-kit.d.ts"), &types)?;
     let _ = std::fs::remove_dir_all(frame_dir());
@@ -1357,6 +1361,11 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             let forced = opt_str(a.get(1), "permissions");
             let agent = opt_str(a.get(1), "agent");
             Ok(to_host(&json!(crate::launch::repermit(argv, forced.as_deref(), agent.as_deref()))))
+        })
+        .function("launchSkill", |a| {
+            let argv = strings(a.get(0));
+            let agent = opt_str(a.get(1), "agent");
+            Ok(to_host(&json!(crate::launch::with_skill(argv, agent.as_deref()))))
         })
         .async_function("pickFolder", |a| {
             let prompt = a.get(0).map(from_host).and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Open".into());

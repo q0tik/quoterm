@@ -59,6 +59,13 @@ struct Entry {
     /// command gives in either one wins over the same option from Settings.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flag_aliases: BTreeMap<String, String>,
+    /// What the agent's command gets so it knows `qc` (skill.rs): a recipe as in
+    /// `permissions`, `{skill}` for the kit folder. `""` in the person's file: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skill: Option<String>,
+    /// A flag the skill needs from the agent's CLI: until its `--help` shows it, none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skill_needs: Option<String>,
 }
 
 impl Entry {
@@ -80,6 +87,10 @@ impl Entry {
             self.shared = mine.shared;
         }
         self.flag_aliases.extend(mine.flag_aliases);
+        if mine.skill.is_some() {
+            self.skill = mine.skill;
+            self.skill_needs = mine.skill_needs;
+        }
     }
 }
 
@@ -234,6 +245,9 @@ pub struct Launchable {
     pub flags: BTreeMap<String, bool>,
     /// Each flag's other spellings, both ways (`-m` → `--model`, `--model` → `-m`).
     pub aliases: BTreeMap<String, Vec<String>>,
+    /// Its `skill` recipe (`{skill}` unfilled), and the flag that needs.
+    pub skill: Option<String>,
+    pub skill_needs: Option<String>,
 }
 
 /// The agent a command starts (`claude`, `agy`, `/opt/bin/codex`): an entry people start
@@ -274,7 +288,32 @@ fn launchable_in(t: &Table, command: &str, agent: Option<&str>) -> Option<Launch
         aliases.entry(a.clone()).or_default().push(b.clone());
         aliases.entry(b.clone()).or_default().push(a.clone());
     }
-    Some(Launchable { key: key.to_owned(), modes: e.permissions.clone(), flags, aliases })
+    let skill = e.skill.clone().filter(|s| !s.trim().is_empty());
+    Some(Launchable { key: key.to_owned(), modes: e.permissions.clone(), flags, aliases, skill, skill_needs: e.skill_needs.clone() })
+}
+
+/// The agents whose skill needs a flag of their CLI (skill.rs asks each one).
+pub fn skill_probes() -> Vec<crate::skill::Probe> {
+    TABLE.with(|t| {
+        let t = t.borrow();
+        t.programs
+            .iter()
+            .filter(|(_, e)| e.skill.as_deref().is_some_and(|s| !s.trim().is_empty()))
+            .filter_map(|(key, e)| {
+                let needs = e.skill_needs.clone()?;
+                Some(crate::skill::Probe { key: key.clone(), command: e.run.first().cloned().unwrap_or_else(|| key.clone()), needs })
+            })
+            .collect()
+    })
+}
+
+/// Every agent people start, as launch defaults see it (for what each one's
+/// skill puts in a terminal's environment).
+pub fn launchables() -> Vec<Launchable> {
+    TABLE.with(|t| {
+        let t = t.borrow();
+        t.programs.keys().filter_map(|k| launchable_in(&t, k, Some(k))).collect()
+    })
 }
 
 /// Every name launch defaults apply to as typed (`qc run <name>`): the ones `launchable`
@@ -494,6 +533,18 @@ fn hash_color(s: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_persons_entry_can_take_an_agents_skill_away() {
+        let mut t = t();
+        assert_eq!(launchable_in(&t, "agy", None).unwrap().skill_needs.as_deref(), Some("--add-dir"));
+        let mine: Table = serde_json::from_str(r#"{"programs": {"claude": {"skill": ""}, "codex": {"name": "My Codex"}}}"#).unwrap();
+        for (key, entry) in mine.programs {
+            t.programs.entry(key).or_default().over(entry);
+        }
+        assert_eq!(launchable_in(&t, "claude", None).unwrap().skill, None, "\"\": no skill");
+        assert!(launchable_in(&t, "codex", None).unwrap().skill.is_some(), "another field changed: the skill stays");
+    }
 
     fn t() -> Table {
         serde_json::from_str(BUILT_IN).unwrap()

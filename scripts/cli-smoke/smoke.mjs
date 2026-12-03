@@ -119,6 +119,13 @@ function builtArgvs(mods) {
       out.push({ from: `bots: ${agent} bot, permissions ${permissions}`, argv: shellSplit(command) });
     }
   }
+  // The qc skill every agent Quoterm starts gets (programs.json's `skill`, src/launch.rs).
+  const programs = JSON.parse(readFileSync(join(mods.defaults, "programs.json"), "utf8")).programs;
+  for (const [key, e] of Object.entries(programs)) {
+    if (!e.skill || !["claude", "codex", "agy"].includes(e.run?.[0])) continue;
+    const words = shellSplit(e.skill.replaceAll("{skill}", "/kit"));
+    out.push({ from: `programs.json: ${key}'s qc skill`, argv: ["env", ...words.filter((w) => /^[A-Za-z_]\w*=/.test(w)), e.run[0], ...words.filter((w) => !/^[A-Za-z_]\w*=/.test(w))] });
+  }
   return out;
 }
 

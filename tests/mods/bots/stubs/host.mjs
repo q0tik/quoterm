@@ -202,6 +202,9 @@ export const launchPermissions = (argv, o = {}) => {
   const mode = o?.permissions ?? s[key]?.permissions ?? s.permissions ?? "full-access";
   return [...argv.slice(0, at + 1), ...(e.permissions?.[mode] ?? "").split(" ").filter(Boolean), ...rest];
 };
+// The app's launchSkill (src/launch.rs with_skill): host.skill(argv) when a test sets one,
+// else the argv as it is (no kit).
+export const launchSkill = (argv) => (host.skill ? host.skill(argv) : argv);
 /** knownAgents(): host.known (the app's startable programs), installed or not. */
 export const knownAgents = async () => host.known ?? [];
 /** host.watch(path) answers a watch when set (a promise); else a watch never fires. */

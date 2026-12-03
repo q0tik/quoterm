@@ -35,6 +35,7 @@ mod settings;
 mod setup;
 mod sound;
 mod spawn;
+mod skill;
 mod sprites;
 mod telemetry;
 mod feedback;
