@@ -201,12 +201,37 @@ test("limits bar, codex: two Codex accounts or more → each its own group, Code
 });
 
 // A mod imports only its own files: each one reading the registry ships an
-// exact copy of the app's file (cargo test checks the shipped set too).
+// exact copy of the app's file (cargo test checks the shipped set too). The
+// copies are these paths, not every file named registry.js; a file elsewhere
+// that is the registry (it names accounts.json) must join the list.
+const COPIES = [
+  "mods/new-menu/registry.js",
+  "mods/bots/lib/registry.js",
+  "mods/bots/avatar/registry.js",
+  "mods/limits/lib/registry.js",
+  "frame/settings/accounts/limits/lib/registry.js",
+];
+// What is wrong with the copies, in a tree read by `read(path)` (null when missing).
+function registryCopies(paths, read, canon) {
+  const wrong = COPIES.filter((p) => read(p) !== canon);
+  const stray = paths.filter((p) => p.endsWith(".js") && !COPIES.includes(p) && read(p).includes('REGISTRY_FILE = "accounts.json"'));
+  return { wrong, stray };
+}
 test("every mod that reads the registry carries the app's file, unchanged", () => {
   const root = new URL("../../../defaults/", import.meta.url);
   const canon = readFileSync(new URL("accounts/registry.js", root), "utf8");
-  const copies = readdirSync(new URL("mods/", root), { recursive: true }).concat(readdirSync(new URL("frame/", root), { recursive: true }).map((p) => `../frame/${p}`))
-    .filter((p) => p.endsWith("registry.js")).map((p) => `mods/${p}`.replace("mods/../", ""));
-  for (const user of ["mods/new-menu/registry.js", "mods/bots/lib/registry.js", "mods/bots/avatar/registry.js", "mods/limits/lib/registry.js"]) assert.ok(copies.includes(user), user);
-  for (const p of copies) assert.equal(readFileSync(new URL(p, root), "utf8"), canon, `defaults/${p}: copy defaults/accounts/registry.js over it`);
+  const read = (p) => { try { return readFileSync(new URL(p, root), "utf8"); } catch { return null; } };
+  const all = readdirSync(new URL("mods/", root), { recursive: true }).map((p) => `mods/${p}`)
+    .concat(readdirSync(new URL("frame/", root), { recursive: true }).map((p) => `frame/${p}`));
+  assert.deepEqual(registryCopies(all, read, canon), { wrong: [], stray: [] }, "copy defaults/accounts/registry.js over these, or add a new copy to COPIES");
+});
+test("a registry.js that isn't the accounts registry is none of its business; a copy elsewhere is", () => {
+  const canon = 'export const REGISTRY_FILE = "accounts.json";\n';
+  const files = Object.fromEntries(COPIES.map((p) => [p, canon]));
+  files["mods/notes/registry.js"] = "export const notes = [];\n";
+  assert.deepEqual(registryCopies(Object.keys(files), (p) => files[p] ?? null, canon), { wrong: [], stray: [] });
+  files["mods/notes/accounts.js"] = canon;
+  assert.deepEqual(registryCopies(Object.keys(files), (p) => files[p] ?? null, canon), { wrong: [], stray: ["mods/notes/accounts.js"] });
+  delete files[COPIES[0]];
+  assert.deepEqual(registryCopies(Object.keys(files), (p) => files[p] ?? null, canon).wrong, [COPIES[0]]);
 });

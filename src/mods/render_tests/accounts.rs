@@ -529,21 +529,32 @@ fn accounts_copies_of_the_limits_mod_match_it() {
 /// QUOTERM: the accounts registry is the app's: defaults/accounts/registry.js
 /// is the canonical file, and every mod or page that reads the registry (the
 /// New menu, the bots, the limits bar, Settings → Accounts) ships an exact copy,
-/// since a mod imports only its own files.
+/// since a mod imports only its own files. The copies are these paths, not any
+/// file named registry.js; one elsewhere that is the registry must join them.
 #[test]
 fn every_copy_of_the_accounts_registry_is_the_apps() {
     const CANON: &[u8] = include_bytes!("../../../defaults/accounts/registry.js");
-    let copies: Vec<String> = DEFAULT_MODS
+    const COPIES: &[&str] = &[
+        "mods/new-menu/registry.js",
+        "mods/bots/lib/registry.js",
+        "mods/bots/avatar/registry.js",
+        "mods/limits/lib/registry.js",
+        "frame/settings/accounts/limits/lib/registry.js",
+    ];
+    let shipped: Vec<(String, &[u8])> = DEFAULT_MODS
         .iter()
         .map(|(p, b)| (format!("mods/{p}"), *b))
         .chain(FRAME_MODS.iter().map(|(p, b)| (format!("frame/{p}"), *b)))
-        .filter(|(p, _)| p.ends_with("/registry.js"))
-        .map(|(p, b)| {
-            assert!(b == CANON, "defaults/{p} differs from defaults/accounts/registry.js: copy the canonical file over it");
-            p
-        })
         .collect();
-    for user in ["mods/new-menu/registry.js", "mods/bots/lib/registry.js", "mods/bots/avatar/registry.js", "mods/limits/lib/registry.js"] {
-        assert!(copies.iter().any(|p| p == user), "{user} is gone: {copies:?}");
+    for copy in COPIES {
+        let (_, bytes) = shipped.iter().find(|(p, _)| p == copy).unwrap_or_else(|| panic!("{copy} is gone"));
+        assert!(*bytes == CANON, "defaults/{copy} differs from defaults/accounts/registry.js: copy the canonical file over it");
     }
+    let marker = br#"REGISTRY_FILE = "accounts.json""#;
+    let stray: Vec<&String> = shipped
+        .iter()
+        .filter(|(p, b)| p.ends_with(".js") && !COPIES.contains(&p.as_str()) && b.windows(marker.len()).any(|w| w == marker))
+        .map(|(p, _)| p)
+        .collect();
+    assert!(stray.is_empty(), "copies of the registry outside COPIES: {stray:?}");
 }
