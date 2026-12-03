@@ -299,6 +299,11 @@ const SWAP: &str = "#swap";
 /// new VM instead of reloading into the old one (`files_changed`).
 const RESTART_MODS_AT: f64 = 0.75;
 
+/// QUOTERM: Settings' own pages, the ids of `SECTIONS` in
+/// defaults/frame/settings/main.js: `app.settings {section}` opens these there
+/// even when a mod is named or titles its page the same.
+const OWN_SETTINGS: &[&str] = &["look", "keyboard", "machines", "alerts", "updates", "privacy", "agents"];
+
 /// QuickJS reports allocation failures both as exceptions and as host errors.
 fn out_of_memory(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
@@ -1919,9 +1924,15 @@ impl AppWindow {
 
     /// The mod whose Settings page `section` names: `mod:<name>`, the mod's
     /// name, or the page's title (`accounts` for a page titled Accounts).
+    /// Settings' own pages ([`OWN_SETTINGS`]) win over a mod named or titled
+    /// the same; `mod:<name>` still reaches that mod.
     fn settings_page_for(&self, section: &str) -> Option<String> {
         let section = section.trim();
-        let named = section.strip_prefix("mod:").unwrap_or(section);
+        let named = match section.strip_prefix("mod:") {
+            Some(named) => named,
+            None if OWN_SETTINGS.iter().any(|own| own.eq_ignore_ascii_case(section)) => return None,
+            None => section,
+        };
         if self.view_mod(&mods::settings_copy(named)).is_some() {
             return Some(named.to_owned());
         }
@@ -8331,6 +8342,45 @@ export default class Probe extends View {
             let focused = crate::mods::shared("probe.focused").unwrap();
             assert_eq!(focused["selection"]["end"], json!({"row": 0, "col": col}), "{slot}: {focused}");
         }
+    }
+
+    #[test]
+    fn settings_own_pages_win_over_a_mod_of_the_same_name() {
+        in_own_process("settings_own_pages_win");
+    }
+
+    #[gpui::test]
+    fn settings_own_pages_win(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("settings_own_pages_win") {
+            return;
+        }
+        let page = r#"import { View, div } from "gpui-kit";
+export default class Page extends View { render() { return div().child("page"); } }
+"#;
+        let (view, cx) = open_window(cx, "agents", page, json!({ "id": "root", "type": "block", "content": { "tab": "active" } }));
+        let mods = crate::mods::app_dir().join("mods");
+        std::fs::write(mods.join("agents/mod.json"), r#"{ "place": "none", "settings": { "title": "Agents" } }"#).unwrap();
+        std::fs::write(mods.join("agents/settings.js"), page).unwrap();
+        std::fs::create_dir_all(mods.join("helper")).unwrap();
+        std::fs::write(mods.join("helper/mod.json"), r#"{ "place": "none", "settings": { "title": "Privacy" } }"#).unwrap();
+        std::fs::write(mods.join("helper/main.js"), page).unwrap();
+        std::fs::write(mods.join("helper/settings.js"), page).unwrap();
+        cx.update(|window, cx| view.update(cx, |this, cx| this.sync_folders(window, cx)));
+        cx.run_until_parked();
+        view.update(cx, |this, _| {
+            assert_eq!(this.settings_page_for("agents"), None, "Settings → Agents is the app's, though a mod is named agents");
+            assert_eq!(this.settings_page_for("Agents"), None);
+            assert_eq!(this.settings_page_for("privacy"), None, "a mod's page titled Privacy doesn't take Settings' own");
+            assert_eq!(this.settings_page_for("mod:agents").as_deref(), Some("agents"), "asked by mod:, the mod's page");
+            assert_eq!(this.settings_page_for("helper").as_deref(), Some("helper"));
+        });
+        // The ids are Settings' own list.
+        let main = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/defaults/frame/settings/main.js")).unwrap();
+        let list = &main[main.find("const SECTIONS = [").unwrap()..];
+        let list = &list[..list.find("];").unwrap()];
+        let ids: Vec<&str> = list.split("id: \"").skip(1).map(|r| &r[..r.find('"').unwrap()]).collect();
+        assert_eq!(ids, super::OWN_SETTINGS);
     }
 
     #[test]

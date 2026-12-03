@@ -1070,7 +1070,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   page is a view of its own (a default-exported `View`, like `main.js`) that
   imports the mod's files, and writes the mod's shared state or runs layout
   commands as the mod does. `app.settings {section}` opens it by the mod's
-  name or the page's title (`app.settings {"section":"accounts"}`). Office,
+  name or the page's title (`app.settings {"section":"accounts"}`); Settings'
+  own pages (look, keyboard, machines, alerts, updates, privacy, agents) win
+  over a mod named or titled the same, which `"mod:<name>"` still opens. Office,
   Bots and Accounts (the `limits` mod) are such pages.
 
 - `"palette"` in `mod.json` adds entries each time the command palette opens.
