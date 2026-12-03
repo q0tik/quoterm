@@ -270,6 +270,23 @@ test("an inheriting bot's command follows the settings; own modes, other program
   assert.equal(bf.programOf("env A=1 B=2 /usr/bin/claude -x"), "claude");
 });
 
+test("every bot that follows Settings gets its agent's qc skill once, its own mode kept", () => {
+  // launchSkill as the app's: Claude gets the kit's plugin folder through env, once.
+  host.skill = (argv) => (argv.some((w) => w.startsWith("CLAUDE_CODE_PLUGIN_DIRS=")) || bf.programOf(argv.join(" ")) !== "claude"
+    ? argv
+    : ["env", "CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude", ...(argv[0] === "env" ? argv.slice(1) : argv)]);
+  host.settings = {};
+  const own = inheriting("claude --permission-mode manual --model haiku").replace("permissions: inherit", "permissions: ask");
+  const next = bf.inheritedUpdate(own);
+  assert.equal(bf.parseBotMd(next).fields.command, "env CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude claude --permission-mode manual --model haiku", "its own mode stays");
+  assert.equal(bf.inheritedUpdate(next), null, "has it: nothing to write");
+  const inherit = bf.inheritedUpdate(inheriting("env CLAUDE_CONFIG_DIR=/h/w claude --permission-mode manual"));
+  assert.equal(bf.parseBotMd(inherit).fields.command, "env CLAUDE_CODE_PLUGIN_DIRS=/q/qc-skill/claude CLAUDE_CONFIG_DIR=/h/w claude --dangerously-skip-permissions");
+  assert.equal(bf.inheritedUpdate(inheriting("claude $(cat flags)")), null, "the person's own command stays");
+  assert.equal(bf.inheritedUpdate(inheriting("pi").replace("agent: claude", "agent: pi")), null, "Pi follows nothing");
+  host.skill = null;
+});
+
 test("following Settings swaps only the permission flags: the rest of a bot's command stays (review #46 round 1)", () => {
   host.settings = { agents: { permissions: "ask" } };
   const own = "claude --dangerously-skip-permissions --mcp-config /x --append-system-prompt-file soul.md";

@@ -885,6 +885,25 @@ What's about the user, never a look:
   them to a program `qc run` starts here (not to a quoted shell line, a
   template or `--on`). What you type in a shell runs as typed: Quoterm
   doesn't change your shell.
+
+  Last, every agent Quoterm or its core starts here gets its **qc skill**, so
+  it knows `qc` (start, message, wait for and read other agents; send mail)
+  from its first turn without being told; an agent started anywhere else
+  (Terminal, another app) doesn't, and nothing goes into the agent's own
+  config (`~/.claude`, `~/.codex`, `~/.agents`). Quoterm writes the kit to
+  `qc-skill/` here on each start, and the manual itself is always the
+  installed `qc --skill`. Claude Code: `CLAUDE_CODE_PLUGIN_DIRS=<here>/qc-skill/claude`,
+  a plugin whose `qc` skill inlines `qc --skill` when Claude loads it; every
+  terminal Quoterm starts on this machine has the variable, so a `claude`
+  typed in its shell gets it too. Codex: `-c developer_instructions=...`, a
+  pointer to `qc --skill` (left out when the command sets that key). agy:
+  `--add-dir <here>/qc-skill/agy` (its `.agents/skills/qc`), only once
+  `agy --help` shows `--add-dir`; an older agy starts as before. A command
+  whose `env` prefix sets the same variable keeps its own value. Bots get it
+  in their command (`launchSkill(argv, { agent? })` adds just the skill;
+  `launchArgv` includes it). Not on another machine (`--on`, a remote
+  space). To leave an agent without it, set its `"skill": ""` in
+  programs.json.
 - `terminal_line_height` (default 1, 0.8..2), `terminal_cell_width`
   (default 1, 0.8..2) and `terminal_scroll_speed` (default 1, 0.1..5):
   terminal row height, column width and wheel/trackpad speed, used where the
@@ -1036,6 +1055,11 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   include functions in bash and zsh; fish checks find executables only. Installation
   checks are cached for up to a minute; changing the commands checks again.
   Invalid JSON is reported in `programs.error` (a valid file has no error).
+- `skill` (agents): what the agent's command gets so it knows `qc`, a recipe
+  like a `permissions` one with `{skill}` for the kit folder (see Settings →
+  Agents above); `""` turns it off. `skill_needs`: a flag the agent's
+  `--help` must show first (asked once per start and when programs.json
+  changes).
 - It follows what runs in the terminal now (lazygit, nvim), else what it
   started with.
 

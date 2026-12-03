@@ -55,6 +55,11 @@ export function launchArgv(argv: string[], options?: { permissions?: string | nu
  *  argv that isn't an agent's comes back as it is. */
 export function launchPermissions(argv: string[], options?: { permissions?: string | null; agent?: string | null }): string[];
 
+/** `argv` with its agent's qc skill (what makes an agent Quoterm starts know `qc`;
+ *  programs.json's `skill`, also part of launchArgv) added when it hasn't got it; every
+ *  other word stays. An argv that isn't an agent's with a skill comes back as it is. */
+export function launchSkill(argv: string[], options?: { agent?: string | null }): string[];
+
 /** Opens the system's folder picker (this machine). Resolves with the chosen folder, or null
  *  when the person cancels. `prompt`: the confirm button's text (default "Open"). */
 export function pickFolder(options?: { prompt?: string }): Promise<string | null>;

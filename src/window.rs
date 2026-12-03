@@ -386,6 +386,8 @@ struct Watched {
     settings: Option<SystemTime>,
     keys: Option<SystemTime>,
     programs: Option<SystemTime>,
+    /// The qc skill probe round launch.json was last written after; None: not asked yet.
+    skill_round: Option<u64>,
 }
 
 pub struct AppWindow {
@@ -1049,9 +1051,17 @@ impl AppWindow {
             self.watched.programs = p_time;
             self.publish(cx);
         }
+        // Which agents' CLIs have the flag their qc skill needs: asked again when the
+        // table changes; launch.json follows each answer.
+        if programs_changed || self.watched.skill_round.is_none() {
+            crate::skill::probe(crate::programs::skill_probes());
+        }
+        let round = crate::skill::round();
+        let probed = self.watched.skill_round != Some(round);
+        self.watched.skill_round = Some(round);
         // `qc run claude` in any terminal: the core reads the same defaults from launch.json
-        // (settings.json's, with programs.json's agents and their flags).
-        if settings_changed || programs_changed {
+        // (settings.json's, with programs.json's agents and their flags and skills).
+        if settings_changed || programs_changed || probed {
             crate::launch::write_core_table();
         }
     }
@@ -2752,13 +2762,22 @@ impl AppWindow {
     /// empty `cwd`: the machine's home. With no argv, that machine's core
     /// picks its own shell.
     fn spawn(&mut self, argv: Option<Vec<String>>, cwd: String, follow: bool, space: &str, ctx: &str, on: Option<&str>, size: Option<(u16, u16)>, window: &Window) -> Result<(String, String), String> {
-        let argv = argv.unwrap_or_default();
+        let mut argv = argv.unwrap_or_default();
         self.require_document(on)?;
+        // The qc skill's kit is on this machine: another one's agents start without it.
+        // Here every terminal gets the skills' environment (a `claude` typed in its shell).
+        let env = match on {
+            Some(_) => {
+                argv = crate::launch::without_skill(argv);
+                vec![]
+            }
+            None => crate::launch::skill_env(),
+        };
         let labels = json!({ "herdr.space": crate::mirror::local(space, on), "herdr.tab": crate::mirror::local(ctx, on), "herdr.seen": "0" });
-        let (addr, cwd) = run_following_folder(cwd, follow, on, |cwd| match self.core.run(argv.clone(), cwd.clone(), labels.clone(), on, size, crate::terminal::initial_display(window)) {
+        let (addr, cwd) = run_following_folder(cwd, follow, on, |cwd| match self.core.run(argv.clone(), cwd.clone(), labels.clone(), on, size, crate::terminal::initial_display(window), &env) {
             // An agent on a machine without `sh` (Windows): in its PowerShell instead.
             Err(e) if on.is_some() && argv.first().map(String::as_str) == Some("sh") && format!("{e:#}").contains("not found") => {
-                self.core.run(Self::powershell_argv(&argv), cwd, labels.clone(), on, size, crate::terminal::initial_display(window))
+                self.core.run(Self::powershell_argv(&argv), cwd, labels.clone(), on, size, crate::terminal::initial_display(window), &env)
             }
             r => r,
         })
@@ -7645,18 +7664,30 @@ export default class Probe extends View {
         assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"], "agent": "cursor" })), Some(vec!["agent".into(), "--yolo".into()]));
         assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"] })), Some(vec!["agent".into()]));
         assert_eq!(super::AppWindow::argv(&json!({ "argv": ["hermes"] })), Some(vec!["hermes".into()]));
+        // With the qc skill's kit written (each start): Claude gets its plugin folder, here
+        // and in every terminal's environment; agy only once its CLI showed `--add-dir`.
+        crate::skill::install().unwrap();
+        let kit = crate::skill::dir().join("claude").display().to_string();
+        let plugin = format!("CLAUDE_CODE_PLUGIN_DIRS={kit}");
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["claude", "hi"] })), Some(vec!["env".into(), plugin.clone(), "claude".into(), "--dangerously-skip-permissions".into(), "hi".into()]));
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agy"] })), Some(vec!["agy".into(), "--dangerously-skip-permissions".into()]));
+        assert_eq!(crate::launch::skill_env(), vec![("CLAUDE_CODE_PLUGIN_DIRS".to_string(), kit.clone())]);
+        assert_eq!(crate::launch::without_skill(vec!["env".into(), plugin.clone(), "claude".into()]), vec!["claude".to_string()]);
         // The core's launch.json (`qc run claude`) is written when the window reads the settings.
         let core = std::path::PathBuf::from(std::env::var_os("HERDR_TEST_CORE_CONFIG").unwrap());
         std::fs::create_dir_all(&core).unwrap();
+        let (_, codex) = crate::launch::words(&crate::programs::shipped_launchable("codex", None).unwrap().skill.unwrap());
+        let codex_skill = codex[1].clone();
         let (_view, cx) = open_window(cx, "launch", r#"
             import { View, div } from "gpui-kit";
-            import { launchArgv, launchPermissions, setShared } from "herdr";
+            import { launchArgv, launchPermissions, launchSkill, setShared } from "herdr";
             export default class Launch extends View {
                 render() {
                     setShared("launch.probe", [
                         launchArgv(["codex"], { permissions: "ask" }),
                         launchArgv(["agent"], { agent: "cursor" }),
                         launchPermissions(["claude", "--permission-mode", "manual", "--mcp-config", "/x"]),
+                        launchSkill(["claude", "--permission-mode", "manual"]),
                     ]);
                     return div();
                 }
@@ -7667,10 +7698,14 @@ export default class Probe extends View {
         cx.run_until_parked();
         assert_eq!(
             crate::mods::shared("launch.probe"),
-            Some(json!([["codex", "-a", "on-request", "-s", "read-only"], ["agent", "--yolo"], ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x"]]))
+            Some(json!([
+                ["codex", "-a", "on-request", "-s", "read-only", "-c", codex_skill], ["agent", "--yolo"],
+                ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x"], ["env", plugin, "claude", "--permission-mode", "manual"]
+            ]))
         );
         let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(core.join("launch.json")).unwrap()).unwrap();
         assert_eq!(table["claude"][0]["args"], json!(["--dangerously-skip-permissions"]));
+        assert_eq!(table["claude"][1]["env"], json!({ "CLAUDE_CODE_PLUGIN_DIRS": kit }), "qc run claude: the skill too");
         assert_eq!(table["agy"][0]["args"], json!(["--dangerously-skip-permissions"]));
         assert!(table.get("agent").is_none() && table.get("hermes").is_none(), "{table}");
     }
