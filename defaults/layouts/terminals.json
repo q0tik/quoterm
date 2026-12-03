@@ -1,5 +1,6 @@
 {
   "id": "root",
+  "title": "Terminals",
   "type": "column",
   "titlebar": "none",
   "traffic_lights": [16, 18],

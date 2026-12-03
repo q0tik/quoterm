@@ -9,7 +9,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
-import { appHome, commands, layouts, keys, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, window as win } from "herdr";
+import { appHome, commands, layouts, keys, readTextFile, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, window as win } from "herdr";
 
 // The list keeps one height while you move: rows and group titles have fixed
 // heights, and the window shows as many as fit in LIST_H.
@@ -144,6 +144,9 @@ function entryId(name, args) {
     isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value)}`;
 }
 
+// A shipped layout's name for people: its root `title` (read when the palette opens).
+let layoutTitles = {};
+
 // Every entry for the state we're in now.
 function entries(mods = []) {
   const known = new Map(commands().map((c) => [c.name, c]));
@@ -153,7 +156,7 @@ function entries(mods = []) {
     .map(([name, args, group, title, words]) => ({ name, args, group, title, words }));
   const shown = layouts();
   for (const l of shown) {
-    const t = { main: "Quoterm", terminals: "Terminals", win98: "Quoterm 98" }[l] ?? l.charAt(0).toUpperCase() + l.slice(1);
+    const t = layoutTitles[l] ?? l.charAt(0).toUpperCase() + l.slice(1);
     list.push({ name: "layout.switch", args: { name: l }, group: "Layout", title: `Layout: ${t}`, words: `look ${l}` });
   }
   // `app.theme` sets the half of its theme's lightness, so only the themes
@@ -246,6 +249,17 @@ export default class Palette extends View {
     this.recent = JSON.parse(localStorage.getItem("recent") ?? "[]");
     this.handle = cx.focus_handle();
     this.mods = [];
+    cx.spawn(async (cx) => {
+      const titles = {};
+      for (const name of layouts()) {
+        try {
+          const root = JSON.parse((await readTextFile(`${appHome()}/layouts/${name}.json`)) ?? "{}");
+          if (typeof root.title === "string" && root.title && !root.cloned_from) titles[name] = root.title;
+        } catch {}
+      }
+      layoutTitles = titles;
+      cx.notify();
+    });
     cx.spawn(async (cx) => {
       const mods = await modPalettes(appHome());
       if (!mods.length) return;

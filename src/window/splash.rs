@@ -43,8 +43,8 @@ const IVORY: u32 = 0xF9EEDC;
 static PLAYED: AtomicBool = AtomicBool::new(false);
 
 /// Whether a new window should play it. `first` comes from [`first_window`].
-pub fn wanted(enabled: bool, reduce_motion: bool, win98: bool, first: bool) -> bool {
-    enabled && !reduce_motion && !win98 && first
+pub fn wanted(enabled: bool, reduce_motion: bool, own_start: bool, first: bool) -> bool {
+    enabled && !reduce_motion && !own_start && first
 }
 
 /// True for the first window of this process only (and never in tests, where
@@ -249,12 +249,29 @@ mod platform {
 mod tests {
     use super::*;
 
+    /// The app names no layout or mod to skip the animation: a layout says so
+    /// at its root (`"splash": false`), a mod in its mod.json. Quoterm 98 does both
+    /// (its mod covers a person's own copy of the layout, made before the flag).
+    #[test]
+    fn a_layout_or_a_mod_that_draws_its_own_start_says_so() {
+        let layout: crate::layout::Node = serde_json::from_str(include_str!("../../defaults/layouts/win98.json")).unwrap();
+        assert_eq!(layout.splash, Some(false));
+        let hint: crate::mods::Hint = serde_json::from_str(include_str!("../../defaults/mods/win98/mod.json")).unwrap();
+        assert_eq!(hint.splash, Some(false));
+        let main: crate::layout::Node = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+        assert_eq!(main.splash, None);
+        let source = include_str!("../window.rs");
+        let start = source.find("fn draws_own_start").unwrap();
+        let body = &source[start..start + source[start..].find("\n    }\n").unwrap()];
+        assert!(!body.contains('"'), "the check names no layout or mod: {body}");
+    }
+
     #[test]
     fn plays_only_when_wanted() {
         assert!(wanted(true, false, false, true));
         assert!(!wanted(false, false, false, true), "startup_animation: false");
         assert!(!wanted(true, true, false, true), "reduce motion");
-        assert!(!wanted(true, false, true, true), "Win98 has its own boot screen");
+        assert!(!wanted(true, false, true, true), "the layout or a mod in it draws its own start (Quoterm 98's boot screen)");
         assert!(!wanted(true, false, false, false), "a window raised again, or a second one");
         // Tests open many windows: none of them plays it.
         assert!(!first_window());

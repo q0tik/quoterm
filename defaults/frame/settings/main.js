@@ -27,7 +27,6 @@ const SECTIONS = [
   { id: "office", title: "Office", icon: "office" }, // QUOTERM
 ];
 
-const LOOKS = { main: "Quoterm", terminals: "Terminals", win98: "Quoterm 98" };
 const APPEARANCES = [
   [null, "System"],
   ["light", "Light"],
@@ -109,14 +108,17 @@ export default class Settings extends View {
   loadPreviews(names, cx) {
     this.previewsOf = names.join("\n");
     cx.spawn(async (cx) => {
-      const found = {};
+      const found = {}, titles = {};
       for (const name of names) {
         try {
-          const preview = JSON.parse((await readTextFile(`${appHome()}/layouts/${name}.json`)) ?? "{}").preview;
-          if (typeof preview === "string" && preview) found[name] = preview;
+          const root = JSON.parse((await readTextFile(`${appHome()}/layouts/${name}.json`)) ?? "{}");
+          if (typeof root.preview === "string" && root.preview) found[name] = root.preview;
+          // A shipped layout's name for people (its root `title`); a person's copy goes by its file name.
+          if (typeof root.title === "string" && root.title && !root.cloned_from) titles[name] = root.title;
         } catch {}
       }
       this.previews = found;
+      this.titles = titles;
       cx.notify();
     });
   }
@@ -294,10 +296,12 @@ export default class Settings extends View {
 
   layoutPicker(t, cx) {
     const current = shared("layout") ?? "main";
-    // Shipped looks in the welcome's order, then the person's own; new files show up by themselves.
-    const shipped = Object.keys(LOOKS);
-    const rank = (n) => (shipped.includes(n) ? shipped.indexOf(n) : shipped.length);
-    const names = [...layouts()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    // Shipped looks (a layout with a `title`) as layouts() lists them (main first), then the
+    // person's own; new files show up by themselves.
+    const titles = this.titles ?? {};
+    const all = layouts();
+    const rank = (n) => (n in titles ? all.indexOf(n) : all.length);
+    const names = [...all].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
     if (names.join("\n") !== this.previewsOf) this.loadPreviews(names, cx);
     return h_flex()
       .w_full()
@@ -336,7 +340,7 @@ export default class Settings extends View {
               h_flex()
                 .gap(5)
                 .items_center()
-                .child(div().text_size(12.5).text_color(on ? t.foreground : t.muted).child(LOOKS[name] ?? name))
+                .child(div().text_size(12.5).text_color(on ? t.foreground : t.muted).child(titles[name] ?? name))
                 .when(on, (el) => el.child(svg(I("check")).size(12).text_color(t.accent))),
             );
         }),
@@ -382,7 +386,7 @@ export default class Settings extends View {
       .flex_wrap()
       .gap(8)
       .children(
-        // A theme named like a layout (themes/win98.json) is that layout's own.
+        // A theme named like a layout (themes/<layout>.json) is that layout's own.
         themes()
           .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)))
           .map(({ name, colors: c }) => {

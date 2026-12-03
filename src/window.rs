@@ -146,16 +146,10 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
     Some(if tail.is_empty() { format!("Exit code {code}") } else { format!("Exit code {code}\n{tail}") })
 }
 
-/// The shipped layouts (defaults/layouts): `main` is Herdr's window (spaces
-/// sidebar, tab bar).
-const LAYOUTS: &[(&str, &str)] = &[
-    ("main", include_str!("../defaults/layouts/main.json")),
-    ("terminals", include_str!("../defaults/layouts/terminals.json")),
-    ("win98", include_str!("../defaults/layouts/win98.json")),
-];
-
-/// Pictures shipped layouts name as their `preview`, written beside them.
-const LAYOUT_PREVIEWS: &[(&str, &str)] = &[("win98.svg", include_str!("../defaults/layouts/win98.svg"))];
+// The shipped layouts (defaults/layouts/*.json, LAYOUTS; `main` first, Herdr's
+// window: spaces sidebar, tab bar) and the pictures they name as their
+// `preview` (defaults/layouts/*.svg, LAYOUT_PREVIEWS), written beside them.
+include!(concat!(env!("OUT_DIR"), "/shipped_layouts.rs"));
 
 pub fn shipped_layouts() -> Vec<&'static str> {
     LAYOUTS.iter().map(|(n, _)| *n).collect()
@@ -860,8 +854,7 @@ impl AppWindow {
         }
         // The startup animation plays over the first frames; Welcome and
         // What's New open as it fades, so they show through it instead of popping up over it.
-        let win98 = w.layout_name == "win98" || w.visible().1.iter().any(|(_, i)| i.name == "win98");
-        if splash::wanted(settings::get().startup_animation, splash::reduce_motion(cx), win98, splash::first_window()) {
+        if splash::wanted(settings::get().startup_animation, splash::reduce_motion(cx), w.draws_own_start(), splash::first_window()) {
             w.splash = Some(splash::Splash::default());
         }
         let first_install = mods::shared("frame.welcomed").is_none();
@@ -1908,6 +1901,12 @@ impl AppWindow {
 
     fn pane_focus(&self, pane: &str, cx: &App) -> Option<FocusHandle> {
         self.pane_term(pane).map(|t| t.view.read(cx).focus_target(cx))
+    }
+
+    /// The layout (root `"splash": false`) or a mod it shows (mod.json `"splash": false`)
+    /// draws its own start: no startup animation over it.
+    fn draws_own_start(&self) -> bool {
+        self.chrome.splash == Some(false) || self.visible().1.iter().any(|(_, i)| self.folders.get(&i.name).is_some_and(|f| f.hint.splash == Some(false)))
     }
 
     fn view_mod(&self, name: &str) -> Option<&Found> {
