@@ -15,6 +15,16 @@
 - Канон `registry.js` — `defaults/accounts/registry.js`; копии в модах сверяет
   `src/mods/render_tests/accounts.rs` и `tests/mods/accounts/registry.test.js`.
 - Решение по ядру (PR 2, 3b) принял CTO, не Can (`AGENTS.md`, «ask the CTO»).
+- `defaults/keys.json` и `defaults/keys.macos.json` (`mod.open:office`,
+  `mod.open:mail`, `mod.open:items`, `office.legend`) — содержимое поставки, как
+  `defaults/layouts/*.json`, а не код приложения. Это сочетания по умолчанию,
+  которые человек переназначает в своём `keys.json`. Приложение кладёт файл, если его
+  нет, и обновляет только неизменённый (`src/keys/shipped/`). Сочетание лишь называет
+  команду: если мода нет, команда `mod.open`/`<мод>.<команда>` отвечает ошибкой, и
+  приложение от мода не зависит. `src/keys.rs` берёт эти файлы через `include_str!`,
+  поэтому `no_mod_names` их не видит. Он и не сканирует их намеренно, как раскладки:
+  он проверяет строки кода в `src/` и `defaults/frame/`, а не то, что в коробке
+  предлагается человеку.
 
 ## Принцип
 
