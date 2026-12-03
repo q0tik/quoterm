@@ -16,6 +16,7 @@
 //! CLAUDE_CONFIG_DIR=...` already uses. A command that already names one of
 //! its agent's permission flags keeps it and gets no other.
 
+use crate::programs::Launchable;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -183,60 +184,94 @@ fn base(s: &str) -> &str {
     s.strip_suffix(".exe").unwrap_or(s)
 }
 
-/// The flags that say a permission for this agent: each recipe's first flag and its long ones.
-fn permission_flags(recipes: &BTreeMap<String, String>) -> Vec<String> {
-    let mut flags = Vec::new();
-    for recipe in recipes.values() {
-        let (_, args) = words(recipe);
-        for (i, w) in args.iter().enumerate() {
-            if (i == 0 && w.starts_with('-')) || w.starts_with("--") {
-                let flag = w.split('=').next().unwrap_or(w).to_owned();
-                if !flags.contains(&flag) {
-                    flags.push(flag);
-                }
-            }
+/// Whether `given` names one of `flags` (`--flag`, `--flag=value`).
+fn names_flag<'a>(given: &[String], flags: impl IntoIterator<Item = &'a String> + Clone) -> bool {
+    given.iter().any(|w| flags.clone().into_iter().any(|f| w == f || w.strip_prefix(f.as_str()).is_some_and(|r| r.starts_with('='))))
+}
+
+/// What the defaults add for one program, in order. A group is left out when the
+/// command already names one of its `unless` flags.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Group {
+    pub env: Vec<(String, String)>,
+    pub args: Vec<String>,
+    pub unless: Vec<String>,
+}
+
+/// Arguments from Settings as groups, one per option and its values: an option the
+/// command already gives (a bot's `--model`) wins over the setting's.
+fn options(env: Vec<(String, String)>, args: Vec<String>) -> Vec<Group> {
+    let mut out = vec![Group { env, ..Group::default() }];
+    for w in args {
+        if w.starts_with('-') && w != "-" {
+            let flag = w.split('=').next().unwrap_or(&w).to_owned();
+            out.push(Group { args: vec![w], unless: vec![flag], ..Group::default() });
+        } else if let Some(last) = out.last_mut().filter(|g| !g.unless.is_empty()) {
+            last.args.push(w);
+        } else {
+            out.push(Group { args: vec![w], ..Group::default() });
         }
     }
-    flags
+    out
 }
 
-fn names_flag(given: &[String], flags: &[String]) -> bool {
-    given.iter().any(|w| flags.iter().any(|f| w == f || w.starts_with(&format!("{f}="))))
+/// The groups `program` (a command's first word) gets: its agent's permission mode
+/// (unless the command or the settings name a permission flag of its own), its
+/// agent's arguments and environment, the command's arguments.
+pub fn groups(
+    program: &str,
+    d: &Defaults,
+    forced: Option<&str>,
+    agent_of: impl Fn(&str) -> Option<Launchable>,
+) -> Vec<Group> {
+    let agent = agent_of(program);
+    let mut settings = Vec::new();
+    if let Some(own) = agent.as_ref().and_then(|a| d.agents.get(&a.key)) {
+        let (env, args) = words(&own.args);
+        settings.extend(options(own.env.iter().map(|(k, v)| (k.clone(), v.clone())).chain(env).collect(), args));
+    }
+    if let Some(line) = d.commands.get(base(program)) {
+        let (env, args) = words(line);
+        settings.extend(options(env, args));
+    }
+    let mut out = Vec::new();
+    if let Some(a) = &agent {
+        let named = settings.iter().any(|g| names_flag(&g.args, a.flags.keys()));
+        if let Some(recipe) = a.modes.get(&d.mode_of(&a.key, forced)).filter(|_| !named) {
+            let (env, args) = words(recipe);
+            out.push(Group { env, args, unless: a.flags.keys().cloned().collect() });
+        }
+    }
+    out.extend(settings);
+    out.retain(|g| !g.env.is_empty() || !g.args.is_empty());
+    out
 }
 
-/// `argv` with the launch defaults added. `recipes` finds a command's agent and
-/// its modes (programs.json); `forced` is a mode that wins over the settings (a bot's own).
+/// `argv` with the launch defaults added. `agent_of` finds a command's agent
+/// (programs.json); `forced` is a mode that wins over the settings (a bot's own).
 pub fn apply_with(
     argv: Vec<String>,
     d: &Defaults,
     forced: Option<&str>,
-    recipes: impl Fn(&str) -> Option<(String, BTreeMap<String, String>)>,
+    agent_of: impl Fn(&str) -> Option<Launchable>,
 ) -> Vec<String> {
     let Some(at) = program_at(&argv) else { return argv };
-    let program = base(&argv[at]).to_owned();
+    let mut seen: Vec<String> = argv[at + 1..].to_vec();
     let mut env: Vec<(String, String)> = Vec::new();
     let mut args: Vec<String> = Vec::new();
-    if let Some((agent, modes)) = recipes(&argv[at]) {
-        let mode = d.mode_of(&agent, forced);
-        if !names_flag(&argv[at + 1..], &permission_flags(&modes))
-            && let Some(recipe) = modes.get(&mode)
-        {
-            let (e, a) = words(recipe);
-            env.extend(e);
-            args.extend(a);
+    for g in groups(&argv[at], d, forced, agent_of) {
+        if names_flag(&seen, &g.unless) {
+            continue;
         }
-        if let Some(own) = d.agents.get(&agent) {
-            env.extend(own.env.iter().map(|(k, v)| (k.clone(), v.clone())));
-            let (e, a) = words(&own.args);
-            env.extend(e);
-            args.extend(a);
-        }
+        seen.extend(g.args.iter().cloned());
+        env.extend(g.env);
+        args.extend(g.args);
     }
-    if let Some(line) = d.commands.get(&program) {
-        let (e, a) = words(line);
-        env.extend(e);
-        args.extend(a);
-    }
+    put(argv, at, env, args)
+}
+
+/// `argv` with `env` in front of its program (through `env`) and `args` right after it.
+fn put(argv: Vec<String>, at: usize, mut env: Vec<(String, String)>, args: Vec<String>) -> Vec<String> {
     // No `env` program on Windows; there the arguments still apply.
     if cfg!(windows) {
         env.clear();
@@ -256,6 +291,48 @@ pub fn apply_with(
     out
 }
 
+/// `argv` with its agent's permission flags (and their values) swapped for the ones
+/// its mode gives now; everything else stays as it is. A bot's command that follows
+/// Settings → Agents changes this way.
+pub fn repermit_with(
+    argv: Vec<String>,
+    d: &Defaults,
+    forced: Option<&str>,
+    agent_of: impl Fn(&str) -> Option<Launchable>,
+) -> Vec<String> {
+    let Some(at) = program_at(&argv) else { return argv };
+    let Some(agent) = agent_of(&argv[at]) else { return argv };
+    // Environment a recipe sets (goose's GOOSE_MODE) is a permission too.
+    let recipe_env: Vec<String> = agent.modes.values().flat_map(|r| words(r).0.into_iter().map(|(k, _)| k)).collect();
+    let mut prefix: Vec<String> = argv[..at]
+        .iter()
+        .filter(|w| !w.split_once('=').is_some_and(|(k, _)| recipe_env.iter().any(|e| e == k)))
+        .cloned()
+        .collect();
+    if prefix.len() == 1 {
+        prefix.clear(); // only `env` was left
+    }
+    let mut rest = Vec::new();
+    let mut words_after = argv[at + 1..].iter();
+    while let Some(w) = words_after.next() {
+        let flag = w.split('=').next().unwrap_or(w);
+        match agent.flags.get(flag) {
+            Some(&takes_value) => {
+                if takes_value && !w.contains('=') {
+                    words_after.next();
+                }
+            }
+            None => rest.push(w.clone()),
+        }
+    }
+    let mut stripped = prefix;
+    let new_at = stripped.len();
+    stripped.push(argv[at].clone());
+    stripped.extend(rest);
+    let (env, args) = agent.modes.get(&d.mode_of(&agent.key, forced)).map(|r| words(r)).unwrap_or_default();
+    put(stripped, new_at, env, args)
+}
+
 /// `argv` with the person's launch defaults, as every terminal the app starts gets them.
 pub fn apply(argv: Vec<String>) -> Vec<String> {
     apply_forced(argv, None)
@@ -263,7 +340,12 @@ pub fn apply(argv: Vec<String>) -> Vec<String> {
 
 /// As `apply`, with a mode of its own (a bot's) over the settings.
 pub fn apply_forced(argv: Vec<String>, forced: Option<&str>) -> Vec<String> {
-    apply_with(argv, &Defaults::load(), forced, crate::programs::permission_recipes)
+    apply_with(argv, &Defaults::load(), forced, crate::programs::launchable)
+}
+
+/// As `repermit_with`, with the person's settings.
+pub fn repermit(argv: Vec<String>, forced: Option<&str>) -> Vec<String> {
+    repermit_with(argv, &Defaults::load(), forced, crate::programs::launchable)
 }
 
 #[cfg(test)]
@@ -273,8 +355,8 @@ mod tests {
 
     const TABLE: &str = include_str!("../defaults/programs.json");
 
-    fn shipped(command: &str) -> Option<(String, BTreeMap<String, String>)> {
-        crate::programs::shipped_recipes(command)
+    fn shipped(command: &str) -> Option<Launchable> {
+        crate::programs::shipped_launchable(command)
     }
 
     fn run(settings: Value, argv: &[&str]) -> Vec<String> {
@@ -302,8 +384,8 @@ mod tests {
             ("agy", "ask", "agy"),
             ("agy", "auto", "agy --mode auto"),
             ("agy", "full-access", "agy --dangerously-skip-permissions"),
-            ("agent", "auto", "agent --auto-review"),
-            ("agent", "full-access", "agent --yolo"),
+            ("cursor-agent", "auto", "cursor-agent --auto-review"),
+            ("cursor-agent", "full-access", "cursor-agent --yolo"),
             ("copilot", "full-access", "copilot --yolo"),
             ("amp", "full-access", "amp --dangerously-allow-all"),
             ("grok", "ask", "grok --permission-mode default"),
@@ -312,7 +394,6 @@ mod tests {
             ("goose", "ask", "goose"),
             ("kimi", "full-access", "kimi --auto"),
             ("kiro-cli", "full-access", "kiro-cli --trust-all-tools"),
-            ("hermes", "full-access", "hermes --yolo"),
             ("qodercli", "full-access", "qodercli --dangerously-skip-permissions"),
             ("crush", "full-access", "crush --yolo"),
             ("pi", "full-access", "pi"),
@@ -383,6 +464,69 @@ mod tests {
         assert_eq!(line(run(json!({}), &["codex", "-a", "never"])), "codex -a never");
         // Other settings still apply.
         assert_eq!(line(run(json!({"commands": {"claude": "--verbose"}}), &["claude", "--permission-mode", "plan"])), "claude --verbose --permission-mode plan");
+    }
+
+    #[test]
+    fn any_permission_flag_of_the_agent_in_the_command_or_the_settings_keeps_ours_out() {
+        for given in [
+            &["codex", "--yolo"][..],
+            &["codex", "--ask-for-approval", "never"],
+            &["codex", "--approve-for-me"],
+            &["codex", "-s", "workspace-write"],
+            &["codex", "--sandbox=read-only"],
+            &["codex", "--full-auto"],
+            &["claude", "--allow-dangerously-skip-permissions"],
+            &["agy", "--yolo"],
+            &["agy", "--mode", "plan"],
+        ] {
+            assert_eq!(run(json!({}), given), given.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "{given:?}");
+        }
+        let ask = json!({"agents": {"permissions": "ask"}});
+        assert_eq!(line(run(ask, &["codex", "-s", "danger-full-access"])), "codex -s danger-full-access", "no second -s");
+        // Settings that say a permission themselves: theirs, not the mode's.
+        let s = json!({"agents": {"codex": {"args": "-a never"}}, "commands": {"claude": "--yolo-ish --permission-mode plan"}});
+        assert_eq!(line(run(s.clone(), &["codex", "--no-daemon"])), "codex -a never --no-daemon");
+        assert_eq!(line(run(s, &["claude"])), "claude --yolo-ish --permission-mode plan");
+        assert_eq!(line(run(json!({"commands": {"codex": "--yolo"}}), &["codex"])), "codex --yolo");
+    }
+
+    #[test]
+    fn an_option_the_command_gives_wins_over_the_settings_one() {
+        let s = json!({"agents": {"codex": {"args": "-m gpt-5 --search"}, "claude": {"args": "--model haiku --verbose"}}});
+        assert_eq!(line(run(s.clone(), &["codex", "--no-daemon", "-m", "o3"])), "codex --dangerously-bypass-approvals-and-sandbox --search --no-daemon -m o3");
+        assert_eq!(line(run(s.clone(), &["claude", "--model=opus"])), "claude --dangerously-skip-permissions --verbose --model=opus");
+        assert_eq!(line(run(s, &["claude"])), "claude --dangerously-skip-permissions --model haiku --verbose");
+    }
+
+    #[test]
+    fn every_agent_gets_its_arguments_and_only_its_own_names_get_anything() {
+        let s = json!({"agents": {"pi": {"args": "--thinking high", "env": {"K": "V"}}, "gemini": {"args": "--debug"}, "cursor": {"args": "--x"}}});
+        assert_eq!(line(run(s.clone(), &["pi"])), "env K=V pi --thinking high");
+        assert_eq!(line(run(s.clone(), &["gemini", "hi"])), "gemini --debug hi");
+        // `agent` and `hermes` are other programs' names too: nothing from Settings → Agents.
+        assert_eq!(line(run(s.clone(), &["agent"])), "agent");
+        assert_eq!(line(run(s.clone(), &["hermes"])), "hermes");
+        assert_eq!(line(run(s, &["cursor-agent"])), "cursor-agent --yolo --x");
+        assert_eq!(line(run(json!({"commands": {"agent": "--yolo"}}), &["agent"])), "agent --yolo", "named in commands: as asked");
+    }
+
+    #[test]
+    fn repermit_swaps_only_the_permission_flags() {
+        let re = |settings: Value, argv: &[&str]| {
+            line(repermit_with(argv.iter().map(|s| s.to_string()).collect(), &Defaults::from_settings(&settings), None, shipped))
+        };
+        let bot = ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x", "--append-system-prompt-file", "soul.md"];
+        assert_eq!(re(json!({"agents": {"permissions": "ask"}}), &bot), "claude --permission-mode manual --mcp-config /x --append-system-prompt-file soul.md");
+        assert_eq!(re(json!({}), &bot), bot.join(" "), "the same mode: as it was");
+        assert_eq!(
+            re(json!({}), &["env", "CODEX_HOME=/h/c", "codex", "-a", "on-request", "-s", "read-only", "--no-daemon", "-m", "o3"]),
+            "env CODEX_HOME=/h/c codex --dangerously-bypass-approvals-and-sandbox --no-daemon -m o3"
+        );
+        assert_eq!(re(json!({"agents": {"permissions": "own"}}), &["claude", "--permission-mode=plan", "x"]), "claude x");
+        assert_eq!(re(json!({"agents": {"permissions": "ask"}}), &["env", "GOOSE_MODE=auto", "goose"]), "goose");
+        assert_eq!(re(json!({}), &["vim", "-a", "x"]), "vim -a x", "not an agent: untouched");
+        let settings = json!({"agents": {"claude": {"args": "--model haiku"}}});
+        assert_eq!(re(settings, &["claude", "--permission-mode", "manual"]), "claude --dangerously-skip-permissions", "only permissions: settings' arguments aren't added");
     }
 
     #[test]

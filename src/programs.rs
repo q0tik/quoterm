@@ -47,6 +47,14 @@ struct Entry {
     /// "--dangerously-skip-permissions"}`; leading `NAME=value` words are environment.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     permissions: BTreeMap<String, String>,
+    /// Every flag of the agent's own that says a permission, and whether it takes a
+    /// value (`{"-a": true, "--yolo": false}`), beyond the ones its `permissions` use:
+    /// a command that names one gets no permission flags from Settings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    permission_flags: BTreeMap<String, bool>,
+    /// Names other programs use too (`agent`): launch defaults leave them alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shared: Vec<String>,
 }
 
 impl Entry {
@@ -63,6 +71,10 @@ impl Entry {
             self.run = mine.run;
         }
         self.permissions.extend(mine.permissions);
+        self.permission_flags.extend(mine.permission_flags);
+        if !mine.shared.is_empty() {
+            self.shared = mine.shared;
+        }
     }
 }
 
@@ -82,6 +94,7 @@ pub fn startable() -> Vec<Value> {
                 let mut v = shown(k, e, None, false, true);
                 v["run"] = json!(e.run);
                 v["permissions"] = json!(e.permissions);
+                v["shared"] = json!(e.shared);
                 v
             })
             .collect()
@@ -203,20 +216,46 @@ pub fn load() -> Result<(), String> {
     result
 }
 
-/// The agent a command starts (`claude`, `agy`, `/opt/bin/codex`): its key and what each
-/// permission mode adds; None for a program with no permission modes.
-pub fn permission_recipes(command: &str) -> Option<(String, BTreeMap<String, String>)> {
-    TABLE.with(|t| recipes_in(&t.borrow(), command))
+/// An agent launch defaults apply to (launch.rs): its key, what each permission mode
+/// adds, and every flag that says a permission with whether it takes a value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Launchable {
+    pub key: String,
+    pub modes: BTreeMap<String, String>,
+    pub flags: BTreeMap<String, bool>,
 }
 
-fn recipes_in(t: &Table, command: &str) -> Option<(String, BTreeMap<String, String>)> {
-    find(t, base(command)).filter(|(_, e)| !e.permissions.is_empty()).map(|(k, e)| (k.to_owned(), e.permissions.clone()))
+/// The agent a command starts (`claude`, `agy`, `/opt/bin/codex`): an entry people start
+/// (`run`) or with permission modes, by a name that is its own (not `shared`). None otherwise.
+pub fn launchable(command: &str) -> Option<Launchable> {
+    TABLE.with(|t| launchable_in(&t.borrow(), command))
 }
 
-/// `permission_recipes` from the shipped table alone, for tests on any thread.
+fn launchable_in(t: &Table, command: &str) -> Option<Launchable> {
+    let name = base(command);
+    let (key, e) = find(t, name)?;
+    if (e.run.is_empty() && e.permissions.is_empty()) || e.shared.iter().any(|s| s.eq_ignore_ascii_case(name)) {
+        return None;
+    }
+    let mut flags = e.permission_flags.clone();
+    // The recipes' own flags: each one's first word, and its long flags.
+    for recipe in e.permissions.values() {
+        let (_, words) = crate::launch::words(recipe);
+        for (i, w) in words.iter().enumerate() {
+            if (i == 0 && w.starts_with('-')) || w.starts_with("--") {
+                let (flag, inline) = w.split_once('=').map_or((w.as_str(), false), |(f, _)| (f, true));
+                let value = !inline && words.get(i + 1).is_some_and(|n| !n.starts_with('-'));
+                flags.entry(flag.to_owned()).or_insert(value);
+            }
+        }
+    }
+    Some(Launchable { key: key.to_owned(), modes: e.permissions.clone(), flags })
+}
+
+/// `launchable` from the shipped table alone, for tests on any thread.
 #[cfg(test)]
-pub fn shipped_recipes(command: &str) -> Option<(String, BTreeMap<String, String>)> {
-    recipes_in(&serde_json::from_str(BUILT_IN).expect("defaults/programs.json"), command)
+pub fn shipped_launchable(command: &str) -> Option<Launchable> {
+    launchable_in(&serde_json::from_str(BUILT_IN).expect("defaults/programs.json"), command)
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the

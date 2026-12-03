@@ -1297,6 +1297,11 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             let forced = opt_str(a.get(1), "permissions");
             Ok(to_host(&json!(crate::launch::apply_forced(argv, forced.as_deref()))))
         })
+        .function("launchPermissions", |a| {
+            let argv = strings(a.get(0));
+            let forced = opt_str(a.get(1), "permissions");
+            Ok(to_host(&json!(crate::launch::repermit(argv, forced.as_deref()))))
+        })
         .async_function("pickFolder", |a| {
             let prompt = a.get(0).map(from_host).and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Open".into());
             let picked = herdr_shell::with_current_app(|cx| cx.prompt_for_paths(gpui::PathPromptOptions {

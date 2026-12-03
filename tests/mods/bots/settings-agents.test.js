@@ -12,7 +12,8 @@ const { div, h_flex } = await import("./stubs/host.mjs");
 const CLAUDE = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, run: ["claude"], installed: true,
   permissions: { ask: "--permission-mode manual", "accept-edits": "--permission-mode acceptEdits", auto: "--permission-mode auto", "full-access": "--dangerously-skip-permissions" } };
 const AGY = { key: "antigravity", name: "Antigravity", run: ["agy"], installed: false, permissions: { auto: "--mode auto", "full-access": "--dangerously-skip-permissions" } };
-const PI = { key: "pi", name: "Pi", run: ["pi"], installed: true, permissions: {} };
+const PI = { key: "pi", name: "Pi", run: ["pi"], installed: true, permissions: {}, shared: [] };
+const CURSOR = { key: "cursor", name: "Cursor", run: ["agent"], installed: true, permissions: { "full-access": "--yolo" }, shared: ["agent"] };
 
 // The Settings window's pieces the page uses; change() edits `person` as main.js does.
 function fakeView(person = {}) {
@@ -43,7 +44,7 @@ const click = (node, cx = fakeCx()) => node.handlers.on_click({}, cx);
 
 beforeEach(() => {
   resetHost();
-  host.known = [CLAUDE, AGY, PI];
+  host.known = [CLAUDE, AGY, PI, CURSOR];
 });
 
 test("all agents: full access by default; a click writes agents.permissions and the line follows", async () => {
@@ -56,10 +57,12 @@ test("all agents: full access by default; a click writes agents.permissions and 
   assert.deepEqual(texts(byId(tree(), "st-agent-claude-starts")), ["Starts as: claude --permission-mode manual"]);
 });
 
-test("each agent: its modes only, Default follows all agents, and Pi (no modes) isn't listed", async () => {
+test("each agent: its modes only, Default follows all agents; Pi (no modes) gets arguments only; a shared name isn't listed", async () => {
   const view = fakeView({ agents: { permissions: "ask" } });
   const tree = await drawn(view);
-  assert.equal(byId(tree(), "st-agent-pi"), null);
+  assert.ok(byId(tree(), "st-agent-pi-edit"), "Pi: arguments and environment (review #46 round 1)");
+  assert.equal(byId(tree(), "st-agent-pi-default"), null, "but no permission modes");
+  assert.equal(byId(tree(), "st-agent-cursor"), null, "`agent` is other programs' name too: Settings → Agents doesn't reach it");
   assert.equal(byId(tree(), "st-agent-antigravity"), null, "not installed: behind Show more");
   click(byId(tree(), "st-agents-all"));
   for (const id of ["default", "own", "auto", "full-access"]) assert.ok(byId(tree(), `st-agent-antigravity-${id}`), id);

@@ -258,17 +258,35 @@ const inheriting = (command, more = "") => `---\nname: Bot\ncommand: ${command}\
 
 test("an inheriting bot's command follows the settings; own modes, other programs and Other bots stay", () => {
   host.settings = { agents: { permissions: "ask" } };
-  const next = bf.inheritedUpdate(inheriting("claude --dangerously-skip-permissions --model haiku", "model: haiku\n"), null, "/h");
+  const next = bf.inheritedUpdate(inheriting("claude --dangerously-skip-permissions --model haiku", "model: haiku\n"));
   assert.equal(bf.parseBotMd(next).fields.command, "claude --permission-mode manual --model haiku");
   assert.equal(bf.parseBotMd(next).body, "Hello.");
-  assert.equal(bf.inheritedUpdate(next, null, "/h"), null, "already in step: nothing to write");
-  assert.equal(bf.inheritedUpdate(inheriting("my-wrapper claude"), null, "/h"), null, "a hand-made command is left alone");
-  assert.equal(bf.inheritedUpdate(inheriting("claude").replace("permissions: inherit", "permissions: full"), null, "/h"), null, "its own mode");
-  assert.equal(bf.inheritedUpdate(inheriting("claude").replace("agent: claude", "agent: other"), null, "/h"), null, "Other");
-  const withAccount = bf.inheritedUpdate(inheriting("env CLAUDE_CONFIG_DIR=/h/w claude --dangerously-skip-permissions", "account: claude-w\n"),
-    { version: 1, accounts: [{ id: "claude-w", provider: "claude", name: "W", configDir: "/h/w", hidden: false }], defaults: {} }, "/h");
+  assert.equal(bf.inheritedUpdate(next), null, "already in step: nothing to write");
+  assert.equal(bf.inheritedUpdate(inheriting("my-wrapper claude")), null, "a hand-made command is left alone");
+  assert.equal(bf.inheritedUpdate(inheriting("claude").replace("permissions: inherit", "permissions: full")), null, "its own mode");
+  assert.equal(bf.inheritedUpdate(inheriting("claude").replace("agent: claude", "agent: other")), null, "Other");
+  const withAccount = bf.inheritedUpdate(inheriting("env CLAUDE_CONFIG_DIR=/h/w claude --dangerously-skip-permissions", "account: claude-w\n"));
   assert.equal(bf.parseBotMd(withAccount).fields.command, "env CLAUDE_CONFIG_DIR=/h/w claude --permission-mode manual");
   assert.equal(bf.programOf("env A=1 B=2 /usr/bin/claude -x"), "claude");
+});
+
+test("following Settings swaps only the permission flags: the rest of a bot's command stays (review #46 round 1)", () => {
+  host.settings = { agents: { permissions: "ask" } };
+  const own = "claude --dangerously-skip-permissions --mcp-config /x --append-system-prompt-file soul.md";
+  assert.equal(bf.parseBotMd(bf.inheritedUpdate(inheriting(own))).fields.command, "claude --permission-mode manual --mcp-config /x --append-system-prompt-file soul.md");
+  const codex = `---\nname: C\ncommand: codex -a on-request -s read-only --no-daemon -m o3 --disable image_generation\nagent: codex\npermissions: inherit\n---\n`;
+  host.settings = {};
+  assert.equal(bf.parseBotMd(bf.inheritedUpdate(codex)).fields.command, "codex --dangerously-bypass-approvals-and-sandbox --no-daemon -m o3 --disable image_generation");
+  // Quoted words keep their meaning; more than words is the person's own and stays.
+  const quoted = bf.inheritedUpdate(inheriting(`env 'K=a b' claude --permission-mode manual --append-system-prompt 'be brief'`));
+  assert.equal(bf.parseBotMd(quoted).fields.command, "env 'K=a b' claude --dangerously-skip-permissions --append-system-prompt 'be brief'");
+  assert.equal(bf.programOf("env 'K=a b' claude -x"), "claude");
+  for (const cmd of ["claude $(cat flags)", "claude --x | tee log", "claude ~/x", "claude 'unclosed", 'claude "$HOME"']) {
+    assert.equal(bf.shellWords(cmd), null, cmd);
+    assert.equal(bf.inheritedUpdate(inheriting(cmd)), null, cmd);
+    assert.equal(bf.followsSettings({ agent: "claude", command: cmd }), false, cmd);
+  }
+  assert.deepEqual(bf.shellWords(`a "b \\"c\\"" 'd e' f\\ g`), ["a", 'b "c"', "d e", "f g"]);
 });
 
 test("syncInherited rewrites only the inheriting bots' bot.md, and AGENTS.md stays in step", async () => {
@@ -278,12 +296,35 @@ test("syncInherited rewrites only the inheriting bots' bot.md, and AGENTS.md sta
   make("own", inheriting("claude --permission-mode manual").replace("permissions: inherit", "permissions: ask"));
   make("custom", inheriting("my-wrapper --x"));
   host.settings = {};
-  assert.deepEqual(await bf.syncInherited(root, null, home), [], "in step with full access");
+  assert.deepEqual(await bf.syncInherited(root), { changed: [], failed: 0 }, "in step with full access");
   host.settings = { agents: { claude: { permissions: "auto" } } };
-  assert.deepEqual(await bf.syncInherited(root, null, home), ["follow"]);
+  assert.deepEqual(await bf.syncInherited(root), { changed: ["follow"], failed: 0 });
   const read = (id) => bf.parseBotMd(readFileSync(join(root, id, "bot.md"), "utf8")).fields.command;
   assert.equal(read("follow"), "claude --permission-mode auto");
   assert.equal(read("own"), "claude --permission-mode manual");
   assert.equal(read("custom"), "my-wrapper --x");
   assert.match(readFileSync(join(root, "follow", "AGENTS.md"), "utf8"), /Hello\./);
+});
+
+test("the bots panel follows Settings → Agents, and tries again after a write that lost to someone else's", async () => {
+  const { default: Bots } = await import("../../../defaults/mods/bots/main.js");
+  const root = join(home, "bots");
+  mkdirSync(join(root, "follow"), { recursive: true });
+  const file = join(root, "follow", "bot.md");
+  writeFileSync(file, inheriting("claude --dangerously-skip-permissions"));
+  const panel = new Bots();
+  panel.folders = [{ id: "follow", dir: join(root, "follow") }];
+  host.settings = {};
+  await panel.followLaunch(root);
+  assert.equal(panel.followLaunch(root), null, "nothing changed: no work");
+  host.settings = { agents: { permissions: "ask" } };
+  // Someone writes bot.md just before the panel does: its write loses.
+  host.beforeWrite = (path) => { if (path === file) { host.beforeWrite = null; writeFileSync(file, readFileSync(file, "utf8").replace("Hello.", "Hi.")); } };
+  await panel.followLaunch(root);
+  assert.match(readFileSync(file, "utf8"), /--dangerously-skip-permissions/, "the lost write changed nothing");
+  const again = panel.followLaunch(root);
+  assert.ok(again, "the next look tries again");
+  await again;
+  assert.equal(bf.parseBotMd(readFileSync(file, "utf8")).fields.command, "claude --permission-mode manual");
+  assert.equal(bf.parseBotMd(readFileSync(file, "utf8")).body, "Hi.");
 });

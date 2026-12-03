@@ -7531,6 +7531,42 @@ export default class Probe extends View {
     }
 
     #[test]
+    fn launch_defaults_reach_commands_and_mods() {
+        in_own_process("launch_defaults_reach");
+    }
+
+    /// A clean home: no settings, so agents start with full access, through a
+    /// command's argv and through the mods' launchArgv / launchPermissions.
+    #[gpui::test]
+    fn launch_defaults_reach(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("launch_defaults_reach") {
+            return;
+        }
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["claude", "hi"] })), Some(vec!["claude".into(), "--dangerously-skip-permissions".into(), "hi".into()]));
+        let (_view, cx) = open_window(cx, "launch", r#"
+            import { View, div } from "gpui-kit";
+            import { launchArgv, launchPermissions, setShared } from "herdr";
+            export default class Launch extends View {
+                render() {
+                    setShared("launch.probe", [
+                        launchArgv(["codex"], { permissions: "ask" }),
+                        launchPermissions(["claude", "--permission-mode", "manual", "--mcp-config", "/x"]),
+                    ]);
+                    return div();
+                }
+            }
+        "#, json!({ "id": "root", "type": "block", "content": { "mod": "launch" } }));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            crate::mods::shared("launch.probe"),
+            Some(json!([["codex", "-a", "on-request", "-s", "read-only"], ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x"]]))
+        );
+    }
+
+    #[test]
     fn agent_select_uses_the_list_order() {
         in_own_process("agent_select_position");
     }

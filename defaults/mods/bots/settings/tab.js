@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { home, shared } from "herdr";
-import { AGENTS, EFFORTS, buildCommand, fieldsFor, saveBotMd, updateBotMd } from "../lib/botfiles.js";
+import { AGENTS, EFFORTS, buildCommand, fieldsFor, followsSettings, saveBotMd, updateBotMd } from "../lib/botfiles.js";
 import { accountsOf, parseRegistry, KEY_ACCOUNTS } from "../lib/registry.js";
 import { field, mono, row, saveBar, section, segmented } from "../card/kit.js";
 import * as avatar from "../avatar/view.js";
@@ -21,6 +21,8 @@ const TEXTS = ["name", "description", "model", "cwd", "custom"];
 export function draft(state) {
   const s = { ...state.choice };
   for (const k of TEXTS) s[k] = state.inputs[k].value();
+  // A mode the agent picked now doesn't have (Accept edits is Claude's): Ask, as shown.
+  if (!permsOf(s.agent).some(([p]) => p === s.permissions)) s.permissions = "ask";
   return s;
 }
 
@@ -88,7 +90,14 @@ function agentRows(t, bot, state, registry) {
     }
     if (s.agent !== "pi") {
       rows.push(row(t, "Permissions", "Settings: as Settings → Agents says for this agent, and changes with it. Or the bot's own: ask before acting, accept edits, decide by itself, or full access (no sandbox, no questions).",
-        segmented(t, "bot-settings-permissions", permsOf(s.agent), s.permissions === "accept-edits" && s.agent !== "claude" ? "ask" : s.permissions, pick(state, "permissions"))));
+        segmented(t, "bot-settings-permissions", permsOf(s.agent), s.permissions, pick(state, "permissions"))));
+      // bot.md's command as it is now: one written by hand (more than plain words, or
+      // another program) keeps its own flags until it's saved from here.
+      const saved = bot.settings;
+      if (saved.permissions === "inherit" && saved.agent === s.agent && !followsSettings({ agent: saved.agent, command: saved.custom })) {
+        rows.push(row(t, "", null, div().id("bot-settings-own-command").text_size(12).text_color(t.dim)
+          .child("Own command: Settings → Agents flags don't apply to it.")));
+      }
     }
   }
   rows.push(row(t, "Working folder", "Empty: the bot's own folder.", field(t, "bot-settings-cwd", state.inputs.cwd)));

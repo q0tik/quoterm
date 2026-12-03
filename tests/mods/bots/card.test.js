@@ -273,3 +273,23 @@ test("Settings: Permissions offers Settings → Agents and Full access (YOLO); A
   await click(byId(tree(), "bot-settings-agent-codex"));
   assert.deepEqual(ids(), ["inherit", "ask", "auto", "full"]);
 });
+
+test("Settings: Accept edits on Claude, then Codex: saved as Ask, as shown, with Codex's ask flags (review #46 round 1)", async () => {
+  const { tree } = await card();
+  await click(byId(tree(), "bot-settings-permissions-accept-edits"));
+  await click(byId(tree(), "bot-settings-agent-codex"));
+  const command = texts(byId(tree(), "bot-settings-command")).join("");
+  assert.equal(command, "codex -a on-request -s read-only --no-daemon --disable image_generation");
+  await click(byId(tree(), "bot-settings-save"));
+  const b = bf.parseBotMd(readFileSync(join(root, "cto/bot.md"), "utf8"));
+  assert.equal(b.fields.permissions, "ask");
+  assert.equal(b.fields.command, command);
+});
+
+test("Settings: a bot on Settings with a hand-written command says Settings → Agents doesn't reach it", async () => {
+  const file = join(root, "cto/bot.md");
+  writeFileSync(file, readFileSync(file, "utf8").replace("command: claude", "command: claude --x $(cat flags)").replace("agent: claude", "agent: claude\npermissions: inherit"));
+  assert.ok(byId((await card()).tree(), "bot-settings-own-command"));
+  writeFileSync(file, readFileSync(file, "utf8").replace("command: claude --x $(cat flags)", "command: claude --dangerously-skip-permissions --x"));
+  assert.equal(byId((await card()).tree(), "bot-settings-own-command"), null, "plain words: it follows");
+});

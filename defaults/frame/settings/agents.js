@@ -93,7 +93,8 @@ class AgentsPage {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        this.list = (await knownAgents()).filter((a) => a.permissions && Object.keys(a.permissions).length);
+        // Every agent people start, by a name of its own (`agent` is other programs' too).
+        this.list = (await knownAgents()).filter((a) => a.run?.length && !(a.shared ?? []).includes(a.run[0]));
       } catch {
         this.failed = true;
       }
@@ -141,7 +142,9 @@ function agentIcon(t, a) {
 function agentBlock(view, page, t, a) {
   const person = view.person;
   const own = ownMode(person, a.key);
-  const modes = [["", "Default"], ["own", "Agent's own"], ...MODES.filter(([m]) => a.permissions[m]).map(([m, l]) => [m, m === "ask" ? "Ask" : l])];
+  // Permission modes only where the agent has flags for them; arguments and environment for all.
+  const hasModes = Object.keys(a.permissions ?? {}).length > 0;
+  const modes = [["", "Default"], ["own", "Agent's own"], ...MODES.filter(([m]) => a.permissions?.[m]).map(([m, l]) => [m, m === "ask" ? "Ask" : l])];
   const pick = (v, cx) =>
     view.change((p) => editAgents(p, (agents) => {
       agents[a.key] = { ...(isObject(agents[a.key]) ? agents[a.key] : {}), permissions: v || undefined };
@@ -176,7 +179,7 @@ function agentBlock(view, page, t, a) {
           cx.notify();
         })),
     )
-    .child(segmented(t, `st-agent-${a.key}`, modes, own ?? "", pick))
+    .when(hasModes, (el) => el.child(segmented(t, `st-agent-${a.key}`, modes, own ?? "", pick)))
     .child(mono(t, `st-agent-${a.key}-starts`, `Starts as: ${starts}`))
     .when(Boolean(extras) && !open, (el) => el.child(div().text_size(12).text_color(t.dim).child(extras)))
     .when(open, (el) =>

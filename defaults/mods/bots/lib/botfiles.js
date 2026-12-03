@@ -9,7 +9,7 @@
 // The pure half (parse, write, the command an agent runs) takes no host; the
 // rest reads and writes through `herdr` (readTextFile, writeTextFile, exec),
 // so the settings, the importer, "Open" and the panel share one reader.
-import { appHome, exec, home, launchArgv, readTextFile, writeTextFile, window as appWindow } from "herdr";
+import { appHome, exec, home, launchArgv, launchPermissions, readTextFile, writeTextFile, window as appWindow } from "herdr";
 import { argvAs, accountsOf, parseRegistry } from "./registry.js";
 import { call, configName, named } from "../conversations/core.js";
 
@@ -155,26 +155,79 @@ export function buildCommand(s, registry = null, homeDir = "", launch = launchAr
   return shJoin(argv);
 }
 
+/**
+ * A command's words as sh splits them ('…', "…", \\), or null when it is more
+ * than plain words: variables, substitutions, pipes, redirections, globs, `~`,
+ * a comment or an unclosed quote. Such a command is the person's own.
+ */
+export function shellWords(text) {
+  const s = String(text ?? "");
+  const words = [];
+  let w = null;
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s[i];
+    if (/\s/.test(c)) {
+      if (w !== null) words.push(w);
+      w = null;
+    } else if (c === "'") {
+      const end = s.indexOf("'", i + 1);
+      if (end < 0) return null;
+      w = (w ?? "") + s.slice(i + 1, end);
+      i = end;
+    } else if (c === '"') {
+      let out = "";
+      let j = i + 1;
+      for (; j < s.length && s[j] !== '"'; j += 1) {
+        if (s[j] === "$" || s[j] === "`") return null;
+        if (s[j] === "\\" && '"\\$`'.includes(s[j + 1] ?? "x")) j += 1;
+        out += s[j];
+      }
+      if (j >= s.length) return null;
+      w = (w ?? "") + out;
+      i = j;
+    } else if (c === "\\") {
+      if (i + 1 >= s.length) return null;
+      i += 1;
+      w = (w ?? "") + s[i];
+    } else if ("$`;|&<>(){}*?[".includes(c) || ((c === "~" || c === "#") && w === null)) {
+      return null;
+    } else {
+      w = (w ?? "") + c;
+    }
+  }
+  if (w !== null) words.push(w);
+  return words;
+}
+
 /** The program word of a command line (after `env NAME=value ...`), or "". */
 export function programOf(command) {
-  const words = String(command ?? "").trim().split(/\s+/);
+  const words = shellWords(command) ?? [];
   let i = words[0] === "env" ? 1 : 0;
   while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i += 1;
-  return (words[i] ?? "").replace(/^'|'$/g, "").split("/").pop();
+  return (words[i] ?? "").split("/").pop();
+}
+
+const FOLLOWING = ["claude", "codex", "agy"];
+
+/** Whether an inheriting bot's command can follow Settings → Agents: plain words that
+ *  start its agent (Claude, Codex, Antigravity). Else it's the person's own and stays. */
+export function followsSettings(fields) {
+  return FOLLOWING.includes(fields?.agent) && shellWords(fields?.command) !== null && programOf(fields.command) === fields.agent;
 }
 
 /**
- * bot.md with its command rebuilt from Settings → Agents, or null when it
- * stays: only a bot whose permissions are `inherit`, of an agent the app
- * builds commands for, and whose command still starts that agent (a command
- * typed by hand to run something else is never touched).
+ * bot.md with its command's permission flags swapped for what Settings → Agents
+ * says now (`permit`: the host's launchPermissions), or null when it stays: only
+ * a bot whose permissions are `inherit` and whose command `followsSettings`.
+ * Every other word of the command (an MCP config, a system prompt file) stays.
  */
-export function inheritedUpdate(text, registry, homeDir, launch = launchArgv) {
+export function inheritedUpdate(text, permit = launchPermissions) {
   const { fields, error } = parseBotMd(text);
-  if (error || fields.permissions !== "inherit" || !["claude", "codex", "agy"].includes(fields.agent)) return null;
-  if (programOf(fields.command) !== fields.agent) return null;
-  const command = buildCommand(settingsOf(fields), registry, homeDir, launch);
-  return command && command !== fields.command ? updateBotMd(text, { command }) : null;
+  if (error || fields.permissions !== "inherit" || !followsSettings(fields)) return null;
+  const words = shellWords(fields.command);
+  const next = permit(words, { permissions: null });
+  if (JSON.stringify(next) === JSON.stringify(words)) return null;
+  return updateBotMd(text, { command: shJoin(next) });
 }
 
 /** A bot's settings as the screen edits them, from bot.md's fields. */
@@ -354,27 +407,30 @@ export async function createBot(root, id, fields, body) {
 }
 
 /**
- * Rebuilds the command of every bot that follows Settings → Agents
+ * Swaps the permission flags of every bot that follows Settings → Agents
  * (inheritedUpdate), each only if its bot.md didn't change meanwhile. The
  * bots panel runs it with each read of the folders (on start, on a change
- * under them, at least every 15 s) when settings.json or the accounts changed.
- * `folders`: a listing already read (listFolders). Returns the ids it rewrote.
+ * under them, at least every 15 s) when Settings → Agents changed.
+ * `folders`: a listing already read (listFolders). Returns `{ changed }` (the
+ * ids it rewrote) and `failed` (bots someone wrote meanwhile: the next pass).
  */
-export async function syncInherited(root, registry, homeDir, launch = launchArgv, folders = null) {
+export async function syncInherited(root, permit = launchPermissions, folders = null) {
   const changed = [];
+  let failed = 0;
   for (const f of folders ?? (await listFolders(root))) {
     const text = await readTextFile(join(f.dir, "bot.md")).catch(() => null);
     if (text == null) continue;
-    const next = inheritedUpdate(text, registry, homeDir, launch);
+    const next = inheritedUpdate(text, permit);
     if (!next) continue;
     try {
       await saveBotMd(f.dir, next, text);
       changed.push(f.id);
     } catch {
       // Someone wrote it meanwhile: the next pass reads theirs.
+      failed += 1;
     }
   }
-  return changed;
+  return { changed, failed };
 }
 
 // ---------------------------------------------------------------- the avatar on screen

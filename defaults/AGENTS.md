@@ -841,9 +841,11 @@ What's about the user, never a look:
   `agents.permissions` is every agent's mode: `own` (no flag: the agent's own
   config decides), `ask`, `accept-edits`, `auto`, `full-access` (no
   questions, no sandbox: YOLO). Absent: `full-access`. `agents.<key>` (a
-  programs.json key: `claude`, `codex`, `antigravity` for `agy`, `cursor`
-  for `agent`, ...) has the agent's own `permissions`, `args` (one line, words
-  as sh splits them) and `env`. Each mode's flags are programs.json's
+  programs.json key: `claude`, `codex`, `antigravity` for `agy`, `pi`, ...;
+  any agent people start) has the agent's own `permissions` (where it has
+  modes), `args` (one line, words as sh splits them) and `env`. A name other
+  programs use too (programs.json's `shared`: `agent`, `hermes`) gets nothing
+  from `agents`; name it in `commands` to add something. Each mode's flags are programs.json's
   `permissions` (Claude: `--permission-mode manual|acceptEdits|auto`,
   `--dangerously-skip-permissions`; Codex: `-a on-request -s read-only`,
   `-a on-request -s workspace-write`,
@@ -853,9 +855,18 @@ What's about the user, never a look:
   program); leading `NAME=value` words are its environment. Flags go right
   after the program (`claude <added> <yours>`), environment through `env`
   in front (`env DEBUG=1 claude ...`, beside an account's
-  `CLAUDE_CONFIG_DIR`). A command that already names one of its agent's
-  permission flags (`claude --permission-mode plan`) gets no other. A mod gets
-  the same with `launchArgv(argv, { permissions? })`. What you type in a
+  `CLAUDE_CONFIG_DIR`). A command, or its `args` / `commands` from Settings,
+  that names any permission flag of its agent (programs.json's
+  `permission_flags` and its modes' flags: Claude `--permission-mode`,
+  `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`;
+  Codex `-a`/`--ask-for-approval`, `-s`/`--sandbox`, `--yolo`, `--full-auto`,
+  `--approve-for-me`, `--dangerously-bypass-approvals-and-sandbox`; agy
+  `--mode`, `--yolo`, `--dangerously-skip-permissions`) gets no mode flags:
+  `claude --permission-mode plan` stays as it is. An option the command
+  already gives wins over the same option from Settings (a bot's `-m o3`
+  over `args: "-m gpt-5"`). A mod gets the same with `launchArgv(argv, {
+  permissions? })`, and `launchPermissions(argv, { permissions? })` swaps
+  only an argv's permission flags. What you type in a
   shell runs as typed: Quoterm doesn't change your shell.
 - `terminal_line_height` (default 1, 0.8..2), `terminal_cell_width`
   (default 1, 0.8..2) and `terminal_scroll_speed` (default 1, 0.1..5):
@@ -1381,9 +1392,11 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   command it writes into `command:`. Its permission flags, the agent's
   arguments and environment and any command's arguments come from Settings →
   Agents (`launchArgv`, see below). Permissions **Settings** (`inherit`, what
-  a new bot gets) follows Settings → Agents: the bots panel rewrites the
-  command of such a bot whenever settings.json or the accounts change, if the
-  command still starts its agent (a hand-made one is left alone); a bot's own
+  a new bot gets) follows Settings → Agents: when a mode there changes, the
+  bots panel swaps only the permission flags in such a bot's command (its MCP
+  config, prompt files and the rest stay), if the command is plain words that
+  start its agent; one with more (`$(...)`, a pipe, another program) is left
+  alone and its card says so ("Own command"); a bot's own
   Ask, Accept edits (Claude), Auto or Full access (YOLO) wins over the settings,
   so the owner's default never stands in for "ask"; a Codex bot always gets
   `--disable image_generation` (pictures only from the owner's button). **Soul and memory** edits SOUL.md
