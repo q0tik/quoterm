@@ -847,7 +847,9 @@ What's about the user, never a look:
   programs.json key: `claude`, `codex`, `antigravity` for `agy`, `pi`, ...;
   any agent people start) has the agent's own `permissions` (where it has
   modes), `args` (one line, words as sh splits them) and `env`. A name other
-  programs use too (programs.json's `shared`: `agent`, `hermes`) gets nothing
+  programs use too (programs.json's `shared`: `agent`, `hermes`), or a key
+  that isn't the agent's command (`cursor`, `antigravity`: editors' CLIs
+  too; Cursor's command is `agent`, Antigravity's `agy`), gets nothing
   from `agents` when typed as any command; when the app starts the agent
   itself (the New menu passes `agent: "cursor"` to `tab.new`; the same
   `agent` on `space.new`, `pane.split`, `terminal.open` and `launchArgv`) it
@@ -870,14 +872,19 @@ What's about the user, never a look:
   `--mode`, `--yolo`, `--dangerously-skip-permissions`) gets no mode flags:
   `claude --permission-mode plan` stays as it is. A one-value option the
   command already gives wins over the same option from Settings (a bot's
-  `-m o3` over `args: "-m gpt-5"`); repeatable ones (`--add-dir`,
+  `-m o3` over `args: "-m gpt-5"`, in either spelling: programs.json's
+  `flag_aliases` says `-m` is `--model`); repeatable ones (`--add-dir`,
   `--mcp-config`, `-e`) are added beside it, and `-c`/`--config key=value`
   from Settings is left out only when the command sets that key (a Codex
   bot's `-c model_reasoning_effort=high` beats Settings' for that key;
   Settings' `-c foo=1` is still added). A mod gets the same with `launchArgv(argv, {
   permissions? })`, and `launchPermissions(argv, { permissions? })` swaps
-  only an argv's permission flags. What you type in a
-  shell runs as typed: Quoterm doesn't change your shell.
+  only an argv's permission flags. `qc run claude` from any terminal gets
+  the same: Quoterm writes them to `~/.config/quoterm-core/launch.json`
+  whenever settings.json changes, and the core (0.1.22-qt.8 or newer) adds
+  them to a program `qc run` starts here (not to a quoted shell line, a
+  template or `--on`). What you type in a shell runs as typed: Quoterm
+  doesn't change your shell.
 - `terminal_line_height` (default 1, 0.8..2), `terminal_cell_width`
   (default 1, 0.8..2) and `terminal_scroll_speed` (default 1, 0.1..5):
   terminal row height, column width and wheel/trackpad speed, used where the

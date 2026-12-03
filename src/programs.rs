@@ -55,6 +55,10 @@ struct Entry {
     /// Names other programs use too (`agent`): launch defaults leave them alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shared: Vec<String>,
+    /// Other spellings of the agent's flags (`{"-m": "--model"}`): an option the
+    /// command gives in either one wins over the same option from Settings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    flag_aliases: BTreeMap<String, String>,
 }
 
 impl Entry {
@@ -75,6 +79,7 @@ impl Entry {
         if !mine.shared.is_empty() {
             self.shared = mine.shared;
         }
+        self.flag_aliases.extend(mine.flag_aliases);
     }
 }
 
@@ -227,10 +232,14 @@ pub struct Launchable {
     pub key: String,
     pub modes: BTreeMap<String, String>,
     pub flags: BTreeMap<String, bool>,
+    /// Each flag's other spellings, both ways (`-m` → `--model`, `--model` → `-m`).
+    pub aliases: BTreeMap<String, Vec<String>>,
 }
 
 /// The agent a command starts (`claude`, `agy`, `/opt/bin/codex`): an entry people start
-/// (`run`) or with permission modes, by a name that is its own (not `shared`). None otherwise.
+/// (`run`) or with permission modes, by a name that is its own: its command (`run`, else
+/// its key) or a `match` name, not `shared`. A key that isn't the command (`cursor`,
+/// `antigravity`: editors' CLIs too) gets nothing. None otherwise.
 /// `agent`: the key of the agent the app itself starts this as (the New menu starts
 /// Cursor as `agent`): then a shared name is that agent's too.
 pub fn launchable(command: &str, agent: Option<&str>) -> Option<Launchable> {
@@ -241,7 +250,11 @@ fn launchable_in(t: &Table, command: &str, agent: Option<&str>) -> Option<Launch
     let name = base(command);
     let (key, e) = find(t, name)?;
     let started_as = agent.is_some_and(|a| a == key);
-    if (e.run.is_empty() && e.permissions.is_empty()) || (!started_as && e.shared.iter().any(|s| s.eq_ignore_ascii_case(name))) {
+    let command = e.run.first().map_or(key, |r| base(r));
+    let own = command.eq_ignore_ascii_case(name) || e.also.iter().any(|a| a.eq_ignore_ascii_case(name));
+    if (e.run.is_empty() && e.permissions.is_empty())
+        || (!started_as && (!own || e.shared.iter().any(|s| s.eq_ignore_ascii_case(name))))
+    {
         return None;
     }
     let mut flags = e.permission_flags.clone();
@@ -256,7 +269,30 @@ fn launchable_in(t: &Table, command: &str, agent: Option<&str>) -> Option<Launch
             }
         }
     }
-    Some(Launchable { key: key.to_owned(), modes: e.permissions.clone(), flags })
+    let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (a, b) in &e.flag_aliases {
+        aliases.entry(a.clone()).or_default().push(b.clone());
+        aliases.entry(b.clone()).or_default().push(a.clone());
+    }
+    Some(Launchable { key: key.to_owned(), modes: e.permissions.clone(), flags, aliases })
+}
+
+/// Every name launch defaults apply to as typed (`qc run <name>`): the ones `launchable`
+/// takes among each entry's key, `run` program and `match` names.
+pub fn agent_commands() -> Vec<String> {
+    TABLE.with(|t| {
+        let t = t.borrow();
+        let mut names: Vec<String> = Vec::new();
+        for (key, e) in &t.programs {
+            for name in std::iter::once(key).chain(e.run.first()).chain(&e.also) {
+                let name = base(name).to_owned();
+                if !names.contains(&name) && launchable_in(&t, &name, None).is_some() {
+                    names.push(name);
+                }
+            }
+        }
+        names
+    })
 }
 
 /// `launchable` from the shipped table alone, for tests on any thread.
@@ -461,6 +497,18 @@ mod tests {
 
     fn t() -> Table {
         serde_json::from_str(BUILT_IN).unwrap()
+    }
+
+    #[test]
+    fn the_core_gets_every_agent_name_but_a_shared_one() {
+        // A fresh test thread holds the shipped table.
+        let names = agent_commands();
+        for n in ["claude", "codex", "agy", "cursor-agent", "kiro-cli", "pi", "muse"] {
+            assert!(names.iter().any(|x| x == n), "{n} in {names:?}");
+        }
+        for n in ["agent", "hermes", "zsh", "cursor", "antigravity"] {
+            assert!(!names.iter().any(|x| x == n), "{n} not in {names:?}");
+        }
     }
     fn key(app: Option<&str>, argv: &[&str]) -> String {
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();

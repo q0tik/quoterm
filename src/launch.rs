@@ -273,6 +273,23 @@ pub fn groups(
     }
     out.extend(settings);
     out.retain(|g| !g.env.is_empty() || !g.args.is_empty());
+    // Every spelling of a flag skips its group: Settings' `--model` loses to the
+    // command's `-m` (and the core reads the same lists from launch.json).
+    if let Some(a) = &agent {
+        for g in &mut out {
+            let mut more = Vec::new();
+            for u in &g.unless {
+                let (flag, key) = u.split_once(' ').map_or((u.as_str(), None), |(f, k)| (f, Some(k)));
+                for alias in a.aliases.get(flag).into_iter().flatten() {
+                    let spelled = key.map_or_else(|| alias.clone(), |k| format!("{alias} {k}"));
+                    if !g.unless.contains(&spelled) && !more.contains(&spelled) {
+                        more.push(spelled);
+                    }
+                }
+            }
+            g.unless.extend(more);
+        }
+    }
     out
 }
 
@@ -360,6 +377,96 @@ pub fn repermit_with(
     stripped.extend(rest);
     let (env, args) = agent.modes.get(&d.mode_of(&agent.key, forced)).map(|r| words(r)).unwrap_or_default();
     put(stripped, new_at, env, args)
+}
+
+/// The core's `launch.json`: the same groups for every agent name and command the
+/// settings name, so `qc run claude` in any terminal starts as the app would start it.
+/// `{ "claude": [ { "args": [...], "env": {...}, "unless": [...] } ] }`; the core skips
+/// a group when the command, or a group added before it, names one of its `unless`
+/// (`"-c key="`: that key of a keyed option). A shared name (`agent`) gets nothing.
+pub fn core_table(
+    d: &Defaults,
+    names: impl IntoIterator<Item = String>,
+    agent_of: impl Fn(&str) -> Option<Launchable>,
+) -> Value {
+    let mut table = serde_json::Map::new();
+    for name in names.into_iter().chain(d.commands.keys().cloned()) {
+        if table.contains_key(&name) {
+            continue;
+        }
+        let groups: Vec<Value> = groups(&name, d, None, &agent_of)
+            .into_iter()
+            .map(|g| {
+                let mut v = serde_json::json!({ "args": g.args });
+                if !g.env.is_empty() {
+                    v["env"] = g.env.into_iter().map(|(k, v)| (k, Value::String(v))).collect::<serde_json::Map<_, _>>().into();
+                }
+                if !g.unless.is_empty() {
+                    v["unless"] = g.unless.into();
+                }
+                v
+            })
+            .collect();
+        if !groups.is_empty() {
+            table.insert(name, groups.into());
+        }
+    }
+    Value::Object(table)
+}
+
+/// The core's config folder (`~/.config/quoterm-core`, as qc finds it); None until it
+/// exists: creating it would stop the core moving an older herdr-core folder there.
+fn core_dir() -> Option<std::path::PathBuf> {
+    // Tests never touch the person's core: only the folder a test names.
+    if cfg!(test) {
+        return std::env::var_os("HERDR_TEST_CORE_CONFIG").map(std::path::PathBuf::from).filter(|d| d.is_dir());
+    }
+    let get = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    core_dir_with(get, &crate::mods::home()).filter(|d| d.is_dir())
+}
+
+/// Where the core's config is for this environment. An app home picked with
+/// `QUOTERM_HOME` / `HERDR_APP_HOME` (a test, a script, a second window) is an
+/// isolated run: it writes only to a core of the same isolated environment (its own
+/// `XDG_CONFIG_HOME`), never to the person's `~/.config/quoterm-core`.
+fn core_dir_with(get: impl Fn(&str) -> Option<std::path::PathBuf>, home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let default = home.join(".config");
+    let xdg = get("XDG_CONFIG_HOME");
+    if get("QUOTERM_HOME").or_else(|| get("HERDR_APP_HOME")).is_some()
+        // Windows: the core's folder is in %APPDATA%, which a run doesn't move.
+        && (cfg!(windows) || xdg.as_ref().is_none_or(|x| *x == default))
+    {
+        return None;
+    }
+    let base = if cfg!(windows) { get("APPDATA")? } else { xdg.unwrap_or(default) };
+    Some(base.join("quoterm-core"))
+}
+
+/// Writes `table` to `<dir>/launch.json` when it differs; says whether it wrote.
+pub fn write_table_in(dir: &std::path::Path, table: &Value) -> std::io::Result<bool> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let path = dir.join("launch.json");
+    let text = serde_json::to_string_pretty(table).unwrap_or_default() + "\n";
+    if std::fs::read_to_string(&path).is_ok_and(|old| old == text) {
+        return Ok(false);
+    }
+    // Its own name: two windows (or two writes) never share a half-written file.
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".launch.json.{}.{n}.tmp", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(true)
+}
+
+/// Keeps the core's launch.json in step with settings.json (called when it changes).
+pub fn write_core_table() {
+    let Some(dir) = core_dir() else { return };
+    let table = core_table(&Defaults::load(), crate::programs::agent_commands(), |c| crate::programs::launchable(c, None));
+    if let Err(e) = write_table_in(&dir, &table) {
+        eprintln!("launch.json: {e}");
+    }
 }
 
 /// `argv` with the person's launch defaults, as every terminal the app starts gets them.
@@ -590,6 +697,110 @@ mod tests {
         assert_eq!(words(""), (vec![], vec![]));
         assert_eq!(words("--unclosed 'quote").1, vec!["--unclosed", "'quote"]);
         assert_eq!(words(r#"-p "say \"hi\" \$x" a\ b '' c"#).1, vec!["-p", r#"say "hi" $x"#, "a b", "", "c"]);
+    }
+
+    #[test]
+    fn the_core_table_holds_what_the_app_adds_with_what_skips_it() {
+        let s = json!({"agents": {"claude": {"args": "--model haiku --add-dir /x", "env": {"DEBUG": "1"}}, "codex": {"args": "-c foo=1"}}, "commands": {"gemini": "--yolo"}});
+        let d = Defaults::from_settings(&s);
+        let names = ["claude", "agy", "codex", "agent", "pi"].map(String::from);
+        let t = core_table(&d, names, shipped);
+        let claude_flags: Vec<String> = shipped("claude").unwrap().flags.keys().cloned().collect();
+        let agy_flags: Vec<String> = shipped("agy").unwrap().flags.keys().cloned().collect();
+        let codex_flags: Vec<String> = shipped("codex").unwrap().flags.keys().cloned().collect();
+        assert_eq!(
+            t,
+            json!({
+                "claude": [
+                    {"args": ["--dangerously-skip-permissions"], "unless": claude_flags},
+                    {"args": [], "env": {"DEBUG": "1"}},
+                    {"args": ["--model", "haiku"], "unless": ["--model"]},
+                    {"args": ["--add-dir", "/x"]}
+                ],
+                "agy": [{"args": ["--dangerously-skip-permissions"], "unless": agy_flags}],
+                "codex": [
+                    {"args": ["--dangerously-bypass-approvals-and-sandbox"], "unless": codex_flags},
+                    {"args": ["-c", "foo=1"], "unless": ["-c foo=", "--config foo="]}
+                ],
+                "gemini": [{"args": ["--yolo"], "unless": ["--yolo", "-y"]}]
+            }),
+            "a shared name (`agent`) and an agent with nothing to add (`pi`) get no entry"
+        );
+        let ask = core_table(&Defaults::from_settings(&json!({"agents": {"permissions": "ask"}})), ["agy".to_string()], shipped);
+        assert_eq!(ask, json!({}), "nothing to add: no entry");
+    }
+
+    #[test]
+    fn an_option_in_another_spelling_still_wins() {
+        let s = json!({"agents": {"codex": {"args": "--model gpt-5 -c foo=1 --sandbox read-only"}}});
+        let codex = |argv: &[&str]| line(run(s.clone(), argv));
+        // `--sandbox` in Settings is a permission flag: no mode flags beside it.
+        assert_eq!(codex(&["codex", "-m", "o3"]), "codex -c foo=1 --sandbox read-only -m o3");
+        assert_eq!(codex(&["codex", "-s", "workspace-write"]), "codex --model gpt-5 -c foo=1 -s workspace-write");
+        assert_eq!(codex(&["codex", "--config", "foo=2"]), "codex --model gpt-5 --sandbox read-only --config foo=2");
+        let gemini = json!({"agents": {"gemini": {"args": "-m flash"}}});
+        assert_eq!(line(run(gemini, &["gemini", "--model=pro"])), "gemini --model=pro");
+        let t = core_table(&Defaults::from_settings(&s), ["codex".to_string()], shipped);
+        assert!(t["codex"].as_array().unwrap().iter().any(|g| g["unless"] == json!(["--model", "-m"])), "{t}");
+    }
+
+    #[test]
+    fn a_key_that_isnt_the_agents_command_gets_nothing() {
+        let s = json!({"commands": {"cursor": "--new-window"}, "agents": {"antigravity": {"args": "--x"}}});
+        assert_eq!(line(run(s.clone(), &["cursor", "."])), "cursor --new-window .", "the editor: its own arguments, no --yolo");
+        assert_eq!(line(run(s.clone(), &["antigravity", "."])), "antigravity .");
+        assert_eq!(line(run(s.clone(), &["agy"])), "agy --dangerously-skip-permissions --x");
+        assert_eq!(line(run(s.clone(), &["cursor-agent"])), "cursor-agent --yolo");
+        let t = core_table(&Defaults::from_settings(&s), ["cursor".to_string(), "antigravity".to_string()], shipped);
+        assert_eq!(t, json!({"cursor": [{"args": ["--new-window"], "unless": ["--new-window"]}]}));
+    }
+
+    #[test]
+    fn an_isolated_app_home_writes_only_to_its_own_core() {
+        let home = std::path::Path::new("/home/me");
+        let dir = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            core_dir_with(|k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| std::path::PathBuf::from(v)), home)
+        };
+        if cfg!(windows) {
+            assert_eq!(dir(&[("APPDATA", "/a")]), Some("/a/quoterm-core".into()));
+            assert_eq!(dir(&[("APPDATA", "/a"), ("QUOTERM_HOME", "/q")]), None);
+            return;
+        }
+        assert_eq!(dir(&[]), Some("/home/me/.config/quoterm-core".into()));
+        assert_eq!(dir(&[("XDG_CONFIG_HOME", "/x")]), Some("/x/quoterm-core".into()));
+        assert_eq!(dir(&[("QUOTERM_HOME", "/tmp/q")]), None, "the person's core is not this run's");
+        assert_eq!(dir(&[("HERDR_APP_HOME", "/tmp/h")]), None);
+        assert_eq!(dir(&[("QUOTERM_HOME", "/tmp/q"), ("XDG_CONFIG_HOME", "/home/me/.config")]), None);
+        assert_eq!(dir(&[("QUOTERM_HOME", "/tmp/q"), ("XDG_CONFIG_HOME", "/tmp/x")]), Some("/tmp/x/quoterm-core".into()), "the run's own core");
+    }
+
+    #[test]
+    fn launch_json_goes_through_a_file_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("quoterm-launch-tmp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Another writer's half-written file under the old shared name is left alone.
+        std::fs::write(dir.join(".launch.json.tmp"), "half").unwrap();
+        assert!(write_table_in(&dir, &json!({"a": []})).unwrap());
+        assert!(write_table_in(&dir, &json!({"b": []})).unwrap());
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, [".launch.json.tmp", "launch.json"]);
+        assert_eq!(std::fs::read_to_string(dir.join(".launch.json.tmp")).unwrap(), "half");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn launch_json_is_written_only_when_it_changes() {
+        let dir = std::env::temp_dir().join(format!("quoterm-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let t = json!({"gemini": [{"args": ["--yolo"]}]});
+        assert!(write_table_in(&dir, &t).unwrap());
+        assert!(!write_table_in(&dir, &t).unwrap());
+        let read: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("launch.json")).unwrap()).unwrap();
+        assert_eq!(read, t);
+        assert!(write_table_in(&dir, &json!({})).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
