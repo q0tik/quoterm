@@ -873,8 +873,12 @@ What's about the user, never a look:
   bot's `-c model_reasoning_effort=high` beats Settings' for that key;
   Settings' `-c foo=1` is still added). A mod gets the same with `launchArgv(argv, {
   permissions? })`, and `launchPermissions(argv, { permissions? })` swaps
-  only an argv's permission flags. What you type in a
-  shell runs as typed: Quoterm doesn't change your shell.
+  only an argv's permission flags. `qc run claude` from any terminal gets
+  the same: Quoterm writes them to `~/.config/quoterm-core/launch.json`
+  whenever settings.json changes, and the core (0.1.22-qt.8 or newer) adds
+  them to a program `qc run` starts here (not to a quoted shell line, a
+  template or `--on`). What you type in a shell runs as typed: Quoterm
+  doesn't change your shell.
 - `terminal_line_height` (default 1, 0.8..2), `terminal_cell_width`
   (default 1, 0.8..2) and `terminal_scroll_speed` (default 1, 0.1..5):
   terminal row height, column width and wheel/trackpad speed, used where the

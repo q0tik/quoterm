@@ -73,6 +73,8 @@ Settings → Agents (settings.json `agents`, `commands`): its permission flags
 (full access unless they chose otherwise), arguments and environment, e.g.
 `["claude"]` runs `claude --dangerously-skip-permissions`. Put a permission flag
 in `--argv` yourself (`--permission-mode plan`) to start it with that one.
+`qc run <agent>` gets the same defaults from the core's `launch.json`, which
+the app keeps in step with settings.json.
 `terminal.open --folder /path --place down` starts the split in that folder,
 including when `--argv` supplies a program. Without `--folder`, it follows the
 focused terminal's folder. If an inherited local folder was deleted, new spaces,

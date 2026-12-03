@@ -362,6 +362,79 @@ pub fn repermit_with(
     put(stripped, new_at, env, args)
 }
 
+/// The core's `launch.json`: the same groups for every agent name and command the
+/// settings name, so `qc run claude` in any terminal starts as the app would start it.
+/// `{ "claude": [ { "args": [...], "env": {...}, "unless": [...] } ] }`; the core skips
+/// a group when the command, or a group added before it, names one of its `unless`
+/// (`"-c key="`: that key of a keyed option). A shared name (`agent`) gets nothing.
+pub fn core_table(
+    d: &Defaults,
+    names: impl IntoIterator<Item = String>,
+    agent_of: impl Fn(&str) -> Option<Launchable>,
+) -> Value {
+    let mut table = serde_json::Map::new();
+    for name in names.into_iter().chain(d.commands.keys().cloned()) {
+        if table.contains_key(&name) {
+            continue;
+        }
+        let groups: Vec<Value> = groups(&name, d, None, &agent_of)
+            .into_iter()
+            .map(|g| {
+                let mut v = serde_json::json!({ "args": g.args });
+                if !g.env.is_empty() {
+                    v["env"] = g.env.into_iter().map(|(k, v)| (k, Value::String(v))).collect::<serde_json::Map<_, _>>().into();
+                }
+                if !g.unless.is_empty() {
+                    v["unless"] = g.unless.into();
+                }
+                v
+            })
+            .collect();
+        if !groups.is_empty() {
+            table.insert(name, groups.into());
+        }
+    }
+    Value::Object(table)
+}
+
+/// The core's config folder (`~/.config/quoterm-core`, as qc finds it); None until it
+/// exists: creating it would stop the core moving an older herdr-core folder there.
+fn core_dir() -> Option<std::path::PathBuf> {
+    // Tests never touch the person's core: only the folder a test names.
+    if cfg!(test) {
+        return std::env::var_os("HERDR_TEST_CORE_CONFIG").map(std::path::PathBuf::from).filter(|d| d.is_dir());
+    }
+    // Windows: the core's config lives in %APPDATA%.
+    let var = if cfg!(windows) { "APPDATA" } else { "XDG_CONFIG_HOME" };
+    let base = std::env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| (!cfg!(windows)).then(|| std::env::home_dir().map(|h| h.join(".config"))).flatten())?;
+    Some(base.join("quoterm-core")).filter(|d| d.is_dir())
+}
+
+/// Writes `table` to `<dir>/launch.json` when it differs; says whether it wrote.
+pub fn write_table_in(dir: &std::path::Path, table: &Value) -> std::io::Result<bool> {
+    let path = dir.join("launch.json");
+    let text = serde_json::to_string_pretty(table).unwrap_or_default() + "\n";
+    if std::fs::read_to_string(&path).is_ok_and(|old| old == text) {
+        return Ok(false);
+    }
+    let tmp = dir.join(".launch.json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(true)
+}
+
+/// Keeps the core's launch.json in step with settings.json (called when it changes).
+pub fn write_core_table() {
+    let Some(dir) = core_dir() else { return };
+    let table = core_table(&Defaults::load(), crate::programs::agent_commands(), |c| crate::programs::launchable(c, None));
+    if let Err(e) = write_table_in(&dir, &table) {
+        eprintln!("launch.json: {e}");
+    }
+}
+
 /// `argv` with the person's launch defaults, as every terminal the app starts gets them.
 /// `agent`: the programs.json key the app starts it as (the New menu's), so a name other
 /// programs share (`agent` for Cursor) still counts as that agent; None for any command.
@@ -590,6 +663,50 @@ mod tests {
         assert_eq!(words(""), (vec![], vec![]));
         assert_eq!(words("--unclosed 'quote").1, vec!["--unclosed", "'quote"]);
         assert_eq!(words(r#"-p "say \"hi\" \$x" a\ b '' c"#).1, vec!["-p", r#"say "hi" $x"#, "a b", "", "c"]);
+    }
+
+    #[test]
+    fn the_core_table_holds_what_the_app_adds_with_what_skips_it() {
+        let s = json!({"agents": {"claude": {"args": "--model haiku --add-dir /x", "env": {"DEBUG": "1"}}, "codex": {"args": "-c foo=1"}}, "commands": {"gemini": "--yolo"}});
+        let d = Defaults::from_settings(&s);
+        let names = ["claude", "agy", "codex", "agent", "pi"].map(String::from);
+        let t = core_table(&d, names, shipped);
+        let claude_flags: Vec<String> = shipped("claude").unwrap().flags.keys().cloned().collect();
+        let agy_flags: Vec<String> = shipped("agy").unwrap().flags.keys().cloned().collect();
+        let codex_flags: Vec<String> = shipped("codex").unwrap().flags.keys().cloned().collect();
+        assert_eq!(
+            t,
+            json!({
+                "claude": [
+                    {"args": ["--dangerously-skip-permissions"], "unless": claude_flags},
+                    {"args": [], "env": {"DEBUG": "1"}},
+                    {"args": ["--model", "haiku"], "unless": ["--model"]},
+                    {"args": ["--add-dir", "/x"]}
+                ],
+                "agy": [{"args": ["--dangerously-skip-permissions"], "unless": agy_flags}],
+                "codex": [
+                    {"args": ["--dangerously-bypass-approvals-and-sandbox"], "unless": codex_flags},
+                    {"args": ["-c", "foo=1"], "unless": ["-c foo=", "--config foo="]}
+                ],
+                "gemini": [{"args": ["--yolo"], "unless": ["--yolo"]}]
+            }),
+            "a shared name (`agent`) and an agent with nothing to add (`pi`) get no entry"
+        );
+        let ask = core_table(&Defaults::from_settings(&json!({"agents": {"permissions": "ask"}})), ["agy".to_string()], shipped);
+        assert_eq!(ask, json!({}), "nothing to add: no entry");
+    }
+
+    #[test]
+    fn launch_json_is_written_only_when_it_changes() {
+        let dir = std::env::temp_dir().join(format!("quoterm-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let t = json!({"gemini": [{"args": ["--yolo"]}]});
+        assert!(write_table_in(&dir, &t).unwrap());
+        assert!(!write_table_in(&dir, &t).unwrap());
+        let read: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("launch.json")).unwrap()).unwrap();
+        assert_eq!(read, t);
+        assert!(write_table_in(&dir, &json!({})).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

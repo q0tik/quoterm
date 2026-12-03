@@ -255,6 +255,25 @@ fn launchable_in(t: &Table, command: &str, agent: Option<&str>) -> Option<Launch
     Some(Launchable { key: key.to_owned(), modes: e.permissions.clone(), flags })
 }
 
+/// Every name launch defaults apply to as typed (`qc run <name>`): each agent's command
+/// (its `run` program, else its key) and its `match` names, when `launchable` takes it.
+/// A key that isn't its command is left out: `cursor` and `antigravity` are editors too.
+pub fn agent_commands() -> Vec<String> {
+    TABLE.with(|t| {
+        let t = t.borrow();
+        let mut names: Vec<String> = Vec::new();
+        for (key, e) in &t.programs {
+            for name in e.run.first().or(Some(key)).into_iter().chain(&e.also) {
+                let name = base(name).to_owned();
+                if !names.contains(&name) && launchable_in(&t, &name, None).is_some() {
+                    names.push(name);
+                }
+            }
+        }
+        names
+    })
+}
+
 /// `launchable` from the shipped table alone, for tests on any thread.
 #[cfg(test)]
 pub fn shipped_launchable(command: &str, agent: Option<&str>) -> Option<Launchable> {
@@ -457,6 +476,18 @@ mod tests {
 
     fn t() -> Table {
         serde_json::from_str(BUILT_IN).unwrap()
+    }
+
+    #[test]
+    fn the_core_gets_every_agent_name_but_a_shared_one() {
+        // A fresh test thread holds the shipped table.
+        let names = agent_commands();
+        for n in ["claude", "codex", "agy", "cursor-agent", "kiro-cli", "pi", "muse"] {
+            assert!(names.iter().any(|x| x == n), "{n} in {names:?}");
+        }
+        for n in ["agent", "hermes", "zsh", "cursor", "antigravity"] {
+            assert!(!names.iter().any(|x| x == n), "{n} not in {names:?}");
+        }
     }
     fn key(app: Option<&str>, argv: &[&str]) -> String {
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();

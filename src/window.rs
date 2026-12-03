@@ -1004,7 +1004,8 @@ impl AppWindow {
 
     fn reload_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let s_time = mtime(&settings::path());
-        if s_time.is_none() || s_time != self.watched.settings {
+        let settings_changed = s_time.is_none() || s_time != self.watched.settings;
+        if settings_changed {
             let loaded = settings::load_person();
             crate::telemetry::set_setting(settings::telemetry_setting(&loaded));
             match loaded {
@@ -1034,7 +1035,8 @@ impl AppWindow {
             self.watched.keys = mtime(&crate::keys::path());
         }
         let p_time = mtime(&crate::programs::path());
-        if p_time != self.watched.programs {
+        let programs_changed = p_time != self.watched.programs;
+        if programs_changed {
             match crate::programs::load() {
                 Ok(()) => {
                     let _ = std::fs::remove_file(file("programs.error"));
@@ -1043,6 +1045,11 @@ impl AppWindow {
             }
             self.watched.programs = p_time;
             self.publish(cx);
+        }
+        // `qc run claude` in any terminal: the core reads the same defaults from launch.json
+        // (settings.json's, with programs.json's agents and their flags).
+        if settings_changed || programs_changed {
+            crate::launch::write_core_table();
         }
     }
 
@@ -6631,6 +6638,7 @@ mod tests {
             .args(["--exact", &format!("window::tests::{name}"), "--nocapture", "--test-threads=1"])
             .env("HERDR_APP_HOME", &home)
             .env_remove("QUOTERM_HOME")
+            .env("HERDR_TEST_CORE_CONFIG", home.join("core-config"))
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();
@@ -7551,6 +7559,9 @@ export default class Probe extends View {
         assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"], "agent": "cursor" })), Some(vec!["agent".into(), "--yolo".into()]));
         assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"] })), Some(vec!["agent".into()]));
         assert_eq!(super::AppWindow::argv(&json!({ "argv": ["hermes"] })), Some(vec!["hermes".into()]));
+        // The core's launch.json (`qc run claude`) is written when the window reads the settings.
+        let core = std::path::PathBuf::from(std::env::var_os("HERDR_TEST_CORE_CONFIG").unwrap());
+        std::fs::create_dir_all(&core).unwrap();
         let (_view, cx) = open_window(cx, "launch", r#"
             import { View, div } from "gpui-kit";
             import { launchArgv, launchPermissions, setShared } from "herdr";
@@ -7572,6 +7583,10 @@ export default class Probe extends View {
             crate::mods::shared("launch.probe"),
             Some(json!([["codex", "-a", "on-request", "-s", "read-only"], ["agent", "--yolo"], ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x"]]))
         );
+        let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(core.join("launch.json")).unwrap()).unwrap();
+        assert_eq!(table["claude"][0]["args"], json!(["--dangerously-skip-permissions"]));
+        assert_eq!(table["agy"][0]["args"], json!(["--dangerously-skip-permissions"]));
+        assert!(table.get("agent").is_none() && table.get("hermes").is_none(), "{table}");
     }
 
     #[test]
