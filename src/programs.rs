@@ -227,14 +227,17 @@ pub struct Launchable {
 
 /// The agent a command starts (`claude`, `agy`, `/opt/bin/codex`): an entry people start
 /// (`run`) or with permission modes, by a name that is its own (not `shared`). None otherwise.
-pub fn launchable(command: &str) -> Option<Launchable> {
-    TABLE.with(|t| launchable_in(&t.borrow(), command))
+/// `agent`: the key of the agent the app itself starts this as (the New menu starts
+/// Cursor as `agent`): then a shared name is that agent's too.
+pub fn launchable(command: &str, agent: Option<&str>) -> Option<Launchable> {
+    TABLE.with(|t| launchable_in(&t.borrow(), command, agent))
 }
 
-fn launchable_in(t: &Table, command: &str) -> Option<Launchable> {
+fn launchable_in(t: &Table, command: &str, agent: Option<&str>) -> Option<Launchable> {
     let name = base(command);
     let (key, e) = find(t, name)?;
-    if (e.run.is_empty() && e.permissions.is_empty()) || e.shared.iter().any(|s| s.eq_ignore_ascii_case(name)) {
+    let started_as = agent.is_some_and(|a| a == key);
+    if (e.run.is_empty() && e.permissions.is_empty()) || (!started_as && e.shared.iter().any(|s| s.eq_ignore_ascii_case(name))) {
         return None;
     }
     let mut flags = e.permission_flags.clone();
@@ -254,8 +257,8 @@ fn launchable_in(t: &Table, command: &str) -> Option<Launchable> {
 
 /// `launchable` from the shipped table alone, for tests on any thread.
 #[cfg(test)]
-pub fn shipped_launchable(command: &str) -> Option<Launchable> {
-    launchable_in(&serde_json::from_str(BUILT_IN).expect("defaults/programs.json"), command)
+pub fn shipped_launchable(command: &str, agent: Option<&str>) -> Option<Launchable> {
+    launchable_in(&serde_json::from_str(BUILT_IN).expect("defaults/programs.json"), command, agent)
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the

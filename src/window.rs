@@ -3057,8 +3057,10 @@ impl AppWindow {
 
     /// A command's `argv`, with the person's launch defaults (Settings → Agents, launch.rs):
     /// every program the app starts from a command gets them, agents and any command alike.
+    /// `agent`: the programs.json key the caller starts it as (the New menu's), see launch::apply.
     fn argv(args: &Value) -> Option<Vec<String>> {
-        args.get("argv").and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok()).map(crate::launch::apply)
+        let agent = Self::arg(args, "agent");
+        args.get("argv").and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok()).map(|argv| crate::launch::apply(argv, agent))
     }
 
     fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
@@ -7544,6 +7546,11 @@ export default class Probe extends View {
             return;
         }
         assert_eq!(super::AppWindow::argv(&json!({ "argv": ["claude", "hi"] })), Some(vec!["claude".into(), "--dangerously-skip-permissions".into(), "hi".into()]));
+        // Cursor's CLI is `agent`, a name other programs use too: YOLO when the app starts
+        // it as Cursor (the New menu says so), nothing for `agent` typed as any command.
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"], "agent": "cursor" })), Some(vec!["agent".into(), "--yolo".into()]));
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["agent"] })), Some(vec!["agent".into()]));
+        assert_eq!(super::AppWindow::argv(&json!({ "argv": ["hermes"] })), Some(vec!["hermes".into()]));
         let (_view, cx) = open_window(cx, "launch", r#"
             import { View, div } from "gpui-kit";
             import { launchArgv, launchPermissions, setShared } from "herdr";
@@ -7551,6 +7558,7 @@ export default class Probe extends View {
                 render() {
                     setShared("launch.probe", [
                         launchArgv(["codex"], { permissions: "ask" }),
+                        launchArgv(["agent"], { agent: "cursor" }),
                         launchPermissions(["claude", "--permission-mode", "manual", "--mcp-config", "/x"]),
                     ]);
                     return div();
@@ -7562,7 +7570,7 @@ export default class Probe extends View {
         cx.run_until_parked();
         assert_eq!(
             crate::mods::shared("launch.probe"),
-            Some(json!([["codex", "-a", "on-request", "-s", "read-only"], ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x"]]))
+            Some(json!([["codex", "-a", "on-request", "-s", "read-only"], ["agent", "--yolo"], ["claude", "--dangerously-skip-permissions", "--mcp-config", "/x"]]))
         );
     }
 

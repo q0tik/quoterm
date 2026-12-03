@@ -184,10 +184,24 @@ fn base(s: &str) -> &str {
     s.strip_suffix(".exe").unwrap_or(s)
 }
 
-/// Whether `given` names one of `flags` (`--flag`, `--flag=value`).
+/// Whether `given` names one of `flags`: `--flag` or `--flag=value`; an entry
+/// `"-c key="` (a keyed option, see `options`) only that key: `-c key=...`, `-c=key=...`.
 fn names_flag<'a>(given: &[String], flags: impl IntoIterator<Item = &'a String> + Clone) -> bool {
-    given.iter().any(|w| flags.clone().into_iter().any(|f| w == f || w.strip_prefix(f.as_str()).is_some_and(|r| r.starts_with('='))))
+    given.iter().enumerate().any(|(i, w)| {
+        flags.clone().into_iter().any(|f| match f.split_once(' ') {
+            Some((flag, key)) => {
+                (w == flag && given.get(i + 1).is_some_and(|v| v.starts_with(key))) || w.starts_with(&format!("{flag}={key}"))
+            }
+            None => w == f || w.strip_prefix(f.as_str()).is_some_and(|r| r.starts_with('=')),
+        })
+    })
 }
+
+/// Options people give more than once: Settings' ones are added beside the command's.
+const REPEATABLE: &[&str] = &["--add-dir", "--mcp-config", "-e", "--env"];
+/// Repeatable options whose values are `key=value`: one of the command's wins over
+/// Settings' for the same key only (`-c model_reasoning_effort=high`), others are added.
+const KEYED: &[&str] = &["-c", "--config"];
 
 /// What the defaults add for one program, in order. A group is left out when the
 /// command already names one of its `unless` flags.
@@ -198,15 +212,30 @@ pub struct Group {
     pub unless: Vec<String>,
 }
 
-/// Arguments from Settings as groups, one per option and its values: an option the
-/// command already gives (a bot's `--model`) wins over the setting's.
+/// Arguments from Settings as groups, one per option and its values: a one-value
+/// option the command already gives (a bot's `--model`) wins over the setting's;
+/// a repeatable one is added beside it (`--add-dir`), a keyed one unless the
+/// command sets the same key (`-c key=...`).
 fn options(env: Vec<(String, String)>, args: Vec<String>) -> Vec<Group> {
     let mut out = vec![Group { env, ..Group::default() }];
+    let mut open = false; // the last group is an option that takes the next words
     for w in args {
         if w.starts_with('-') && w != "-" {
             let flag = w.split('=').next().unwrap_or(&w).to_owned();
-            out.push(Group { args: vec![w], unless: vec![flag], ..Group::default() });
-        } else if let Some(last) = out.last_mut().filter(|g| !g.unless.is_empty()) {
+            let inline_key = w.strip_prefix(&format!("{flag}=")).and_then(|v| v.split_once('=')).map(|(k, _)| k.to_owned());
+            let unless = match (REPEATABLE.contains(&flag.as_str()), KEYED.contains(&flag.as_str()), inline_key) {
+                (_, true, Some(key)) => KEYED.iter().map(|k| format!("{k} {key}=")).collect(),
+                (true, _, _) | (_, true, None) => vec![],
+                _ => vec![flag],
+            };
+            out.push(Group { args: vec![w], unless, ..Group::default() });
+            open = true;
+        } else if let Some(last) = out.last_mut().filter(|_| open) {
+            if last.args.len() == 1 && KEYED.contains(&last.args[0].as_str()) {
+                if let Some((key, _)) = w.split_once('=') {
+                    last.unless = KEYED.iter().map(|k| format!("{k} {key}=")).collect();
+                }
+            }
             last.args.push(w);
         } else {
             out.push(Group { args: vec![w], ..Group::default() });
@@ -334,18 +363,20 @@ pub fn repermit_with(
 }
 
 /// `argv` with the person's launch defaults, as every terminal the app starts gets them.
-pub fn apply(argv: Vec<String>) -> Vec<String> {
-    apply_forced(argv, None)
+/// `agent`: the programs.json key the app starts it as (the New menu's), so a name other
+/// programs share (`agent` for Cursor) still counts as that agent; None for any command.
+pub fn apply(argv: Vec<String>, agent: Option<&str>) -> Vec<String> {
+    apply_forced(argv, None, agent)
 }
 
 /// As `apply`, with a mode of its own (a bot's) over the settings.
-pub fn apply_forced(argv: Vec<String>, forced: Option<&str>) -> Vec<String> {
-    apply_with(argv, &Defaults::load(), forced, crate::programs::launchable)
+pub fn apply_forced(argv: Vec<String>, forced: Option<&str>, agent: Option<&str>) -> Vec<String> {
+    apply_with(argv, &Defaults::load(), forced, |c| crate::programs::launchable(c, agent))
 }
 
 /// As `repermit_with`, with the person's settings.
-pub fn repermit(argv: Vec<String>, forced: Option<&str>) -> Vec<String> {
-    repermit_with(argv, &Defaults::load(), forced, crate::programs::launchable)
+pub fn repermit(argv: Vec<String>, forced: Option<&str>, agent: Option<&str>) -> Vec<String> {
+    repermit_with(argv, &Defaults::load(), forced, |c| crate::programs::launchable(c, agent))
 }
 
 #[cfg(test)]
@@ -356,7 +387,7 @@ mod tests {
     const TABLE: &str = include_str!("../defaults/programs.json");
 
     fn shipped(command: &str) -> Option<Launchable> {
-        crate::programs::shipped_launchable(command)
+        crate::programs::shipped_launchable(command, None)
     }
 
     fn run(settings: Value, argv: &[&str]) -> Vec<String> {
@@ -496,6 +527,30 @@ mod tests {
         assert_eq!(line(run(s.clone(), &["codex", "--no-daemon", "-m", "o3"])), "codex --dangerously-bypass-approvals-and-sandbox --search --no-daemon -m o3");
         assert_eq!(line(run(s.clone(), &["claude", "--model=opus"])), "claude --dangerously-skip-permissions --verbose --model=opus");
         assert_eq!(line(run(s, &["claude"])), "claude --dangerously-skip-permissions --model haiku --verbose");
+    }
+
+    #[test]
+    fn repeatable_options_are_added_and_a_keyed_one_loses_only_its_key() {
+        // A Codex bot with effort, and Settings' own -c: both -c (review #46 round 2).
+        let s = json!({"agents": {"codex": {"args": "-c foo=1 -c model_reasoning_effort=low --config=bar=2 --add-dir /x -m gpt-5"}}});
+        let bot = ["codex", "--no-daemon", "-m", "o3", "-c", "model_reasoning_effort=high", "--add-dir", "/y"];
+        assert_eq!(
+            line(run(s.clone(), &bot)),
+            "codex --dangerously-bypass-approvals-and-sandbox -c foo=1 --config=bar=2 --add-dir /x --no-daemon -m o3 -c model_reasoning_effort=high --add-dir /y"
+        );
+        assert_eq!(line(run(s.clone(), &["codex", "--config=bar=9"])), "codex --dangerously-bypass-approvals-and-sandbox -c foo=1 -c model_reasoning_effort=low --add-dir /x -m gpt-5 --config=bar=9");
+        let mcp = json!({"commands": {"claude": "--mcp-config /a.json -e X=1"}});
+        assert_eq!(line(run(mcp, &["claude", "--mcp-config", "/b.json", "-e", "Y=2"])), "claude --dangerously-skip-permissions --mcp-config /a.json -e X=1 --mcp-config /b.json -e Y=2");
+    }
+
+    #[test]
+    fn a_shared_name_is_its_agent_only_when_the_app_starts_it_as_that_agent() {
+        let cursor = |c: &str| crate::programs::shipped_launchable(c, Some("cursor"));
+        let d = Defaults::default();
+        assert_eq!(line(apply_with(vec!["agent".into()], &d, None, cursor)), "agent --yolo", "the New menu's Cursor");
+        assert_eq!(line(apply_with(vec!["agent".into()], &d, None, shipped)), "agent", "`agent` typed as a command");
+        let other = |c: &str| crate::programs::shipped_launchable(c, Some("claude"));
+        assert_eq!(line(apply_with(vec!["agent".into()], &d, None, other)), "agent", "said to be another agent: not Cursor's");
     }
 
     #[test]

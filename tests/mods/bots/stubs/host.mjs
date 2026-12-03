@@ -129,6 +129,10 @@ export function draw(view, cx) {
   try { return view.render(cx); } finally { host.rendering = false; }
 }
 export const run = (name, args) => { host.runs.push([name, args]); return null; };
+// The window's spaces, panes and key bindings (the New menu reads them): host.spaces etc.
+export const spaces = () => host.spaces ?? [];
+export const panes = () => host.panes ?? [];
+export const keys = () => host.keys ?? [];
 export const home = () => host.home;
 /** The folder picker: host.picked answers it (null: the person cancelled). */
 export const pickFolder = async (o) => { host.pickers.push(o); return host.picked ?? null; };

@@ -57,7 +57,8 @@ export default class NewMenu extends View {
     const t = theme();
     const space = spaces().find(s => s.active);
     const registry = this.local ? parseRegistry(shared(KEY_ACCOUNTS) ?? null) : null; // QUOTERM
-    const startAgent = agent => run("tab.new", { space: space?.id, argv: agentArgv(agent, registry, home()) });
+    // `agent`: the app starts it as that agent, so Settings → Agents applies even under a shared name (Cursor's `agent`).
+    const startAgent = agent => run("tab.new", { space: space?.id, argv: agentArgv(agent, registry, home()), agent: agent.key });
     const accountOf = a => { const p = registry ? agentProvider(a.key) : null; const d = p ? defaultAccount(registry, p) : null; return d && !d.primary ? d.name : null; };
     const installed = this.agents.filter(a => a.installed);
     const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];

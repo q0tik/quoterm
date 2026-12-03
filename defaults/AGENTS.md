@@ -845,7 +845,10 @@ What's about the user, never a look:
   any agent people start) has the agent's own `permissions` (where it has
   modes), `args` (one line, words as sh splits them) and `env`. A name other
   programs use too (programs.json's `shared`: `agent`, `hermes`) gets nothing
-  from `agents`; name it in `commands` to add something. Each mode's flags are programs.json's
+  from `agents` when typed as any command; when the app starts the agent
+  itself (the New menu passes `agent: "cursor"` to `tab.new`; the same
+  `agent` on `space.new`, `pane.split`, `terminal.open` and `launchArgv`) it
+  gets its agent's flags. Each mode's flags are programs.json's
   `permissions` (Claude: `--permission-mode manual|acceptEdits|auto`,
   `--dangerously-skip-permissions`; Codex: `-a on-request -s read-only`,
   `-a on-request -s workspace-write`,
@@ -862,9 +865,13 @@ What's about the user, never a look:
   Codex `-a`/`--ask-for-approval`, `-s`/`--sandbox`, `--yolo`, `--full-auto`,
   `--approve-for-me`, `--dangerously-bypass-approvals-and-sandbox`; agy
   `--mode`, `--yolo`, `--dangerously-skip-permissions`) gets no mode flags:
-  `claude --permission-mode plan` stays as it is. An option the command
-  already gives wins over the same option from Settings (a bot's `-m o3`
-  over `args: "-m gpt-5"`). A mod gets the same with `launchArgv(argv, {
+  `claude --permission-mode plan` stays as it is. A one-value option the
+  command already gives wins over the same option from Settings (a bot's
+  `-m o3` over `args: "-m gpt-5"`); repeatable ones (`--add-dir`,
+  `--mcp-config`, `-e`) are added beside it, and `-c`/`--config key=value`
+  from Settings is left out only when the command sets that key (a Codex
+  bot's `-c model_reasoning_effort=high` beats Settings' for that key;
+  Settings' `-c foo=1` is still added). A mod gets the same with `launchArgv(argv, {
   permissions? })`, and `launchPermissions(argv, { permissions? })` swaps
   only an argv's permission flags. What you type in a
   shell runs as typed: Quoterm doesn't change your shell.
