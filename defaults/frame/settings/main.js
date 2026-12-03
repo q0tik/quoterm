@@ -167,7 +167,9 @@ export default class Settings extends View {
     return { title: "Not saved to settings.json", body: String(error?.message ?? error) };
   }
 
-  close() {
+  // Not `close()`: that name is the runtime's last call when this copy goes
+  // (View.close), which then closed the Settings opened in its place.
+  dismiss() {
     closeOverlay(props().overlay);
   }
 
@@ -971,7 +973,7 @@ export default class Settings extends View {
     const feedback = this.button(t, "st-feedback", "Send feedback", () => { closeOverlay(props()?.overlay); run("app.feedback"); });
     if (listOnly()) {
       return v_flex().id("settings-list").track_focus(this.handle).size_full().h(620)
-        .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.close(); } })
+        .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.dismiss(); } })
         .child(nav.w_full().h_full().child(div().flex_1()).child(feedback));
     }
     return h_flex()
@@ -999,7 +1001,7 @@ export default class Settings extends View {
         }
         if (k === "escape") {
           if (this.picking) this.picking = null;
-          else return this.close();
+          else return this.dismiss();
           this.handle.focus();
         } else return;
         cx.stop_propagation();
