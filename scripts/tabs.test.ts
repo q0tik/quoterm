@@ -256,17 +256,17 @@ test("a shell's title never replaces its tab's name", () => {
 
 // QUOTERM: the right panel's buttons come from the layout: one per child of
 // `panel-body` it shows, named and drawn from its mod's mod.json. The tab bar
-// knows no panel mod by name; a mod placed elsewhere hides its own child.
+// knows no panel mod by name; a mod.json "tab" condition says when it shows.
 test("the panel buttons are the shown children of the layout's right panel, named from their mod.json", async () => {
   for (const [mod, json] of Object.entries({
     files: { title: "Files", icon: "mods/files/file.svg", pick: true },
     changes: { title: "Changes", icon: "mods/changes/changes.svg", pick: true },
-    bots: { title: "Bots", icon: "mods/bots/bot.svg" },
+    bots: { title: "Bots", icon: "mods/bots/bot.svg", tab: { shared: "quoterm.bots", default: { enabled: true, place: "left" }, when: { enabled: true, place: "right" } } },
     office: { title: "Office", icon: "mods/office/office.svg" },
     notes: {},
   })) manifests[`/app/mods/${mod}/mod.json`] = JSON.stringify(json);
   const block = (id: string, mod: string, extra = {}) => ({ id, type: "block", content: { mod }, ...extra });
-  const children = [block("files", "files"), block("changes", "changes"), block("bots-panel", "bots", { hidden: true }), block("office-panel", "office"), block("my-notes", "notes", { title: "Notes" })];
+  const children = [block("files", "files"), block("changes", "changes"), block("bots-panel", "bots"), block("office-panel", "office"), block("my-notes", "notes", { title: "Notes" })];
   const view = new Tabs();
   view.init();
   const buttons = () => {
@@ -283,6 +283,7 @@ test("the panel buttons are the shown children of the layout's right panel, name
     await Bun.sleep(0);
     expect(commands).toEqual([]);
     const shown = buttons();
+    // The bots' "tab" condition: on the left by default, so no button.
     expect(shown.map(b => [b[0], b[1]])).toEqual([["files", "Files"], ["changes", "Changes"], ["office-panel", "Office"], ["my-notes", "Notes"]]);
     // A mod.json without a title or an icon: the node's title, no icon.
     expect(shown[3][2]).toBeNull();
@@ -292,12 +293,14 @@ test("the panel buttons are the shown children of the layout's right panel, name
     sharedState["workspace.panels"] = [];
     expect(buttons().map(b => b[0])).toEqual(["office-panel", "my-notes"]);
     delete sharedState["workspace.panels"];
-    // A mod moved elsewhere hides its child: its button goes; shown again, it comes back.
+    // The choice its "tab" names brings the button; no copy of the mod runs anything.
+    sharedState["quoterm.bots"] = { enabled: true, place: "right" };
+    expect(buttons().map(b => b[0])).toEqual(["files", "changes", "bots-panel", "office-panel", "my-notes"]);
+    sharedState["quoterm.bots"] = { enabled: false, place: "right" };
+    expect(buttons().map(b => b[0])).toEqual(["files", "changes", "office-panel", "my-notes"]);
+    sharedState["quoterm.bots"] = { place: "right" };
+    // A child the person hid (layout.hide) stays hidden whatever the choice.
     children[3] = { ...children[3], hidden: true };
-    children[2] = { ...children[2], hidden: false };
-    // Its mod.json is read the first time it shows; the button waits for it.
-    expect(buttons().map(b => b[0])).toEqual(["files", "changes", "my-notes"]);
-    await Bun.sleep(0);
     expect(buttons().map(b => b[0])).toEqual(["files", "changes", "bots-panel", "my-notes"]);
     const bots = (view.render() as Element).findById("panel-bots-panel")!;
     commands.length = 0;
@@ -307,6 +310,63 @@ test("the panel buttons are the shown children of the layout's right panel, name
     expect(buttons()).toEqual([]);
   } finally {
     delete sharedState["workspace.panels"];
+    delete sharedState["quoterm.bots"];
+    layoutState = null;
+  }
+});
+
+// QUOTERM: the shipped main layout after an update. Its .state keeps only what
+// the person changed, so the merged tree is the shipped one; with the bots on
+// the right and the office off, neither mod has a copy on screen (the left
+// block and the strip are hidden, the right panel is closed), and the tab bar
+// still shows Bots and no Office, from their own mod.json and the choices.
+test("after an update of main, the bots' and the office's buttons follow the choices with no copy of either on screen", async () => {
+  const shipped = JSON.parse(await readFile(new URL("../defaults/layouts/main.json", import.meta.url), "utf8"));
+  for (const mod of ["files", "changes", "bots", "office"]) {
+    manifests[`/app/mods/${mod}/mod.json`] = await readFile(new URL(`../defaults/mods/${mod}/mod.json`, import.meta.url), "utf8");
+  }
+  // What an old .state of main says: the panel was closed, the left block hidden.
+  const state: Record<string, { hidden?: boolean }> = { panel: { hidden: true }, bots: { hidden: true } };
+  const merge = (node: any): any => ({ ...node, ...(state[node.id] ?? {}), ...(node.children ? { children: node.children.map(merge) } : {}) });
+  const view = new Tabs();
+  view.init();
+  const buttons = () => {
+    const root = view.render() as Element;
+    return ["files", "changes", "bots-panel", "office-panel"].filter(id => root.findById(`panel-${id}`));
+  };
+  try {
+    layoutState = merge(shipped.root ?? shipped);
+    sharedState["quoterm.bots"] = { enabled: true, place: "right" };
+    sharedState["quoterm.office"] = { enabled: false, place: "right" };
+    buttons();
+    await Bun.sleep(0);
+    expect(buttons()).toEqual(["files", "changes", "bots-panel"]);
+    // The defaults (nothing chosen): the bots on the left, the office on the right.
+    delete sharedState["quoterm.bots"];
+    delete sharedState["quoterm.office"];
+    expect(buttons()).toEqual(["files", "changes", "office-panel"]);
+    // The office in the strip, the bots off: neither button.
+    sharedState["quoterm.office"] = { place: "bottom" };
+    sharedState["quoterm.bots"] = { enabled: false };
+    expect(buttons()).toEqual(["files", "changes"]);
+  } finally {
+    delete sharedState["quoterm.bots"];
+    delete sharedState["quoterm.office"];
+    layoutState = null;
+  }
+});
+
+// QUOTERM: a mod.json is read where the mod lives: the app's screens in frame/.
+test("a frame screen in the right panel is named from frame/<name>/mod.json", async () => {
+  manifests["/app/frame/notes/mod.json"] = JSON.stringify({ title: "Frame notes" });
+  const view = new Tabs();
+  view.init();
+  try {
+    layoutState = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "n", children: [{ id: "n", type: "block", content: { mod: "frame-notes" } }] }] }] };
+    view.render();
+    await Bun.sleep(0);
+    expect((view.render() as Element).findById("panel-n")!.nodes.at(-1)).toBe("Frame notes");
+  } finally {
     layoutState = null;
   }
 });

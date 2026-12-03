@@ -744,28 +744,37 @@ fn tabs_leave_room_for_macos_traffic_lights(cx: &mut TestAppContext) {
 
 /// QUOTERM: the tab bar's panel buttons are the right panel's children the
 /// layout shows, named from their mods' mod.json: Files, Changes and Office on
-/// a fresh home (the bots start on the left: their child is hidden), and a
-/// child its mod hid (`layout.hide`) has none. The tab bar reads no mod's settings.
+/// a fresh home (the bots start on the left), Bots while the choice puts them
+/// on the right, no Office while it is in the strip or off (each mod.json's
+/// "tab" condition, read by the tab bar, which names neither), and none for a
+/// child the layout hides.
 #[gpui::test]
 fn the_office_tab_is_there_by_default(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let main: Value = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
-    for (hidden, shown) in [(false, true), (true, false)] {
+    for (shared, office_hidden, bots, office) in [
+        (json!({}), false, false, true),
+        (json!({"quoterm.office": {"place": "right"}}), false, false, true),
+        (json!({"quoterm.office": {"place": "bottom"}}), false, false, false),
+        (json!({"quoterm.office": {"enabled": false}}), false, false, false),
+        (json!({"quoterm.bots": {"place": "right"}}), false, true, true),
+        (json!({"quoterm.bots": {"enabled": false, "place": "right"}}), false, false, true),
+        (json!({}), true, false, false),
+    ] {
         let mut layout = main.clone();
         let body = &mut layout["children"][1]["children"][1]["children"][1]["children"][0];
         assert_eq!(body["id"], "panel-body");
-        let office = body["children"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == "office-panel").unwrap();
-        office["hidden"] = json!(hidden);
+        let child = body["children"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == "office-panel").unwrap();
+        child["hidden"] = json!(office_hidden);
         let mut values = fixture(true, props(), updates("current", "current"));
         values.insert("layout".into(), layout);
-        // An old choice in shared state changes nothing: the layout says.
-        values.insert("shared".into(), json!({"quoterm.office": {"enabled": false}, "quoterm.bots": {"place": "right"}}));
+        values.insert("shared".into(), shared.clone());
         let tree = describe_settled(cx, &staged, "mods/tabs", values).unwrap();
-        assert!(tree.contains("panel-files") && tree.contains("panel-changes"), "{hidden}: {tree}");
-        assert!(tree.contains("mods/files/file.svg") && tree.contains("Changes"), "{hidden}: {tree}");
-        assert!(!tree.contains("panel-bots-panel"), "{hidden}: {tree}");
-        assert_eq!(tree.contains("panel-office-panel"), shown, "{hidden}: {tree}");
+        assert!(tree.contains("panel-files") && tree.contains("panel-changes"), "{shared}: {tree}");
+        assert!(tree.contains("mods/files/file.svg") && tree.contains("Changes"), "{shared}: {tree}");
+        assert_eq!(tree.contains("panel-bots-panel"), bots, "{shared}/{office_hidden}: {tree}");
+        assert_eq!(tree.contains("panel-office-panel"), office, "{shared}/{office_hidden}: {tree}");
     }
 }
 

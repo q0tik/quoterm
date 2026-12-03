@@ -11,7 +11,7 @@ const { pref, placeCommands, onScreen } = await import("../../../defaults/mods/o
 
 const LAYOUT = (o = {}) => ({ id: "root", children: [
   { id: "work", children: [
-    { id: "panel", hidden: o.panelHidden ?? true, children: [{ id: "panel-body", active: o.active ?? "files", children: [{ id: "files" }, { id: "office-panel", hidden: o.rightHidden ?? false }] }] },
+    { id: "panel", hidden: o.panelHidden ?? true, children: [{ id: "panel-body", active: o.active ?? "files", children: [{ id: "files" }, { id: "office-panel" }] }] },
     { id: "office", hidden: o.stripHidden ?? false, size: { px: o.px ?? 160 } },
   ] },
 ] });
@@ -41,24 +41,24 @@ test("Settings → Office: on, in the tab, this space, everyone, by default", ()
 });
 
 test("Settings → Office: off hides the strip now; on shows it again", () => {
-  fresh({ rightHidden: true });
+  fresh();
   host.shared["quoterm.office"] = { place: "bottom", view: "band" };
   click(toggle(section()));
   assert.deepEqual(host.shared["quoterm.office"], { enabled: false, place: "bottom", spaces: "current", who: "all" }, "keys of the office before the canvas are dropped");
   assert.deepEqual(host.runs, [["layout.hide", { id: "office" }]]);
   assert.equal(toggle(section()).on, false, "it reads back what it saved");
   host.runs = [];
-  host.layout = LAYOUT({ stripHidden: true, rightHidden: true });
+  host.layout = LAYOUT({ stripHidden: true });
   click(toggle(section()));
   assert.deepEqual(host.runs, [["layout.show", { id: "office" }]]);
 });
 
 test("Settings → Office: the right tab moves it and opens it there; whom it shows moves nothing", () => {
-  fresh({ rightHidden: true });
+  fresh();
   host.shared["quoterm.office"] = { place: "bottom" };
   click(byId(section(), "st-office-place-right"));
   assert.equal(host.shared["quoterm.office"].place, "right");
-  assert.deepEqual(host.runs, [["layout.hide", { id: "office" }], ["layout.show", { id: "office-panel" }], ["layout.select", { stack: "panel-body", child: "office-panel" }], ["layout.show", { id: "panel" }]]);
+  assert.deepEqual(host.runs, [["layout.hide", { id: "office" }], ["layout.select", { stack: "panel-body", child: "office-panel" }], ["layout.show", { id: "panel" }]]);
   fresh({ stripHidden: true });
   click(byId(section(), "st-office-who-bots"));
   click(byId(section(), "st-office-spaces-all"));
@@ -79,14 +79,18 @@ test("place.js: the choice's defaults, and where a copy is on screen", () => {
   assert.equal(onScreen(LAYOUT({ panelHidden: false, active: "files" }), "right"), false);
   assert.equal(onScreen(LAYOUT({ stripHidden: true }), "bottom"), false);
   assert.equal(onScreen(null, "window"), true);
-  assert.deepEqual(placeCommands(LAYOUT({ panelHidden: false, active: "office-panel" }), { place: "bottom" }), [["layout.hide", { id: "panel" }], ["layout.hide", { id: "office-panel" }]]);
+  assert.deepEqual(placeCommands(LAYOUT({ panelHidden: false, active: "office-panel" }), { place: "bottom" }), [["layout.hide", { id: "panel" }]]);
 });
 
-// The tab bar draws a button per child of the right panel the layout shows (it
-// knows no mod): the office's child shows only while the office belongs there.
-test("place.js: the office's child of the right panel hides while it is off or in the strip, and shows while on the right", () => {
-  assert.deepEqual(placeCommands(LAYOUT({ stripHidden: true }), { enabled: false }), [["layout.hide", { id: "office-panel" }]]);
-  assert.deepEqual(placeCommands(LAYOUT(), { place: "bottom" }), [["layout.hide", { id: "office-panel" }]]);
-  assert.deepEqual(placeCommands(LAYOUT({ stripHidden: true, rightHidden: true }), { place: "right" }), [["layout.show", { id: "office-panel" }]]);
-  assert.deepEqual(placeCommands(LAYOUT({ stripHidden: true }), null), []);
+// The tab bar shows the Office button from mod.json's "tab" condition (it runs
+// no office code): it has to say what pref() says about the right panel.
+test("mod.json's tab condition shows the Office button exactly while pref() puts the office on the right", () => {
+  const { tab } = JSON.parse(readFileSync(new URL("../../../defaults/mods/office/mod.json", import.meta.url), "utf8"));
+  assert.equal(tab.shared, "quoterm.office");
+  for (const v of [null, {}, { place: "right" }, { place: "bottom" }, { enabled: false }, { enabled: false, place: "bottom" }, { enabled: true, place: "right", who: "bots" }]) {
+    const value = { ...tab.default, ...(v ?? {}) };
+    const shown = Object.entries(tab.when).every(([k, x]) => value[k] === x);
+    const p = pref(v);
+    assert.equal(shown, p.enabled && p.place === "right", JSON.stringify(v));
+  }
 });

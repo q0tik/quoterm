@@ -27,6 +27,21 @@ function label(tab, lead) {
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 
+// QUOTERM: where a mod lives: the app's own screens ("frame-<name>") in its
+// frame/ folder, every other mod in mods/.
+function modFolder(name) {
+  return name.startsWith("frame-") ? `${appHome()}/frame/${name.slice(6)}` : `${appHome()}/mods/${name}`;
+}
+
+// QUOTERM: a mod.json "tab" condition: `{ shared, default, when }`. Without
+// one (or a malformed one), the tab shows.
+function tabWanted(tab) {
+  if (!tab || typeof tab !== "object" || typeof tab.shared !== "string" || !tab.when || typeof tab.when !== "object") return true;
+  const plain = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+  const value = { ...plain(tab.default), ...plain(shared(tab.shared)) };
+  return Object.entries(tab.when).every(([k, v]) => value[k] === v);
+}
+
 export default class Tabs extends View {
   init() {
     this.pressed = null;
@@ -39,12 +54,14 @@ export default class Tabs extends View {
   }
 
   // QUOTERM: the right panel's tabs come from the layout, not a list: one
-  // button per child of the `panel-body` stack the layout shows. A mod that
-  // places itself elsewhere, or is turned off, hides its own child
-  // (`layout.hide`), and its button goes. The button's name is the node's
-  // `title`, else its mod's mod.json `title`; its icon, mod.json `icon`. A mod
-  // with `"pick": true` (Files, Changes) shows only when the welcome's pick,
-  // shared "workspace.panels", lists it (or nothing was picked yet).
+  // button per child of the `panel-body` stack the layout shows. The button's
+  // name is the node's `title`, else its mod's mod.json `title`; its icon,
+  // mod.json `icon`. A mod with `"pick": true` (Files, Changes) shows only when
+  // the welcome's pick, shared "workspace.panels", lists it (or nothing was
+  // picked yet). A mod with `"tab": { shared, default, when }` shows only while
+  // that shared choice (its keys over `default`) has every value `when` names:
+  // decided here, from the choice itself, so no copy of the mod has to be on
+  // screen to show or hide its own child.
   panelTabs(body, cx) {
     const picked = shared("workspace.panels");
     const out = [];
@@ -56,6 +73,7 @@ export default class Tabs extends View {
       // Until its mod.json is read, a mod's button waits (no flash of one the pick hides).
       if (m === undefined) { out.loading = true; continue; }
       if (m.pick && Array.isArray(picked) && !picked.includes(child.id)) continue;
+      if (!tabWanted(m.tab)) continue;
       out.push({ id: child.id, title: child.title ?? m.title ?? name ?? child.id, icon: typeof m.icon === "string" ? m.icon : null });
     }
     return out;
@@ -66,7 +84,7 @@ export default class Tabs extends View {
     this.manifests[name] = null;
     const load = async () => {
       let m = {};
-      try { m = JSON.parse(await readTextFile(`${appHome()}/mods/${name}/mod.json`) ?? "{}"); } catch {}
+      try { m = JSON.parse(await readTextFile(`${modFolder(name)}/mod.json`) ?? "{}"); } catch {}
       this.manifests[name] = m && typeof m === "object" && !Array.isArray(m) ? m : {};
     };
     if (cx?.spawn) cx.spawn(async (next) => { await load(); next.notify(); });

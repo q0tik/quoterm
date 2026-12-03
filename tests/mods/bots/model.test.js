@@ -97,7 +97,7 @@ const LAYOUT = (o = {}) => ({
   id: "root",
   children: [
     { id: "sidebar", children: [{ id: "sidebar-lists", children: [{ id: LEFT, hidden: o.leftHidden ?? false }, { id: "spaces" }] }] },
-    { id: "work", children: [{ id: "panel", hidden: o.panelHidden ?? true, children: [{ id: "panel-body", active: o.active ?? "files", children: [{ id: "files" }, { id: "changes" }, { id: RIGHT, hidden: o.rightHidden ?? true }] }] }] },
+    { id: "work", children: [{ id: "panel", hidden: o.panelHidden ?? true, children: [{ id: "panel-body", active: o.active ?? "files", children: [{ id: "files" }, { id: "changes" }, { id: RIGHT }] }] }] },
   ],
 });
 
@@ -116,37 +116,25 @@ test("default: a fresh layout already shows the bots on the left; nothing to do"
 
 test("off: the left block hides, and the right panel closes if it shows the bots", () => {
   assert.deepEqual(placeCommands(LAYOUT(), { enabled: false }), [["layout.hide", { id: "bots" }]]);
-  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true, panelHidden: false, active: RIGHT, rightHidden: false }), { enabled: false, place: "right" }), [["layout.hide", { id: "panel" }], ["layout.hide", { id: RIGHT }]]);
+  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true, panelHidden: false, active: RIGHT }), { enabled: false, place: "right" }), [["layout.hide", { id: "panel" }]]);
   assert.deepEqual(placeCommands(LAYOUT({ panelHidden: false, active: "files" }), { enabled: false }), [["layout.hide", { id: "bots" }]], "Files stays open");
 });
 
 test("right: the left block hides; chosen just now, the panel opens on the bots", () => {
-  assert.deepEqual(placeCommands(LAYOUT(), { place: "right" }), [["layout.hide", { id: "bots" }], ["layout.show", { id: RIGHT }]]);
+  assert.deepEqual(placeCommands(LAYOUT(), { place: "right" }), [["layout.hide", { id: "bots" }]]);
   assert.deepEqual(placeCommands(LAYOUT(), { place: "right" }, true), [
     ["layout.hide", { id: "bots" }],
-    ["layout.show", { id: RIGHT }],
     ["layout.select", { stack: "panel-body", child: RIGHT }],
     ["layout.show", { id: "panel" }],
   ]);
-  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true, panelHidden: false, active: RIGHT, rightHidden: false }), { place: "right" }, true), [], "already there");
+  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true, panelHidden: false, active: RIGHT }), { place: "right" }, true), [], "already there");
 });
 
 test("back to the left: the block shows again and the right panel closes", () => {
-  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true, panelHidden: false, active: RIGHT, rightHidden: false }), { place: "left" }), [
+  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true, panelHidden: false, active: RIGHT }), { place: "left" }), [
     ["layout.show", { id: "bots" }],
     ["layout.hide", { id: "panel" }],
-    ["layout.hide", { id: RIGHT }],
   ]);
-});
-
-// The tab bar draws a button per child of the right panel the layout shows (it
-// knows no mod): the bots' child shows only while they belong there.
-test("the bots' child of the right panel hides while they are elsewhere or off, and shows while on the right", () => {
-  // A layout from before (the person's own clone): the child was always shown.
-  assert.deepEqual(placeCommands(LAYOUT({ rightHidden: false }), null), [["layout.hide", { id: RIGHT }]]);
-  assert.deepEqual(placeCommands(LAYOUT({ rightHidden: false }), { enabled: false }), [["layout.hide", { id: "bots" }], ["layout.hide", { id: RIGHT }]]);
-  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true }), { place: "right" }), [["layout.show", { id: RIGHT }]]);
-  assert.deepEqual(placeCommands(LAYOUT({ leftHidden: true, rightHidden: false }), { place: "right" }), []);
 });
 
 test("a layout without the bots' blocks (the person's own, Terminals) gets no commands", () => {
@@ -226,4 +214,17 @@ test("listBots from the core's list (hc bots --json, §11.3): those bots, headed
   assert.deepEqual(old.map((b) => b.id).sort(), ["cto", "gone", "named"]);
   assert.equal(old.find((b) => b.id === "cto").address, "t32", "kind=direct heads it on both paths");
   assert.deepEqual(listBots([], [], null, [], []), [], "an empty list from the core is no bots");
+});
+
+// The tab bar shows the Bots button from mod.json's "tab" condition (it runs
+// no bots code): it has to say what pref() says about the right panel.
+test("mod.json's tab condition shows the Bots button exactly while pref() puts the bots on the right", () => {
+  const { tab } = JSON.parse(readFileSync(new URL("../../../defaults/mods/bots/mod.json", import.meta.url), "utf8"));
+  assert.equal(tab.shared, PREF);
+  for (const v of [null, {}, { place: "right" }, { enabled: true, place: "right" }, { enabled: false, place: "right" }, { enabled: false }, { place: "left" }]) {
+    const value = { ...tab.default, ...(v ?? {}) };
+    const shown = Object.entries(tab.when).every(([k, x]) => value[k] === x);
+    const p = pref(v);
+    assert.equal(shown, p.enabled && p.place === "right", JSON.stringify(v));
+  }
 });

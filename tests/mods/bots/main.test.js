@@ -16,7 +16,7 @@ const LAYOUT = (o = {}) => ({
   id: "root",
   children: [
     { id: "sidebar", size: { px: o.sidebar ?? 268 }, children: [{ id: "sidebar-lists", children: [{ id: "bots", hidden: o.leftHidden ?? false }, { id: "spaces" }] }] },
-    { id: "work", children: [{ id: "panel", hidden: o.panelHidden ?? true, children: [{ id: "panel-body", active: o.active ?? "files", children: [{ id: "files" }, { id: "changes" }, { id: "bots-panel", hidden: o.rightHidden ?? true }] }] }] },
+    { id: "work", children: [{ id: "panel", hidden: o.panelHidden ?? true, children: [{ id: "panel-body", active: o.active ?? "files", children: [{ id: "files" }, { id: "changes" }, { id: "bots-panel" }] }] }] },
   ],
 });
 
@@ -119,9 +119,9 @@ test("right: the left copy hides itself; the right copy lists the bots", () => {
   host.shared["quoterm.bots"] = { enabled: true, place: "right" };
   const left = copy("left");
   assert.equal(byId(left.tree(), "bot-cto"), null);
-  assert.deepEqual(host.runs, [["layout.hide", { id: "bots" }], ["layout.show", { id: "bots-panel" }]]);
+  assert.deepEqual(host.runs, [["layout.hide", { id: "bots" }]]);
   host.runs = [];
-  host.layout = LAYOUT({ leftHidden: true, panelHidden: false, active: "bots-panel", rightHidden: false });
+  host.layout = LAYOUT({ leftHidden: true, panelHidden: false, active: "bots-panel" });
   const right = copy("right");
   assert.ok(byId(right.tree(), "bot-cto"));
   assert.deepEqual(host.runs, []);
@@ -133,11 +133,11 @@ test("a change of the choice moves the panel without a restart", () => {
   assert.deepEqual(host.runs, []);
   host.shared["quoterm.bots"] = { enabled: true, place: "right" };
   left.tree();
-  assert.deepEqual(host.runs, [["layout.hide", { id: "bots" }], ["layout.show", { id: "bots-panel" }]]);
-  host.layout = LAYOUT({ leftHidden: true, rightHidden: false });
+  assert.deepEqual(host.runs, [["layout.hide", { id: "bots" }]]);
+  host.layout = LAYOUT({ leftHidden: true });
   host.shared["quoterm.bots"] = { enabled: true, place: "left" };
   left.tree();
-  assert.deepEqual(host.runs.slice(2), [["layout.show", { id: "bots" }], ["layout.hide", { id: "bots-panel" }]]);
+  assert.deepEqual(host.runs.slice(1), [["layout.show", { id: "bots" }]]);
 });
 
 // ---- Settings → Bots
@@ -172,15 +172,14 @@ test("Settings → Bots: the top right tab moves them and shows them there; left
   assert.deepEqual(host.shared["quoterm.bots"], { enabled: true, place: "right" });
   assert.deepEqual(host.runs, [
     ["layout.hide", { id: "bots" }],
-    ["layout.show", { id: "bots-panel" }],
     ["layout.select", { stack: "panel-body", child: "bots-panel" }],
     ["layout.show", { id: "panel" }],
   ]);
   host.runs = [];
-  host.layout = LAYOUT({ leftHidden: true, panelHidden: false, active: "bots-panel", rightHidden: false });
+  host.layout = LAYOUT({ leftHidden: true, panelHidden: false, active: "bots-panel" });
   click(byId(section(), "st-bots-left"));
   assert.deepEqual(host.shared["quoterm.bots"], { enabled: true, place: "left" });
-  assert.deepEqual(host.runs, [["layout.show", { id: "bots" }], ["layout.hide", { id: "panel" }], ["layout.hide", { id: "bots-panel" }]]);
+  assert.deepEqual(host.runs, [["layout.show", { id: "bots" }], ["layout.hide", { id: "panel" }]]);
 });
 
 test("Settings → Bots: a layout without the place says how to add it", () => {

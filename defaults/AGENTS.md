@@ -1049,10 +1049,15 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   (`panel-body`) that the layout shows, captioned with the node's `title`,
   else the mod's `title`, and the `icon` svg (a path in the app's folder,
   `"mods/<name>/<file>.svg"`). To add a panel, add a block child to
-  `panel-body`; a mod that moves elsewhere or is turned off hides its own
-  child (`layout.hide {id}`), and its button goes. `"pick": true` (Files,
-  Changes) shows the button only while the welcome's pick, shared
-  `"workspace.panels"`, lists the child (or nothing was picked yet).
+  `panel-body`. `"pick": true` (Files, Changes) shows the button only while
+  the welcome's pick, shared `"workspace.panels"`, lists the child (or nothing
+  was picked yet). `"tab": { "shared": <key>, "default": {...}, "when": {...} }`
+  shows it only while that shared choice, its keys over `default`, has every
+  value `when` names; Bots: `{ "shared": "quoterm.bots", "default": { "enabled":
+  true, "place": "left" }, "when": { "enabled": true, "place": "right" } }`.
+  The tab bar decides from the choice, so no copy of the mod has to run for
+  its button to come or go. A child the layout hides (`layout.hide {id}`) has
+  no button either way.
 
 - `"palette"` in `mod.json` adds entries each time the command palette opens.
   For example, `"palette": [{ "title": "TUI sessions", "command": "mod.open", "args": { "name": "tui-sessions" }, "words": "agents" }]`.
@@ -1230,8 +1235,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   closed, the tab is the small office again. Settings → Office, shared
   `"quoterm.office"`: `{ "enabled": true, "place": "right" | "bottom",
   "spaces": "current" | "all", "who": "all" | "bots" }`, applied at once
-  (the office hides its `office-panel` child, and so the tab bar's Office
-  button, while it is off or in the strip).
+  (the tab bar's Office button shows only while the office is on and on the
+  right: its mod.json `"tab"`).
   The office's own choices (pins, remembered seats, looks, decor, theme,
   life, animals) are the plugin's storage, kept in shared
   `"quoterm.office.store"` under the plugin's keys, where a bot is its id
@@ -1316,8 +1321,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   also when absent) or `"place": "right"`. Left: block `bots` above the
   spaces in the sidebar. Right: block `bots-panel` in the `panel-body`
   stack, opened by a Bots button beside Files and Changes in the tab bar
-  (the bots hide that child while they are on the left or off, so the
-  button goes). The change applies at once (`layout.show` / `layout.hide` /
+  (shown only while they are on and on the right: their mod.json `"tab"`). The change applies at once (`layout.show` / `layout.hide` /
   `layout.select`) and stays across restarts. Your own layout (a copy of
   `main`): add `{ "id": "bots", "type": "block", "size": { "weight": 0.7 },
   "min": 90, "content": { "mod": "bots", "props": { "place": "left" } } }`

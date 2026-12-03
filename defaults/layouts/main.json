@@ -178,7 +178,6 @@
                     {
                       "id": "bots-panel",
                       "type": "block",
-                      "hidden": true,
                       "content": {
                         "mod": "bots",
                         "props": {
