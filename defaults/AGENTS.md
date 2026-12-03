@@ -844,7 +844,9 @@ What's about the user, never a look:
   programs.json key: `claude`, `codex`, `antigravity` for `agy`, `pi`, ...;
   any agent people start) has the agent's own `permissions` (where it has
   modes), `args` (one line, words as sh splits them) and `env`. A name other
-  programs use too (programs.json's `shared`: `agent`, `hermes`) gets nothing
+  programs use too (programs.json's `shared`: `agent`, `hermes`), or a key
+  that isn't the agent's command (`cursor`, `antigravity`: editors' CLIs
+  too; Cursor's command is `agent`, Antigravity's `agy`), gets nothing
   from `agents` when typed as any command; when the app starts the agent
   itself (the New menu passes `agent: "cursor"` to `tab.new`; the same
   `agent` on `space.new`, `pane.split`, `terminal.open` and `launchArgv`) it
@@ -867,7 +869,8 @@ What's about the user, never a look:
   `--mode`, `--yolo`, `--dangerously-skip-permissions`) gets no mode flags:
   `claude --permission-mode plan` stays as it is. A one-value option the
   command already gives wins over the same option from Settings (a bot's
-  `-m o3` over `args: "-m gpt-5"`); repeatable ones (`--add-dir`,
+  `-m o3` over `args: "-m gpt-5"`, in either spelling: programs.json's
+  `flag_aliases` says `-m` is `--model`); repeatable ones (`--add-dir`,
   `--mcp-config`, `-e`) are added beside it, and `-c`/`--config key=value`
   from Settings is left out only when the command sets that key (a Codex
   bot's `-c model_reasoning_effort=high` beats Settings' for that key;

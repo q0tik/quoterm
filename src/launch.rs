@@ -273,6 +273,23 @@ pub fn groups(
     }
     out.extend(settings);
     out.retain(|g| !g.env.is_empty() || !g.args.is_empty());
+    // Every spelling of a flag skips its group: Settings' `--model` loses to the
+    // command's `-m` (and the core reads the same lists from launch.json).
+    if let Some(a) = &agent {
+        for g in &mut out {
+            let mut more = Vec::new();
+            for u in &g.unless {
+                let (flag, key) = u.split_once(' ').map_or((u.as_str(), None), |(f, k)| (f, Some(k)));
+                for alias in a.aliases.get(flag).into_iter().flatten() {
+                    let spelled = key.map_or_else(|| alias.clone(), |k| format!("{alias} {k}"));
+                    if !g.unless.contains(&spelled) && !more.contains(&spelled) {
+                        more.push(spelled);
+                    }
+                }
+            }
+            g.unless.extend(more);
+        }
+    }
     out
 }
 
@@ -404,25 +421,42 @@ fn core_dir() -> Option<std::path::PathBuf> {
     if cfg!(test) {
         return std::env::var_os("HERDR_TEST_CORE_CONFIG").map(std::path::PathBuf::from).filter(|d| d.is_dir());
     }
-    // Windows: the core's config lives in %APPDATA%.
-    let var = if cfg!(windows) { "APPDATA" } else { "XDG_CONFIG_HOME" };
-    let base = std::env::var_os(var)
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| (!cfg!(windows)).then(|| std::env::home_dir().map(|h| h.join(".config"))).flatten())?;
-    Some(base.join("quoterm-core")).filter(|d| d.is_dir())
+    let get = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    core_dir_with(get, &crate::mods::home()).filter(|d| d.is_dir())
+}
+
+/// Where the core's config is for this environment. An app home picked with
+/// `QUOTERM_HOME` / `HERDR_APP_HOME` (a test, a script, a second window) is an
+/// isolated run: it writes only to a core of the same isolated environment (its own
+/// `XDG_CONFIG_HOME`), never to the person's `~/.config/quoterm-core`.
+fn core_dir_with(get: impl Fn(&str) -> Option<std::path::PathBuf>, home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let default = home.join(".config");
+    let xdg = get("XDG_CONFIG_HOME");
+    if get("QUOTERM_HOME").or_else(|| get("HERDR_APP_HOME")).is_some()
+        // Windows: the core's folder is in %APPDATA%, which a run doesn't move.
+        && (cfg!(windows) || xdg.as_ref().is_none_or(|x| *x == default))
+    {
+        return None;
+    }
+    let base = if cfg!(windows) { get("APPDATA")? } else { xdg.unwrap_or(default) };
+    Some(base.join("quoterm-core"))
 }
 
 /// Writes `table` to `<dir>/launch.json` when it differs; says whether it wrote.
 pub fn write_table_in(dir: &std::path::Path, table: &Value) -> std::io::Result<bool> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let path = dir.join("launch.json");
     let text = serde_json::to_string_pretty(table).unwrap_or_default() + "\n";
     if std::fs::read_to_string(&path).is_ok_and(|old| old == text) {
         return Ok(false);
     }
-    let tmp = dir.join(".launch.json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, &path)?;
+    // Its own name: two windows (or two writes) never share a half-written file.
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".launch.json.{}.{n}.tmp", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     Ok(true)
 }
 
@@ -688,12 +722,72 @@ mod tests {
                     {"args": ["--dangerously-bypass-approvals-and-sandbox"], "unless": codex_flags},
                     {"args": ["-c", "foo=1"], "unless": ["-c foo=", "--config foo="]}
                 ],
-                "gemini": [{"args": ["--yolo"], "unless": ["--yolo"]}]
+                "gemini": [{"args": ["--yolo"], "unless": ["--yolo", "-y"]}]
             }),
             "a shared name (`agent`) and an agent with nothing to add (`pi`) get no entry"
         );
         let ask = core_table(&Defaults::from_settings(&json!({"agents": {"permissions": "ask"}})), ["agy".to_string()], shipped);
         assert_eq!(ask, json!({}), "nothing to add: no entry");
+    }
+
+    #[test]
+    fn an_option_in_another_spelling_still_wins() {
+        let s = json!({"agents": {"codex": {"args": "--model gpt-5 -c foo=1 --sandbox read-only"}}});
+        let codex = |argv: &[&str]| line(run(s.clone(), argv));
+        // `--sandbox` in Settings is a permission flag: no mode flags beside it.
+        assert_eq!(codex(&["codex", "-m", "o3"]), "codex -c foo=1 --sandbox read-only -m o3");
+        assert_eq!(codex(&["codex", "-s", "workspace-write"]), "codex --model gpt-5 -c foo=1 -s workspace-write");
+        assert_eq!(codex(&["codex", "--config", "foo=2"]), "codex --model gpt-5 --sandbox read-only --config foo=2");
+        let gemini = json!({"agents": {"gemini": {"args": "-m flash"}}});
+        assert_eq!(line(run(gemini, &["gemini", "--model=pro"])), "gemini --model=pro");
+        let t = core_table(&Defaults::from_settings(&s), ["codex".to_string()], shipped);
+        assert!(t["codex"].as_array().unwrap().iter().any(|g| g["unless"] == json!(["--model", "-m"])), "{t}");
+    }
+
+    #[test]
+    fn a_key_that_isnt_the_agents_command_gets_nothing() {
+        let s = json!({"commands": {"cursor": "--new-window"}, "agents": {"antigravity": {"args": "--x"}}});
+        assert_eq!(line(run(s.clone(), &["cursor", "."])), "cursor --new-window .", "the editor: its own arguments, no --yolo");
+        assert_eq!(line(run(s.clone(), &["antigravity", "."])), "antigravity .");
+        assert_eq!(line(run(s.clone(), &["agy"])), "agy --dangerously-skip-permissions --x");
+        assert_eq!(line(run(s.clone(), &["cursor-agent"])), "cursor-agent --yolo");
+        let t = core_table(&Defaults::from_settings(&s), ["cursor".to_string(), "antigravity".to_string()], shipped);
+        assert_eq!(t, json!({"cursor": [{"args": ["--new-window"], "unless": ["--new-window"]}]}));
+    }
+
+    #[test]
+    fn an_isolated_app_home_writes_only_to_its_own_core() {
+        let home = std::path::Path::new("/home/me");
+        let dir = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            core_dir_with(|k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| std::path::PathBuf::from(v)), home)
+        };
+        if cfg!(windows) {
+            assert_eq!(dir(&[("APPDATA", "/a")]), Some("/a/quoterm-core".into()));
+            assert_eq!(dir(&[("APPDATA", "/a"), ("QUOTERM_HOME", "/q")]), None);
+            return;
+        }
+        assert_eq!(dir(&[]), Some("/home/me/.config/quoterm-core".into()));
+        assert_eq!(dir(&[("XDG_CONFIG_HOME", "/x")]), Some("/x/quoterm-core".into()));
+        assert_eq!(dir(&[("QUOTERM_HOME", "/tmp/q")]), None, "the person's core is not this run's");
+        assert_eq!(dir(&[("HERDR_APP_HOME", "/tmp/h")]), None);
+        assert_eq!(dir(&[("QUOTERM_HOME", "/tmp/q"), ("XDG_CONFIG_HOME", "/home/me/.config")]), None);
+        assert_eq!(dir(&[("QUOTERM_HOME", "/tmp/q"), ("XDG_CONFIG_HOME", "/tmp/x")]), Some("/tmp/x/quoterm-core".into()), "the run's own core");
+    }
+
+    #[test]
+    fn launch_json_goes_through_a_file_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("quoterm-launch-tmp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Another writer's half-written file under the old shared name is left alone.
+        std::fs::write(dir.join(".launch.json.tmp"), "half").unwrap();
+        assert!(write_table_in(&dir, &json!({"a": []})).unwrap());
+        assert!(write_table_in(&dir, &json!({"b": []})).unwrap());
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, [".launch.json.tmp", "launch.json"]);
+        assert_eq!(std::fs::read_to_string(dir.join(".launch.json.tmp")).unwrap(), "half");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
