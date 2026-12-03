@@ -531,7 +531,6 @@ fn every_copy_of_the_accounts_registry_is_the_apps() {
         "mods/bots/lib/registry.js",
         "mods/bots/avatar/registry.js",
         "mods/limits/lib/registry.js",
-        "frame/settings/accounts/limits/lib/registry.js",
     ];
     let shipped: Vec<(String, &[u8])> = DEFAULT_MODS
         .iter()

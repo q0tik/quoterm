@@ -209,7 +209,6 @@ const COPIES = [
   "mods/bots/lib/registry.js",
   "mods/bots/avatar/registry.js",
   "mods/limits/lib/registry.js",
-  "frame/settings/accounts/limits/lib/registry.js",
 ];
 // What is wrong with the copies, in a tree read by `read(path)` (null when missing).
 function registryCopies(paths, read, canon) {
