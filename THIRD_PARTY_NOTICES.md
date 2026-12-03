@@ -39,6 +39,24 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Orca — bot chats
+
+The bots' chats (`defaults/mods/bots/chats/`) follow Orca's bot chats and
+native chat: the list under a bot (Home Chat first, its age as `now / 5m /
+3h / 2d`, a spinner while it replies and a dot while it waits;
+`src/renderer/src/components/bots/BotSidebarChats.tsx`,
+`BotChatOriginIcon.tsx`, `src/shared/time-format/short-time-ago.ts`), the
+chat's layout (your messages on the right, the agent's on the left, its tool
+calls folded into runs, the working line, the composer with attach, send and
+stop; `src/renderer/src/components/native-chat/`), the run sentences and
+tool categories (`src/shared/native-chat/tools/native-chat-tool-run-sentence.ts`,
+`native-chat-tool-icon.ts`, `native-chat-tool-summary.ts`) and the words
+(`src/renderer/src/i18n/locales/en.json`: `bots.chats.*`,
+`components.native-chat.*`). Quoterm rewrote them as a GPUI mod; no Orca code
+is copied. The chat icons in `defaults/mods/bots/chats/icons/` are
+[Lucide](https://lucide.dev) icons (ISC), as Orca uses. Orca's license is
+below.
+
 ## Orca — what a Claude account shares
 
 Settings → Accounts gives each added Claude account its own folder, as

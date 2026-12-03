@@ -18,8 +18,11 @@ import { NewBotScreen, openNewBot } from "./card/new.js";
 import { copyScript, importOne, listOrca } from "./import/orca.js";
 import { openDirect } from "./lib/open.js";
 import { readBot } from "./lib/botfiles.js";
+import { ChatWindow, newChat, openChat } from "./chats/window.js";
+import { chatRows, chatsFor, chatsProblem, followChats, newChatButton } from "./chats/sidebar.js";
+import { summaryOf } from "./chats/model.js";
 
-export { openCard, openImport, openNewBot };
+export { openCard, openImport, openNewBot, openChat, newChat };
 /** How often the panel looks at the bots' folders when a watch isn't available. */
 const FOLDERS_POLL_MS = 15000;
 
@@ -73,14 +76,25 @@ export default class Bots extends View {
       this.screen = new ImportScreen();
       return this.screen.init(p, cx);
     }
+    if (p.chats) {
+      this.screen = new ChatWindow();
+      return this.screen.init(p, cx);
+    }
     this.screen = null;
     this.folders = [];
     // `qc bots --json`'s list, or null for a core without it (lib/model.js listBots).
     this.core = null;
     this.assets = new Map();
     this.place = props()?.place === "right" ? "right" : "left";
+    // Each bot's chats, from the core (chats/sidebar.js); null until read, and for a core without bots.
+    this.chats = null;
+    this.allChats = new Set();
     if (!checking()) {
       this.watchFolders(cx);
+      followChats(this, cx, () => {
+        const c = pref(shared(PREF));
+        return c.enabled && c.place === this.place;
+      });
       cx.spawn(async (next) => {
         for (;;) await this.command(await nextCommand(), next);
       });
@@ -94,12 +108,17 @@ export default class Bots extends View {
   }
 
   /** `bots.<command>` (keys, the palette, `herdr-app do`), for the copy where the bots show:
-   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `new` (the New bot window), `card-<id>[.<tab>]`, `open-<id>`. */
+   *  `import` (the window), `import-<orca folder>` (that Orca bot, now), `new` (the New bot window), `card-<id>[.<tab>]`, `open-<id>`,
+   *  `chat-<id>[.<thread>]` (a chat in the center; its Home Chat without a thread), `new-chat-<id>`. */
   async command(c, cx) {
     const choice = pref(shared(PREF));
     if (!(choice.enabled && choice.place === this.place)) return;
     try {
-      if (c === "import") await openImport((ms) => cx.sleep(ms));
+      if (c.startsWith("chat-")) {
+        const [id, thread] = c.slice("chat-".length).split(".");
+        this.openChatOf(id, thread || null);
+      } else if (c.startsWith("new-chat-")) newChat(c.slice("new-chat-".length));
+      else if (c === "import") await openImport((ms) => cx.sleep(ms));
       else if (c === "new") await openNewBot((ms) => cx.sleep(ms));
       else if (c.startsWith("import-")) {
         const root = await botsRoot();
@@ -208,7 +227,7 @@ export default class Bots extends View {
 
   row(t, b) {
     const open = !this.folded.has(b.id);
-    const more = b.threads.length + b.kids.length > 0;
+    const more = b.threads.length + b.kids.length + (b.chats?.length ?? 0) > 0;
     const shown = open ? b.status : urgent(b);
     return h_flex()
       .id(`bot-${b.id}`)
@@ -221,7 +240,8 @@ export default class Bots extends View {
       .when(b.focused, (el) => el.bg(t.selected))
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => openTerminal(b, cx))
+      // With the core's chats, the bot opens its Home Chat (its terminal is in the chat's head).
+      .on_click((_e, cx) => (b.chats ? this.openChatOf(b.id, null) : openTerminal(b, cx)))
       .child(
         div()
           .id(`bot-fold-${b.id}`)
@@ -240,7 +260,10 @@ export default class Bots extends View {
       .child(h_flex().flex_1().min_w(0).gap(5).items_center()
         .child(div().min_w(0).truncate().text_color((b.status === "idle" || !b.address) && !b.focused ? t.muted : t.foreground).child(b.name))
         .when(Boolean(b.space), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`· ${b.space}`))))
-      .when(b.unread > 0, (el) => el.child(this.unread(t, b)))
+      .when(b.unread > 0 && !b.chats, (el) => el.child(this.unread(t, b)))
+      // Folded, its chats' unread letters still show: a dot.
+      .when(Boolean(b.chats) && !open && b.unread > 0, (el) => el.child(div().id(`bot-chats-unread-${b.id}`).size(6).flex_none().rounded(3).bg(t.accent)))
+      .when(Boolean(b.chats), (el) => el.child(newChatButton(t, b.id, b.name)))
       .when(b.folder, (el) => el.child(div()
         .id(`bot-card-${b.id}`)
         .flex_none()
@@ -296,8 +319,27 @@ export default class Bots extends View {
       .child(this.status(t, k.status, true));
   }
 
-  rows(t, b) {
+  /** Opens a bot's chat; its Home Chat without a thread (a new chat before it has one). */
+  openChatOf(id, thread) {
+    const chats = chatsFor(this, id) ?? [];
+    const target = thread ?? chats.find((c) => c.home)?.thread ?? null;
+    if (target) openChat(id, target);
+    else newChat(id, true);
+  }
+
+  rows(t, bot) {
+    const chats = chatsFor(this, bot.id);
+    const b = chats ? { ...bot, chats, threads: [], ...this.chatSummary(chats, bot) } : bot;
     if (this.folded.has(b.id)) return [this.row(t, b)];
+    if (chats) {
+      const all = this.allChats.has(b.id);
+      return [
+        this.row(t, b),
+        ...chatRows(t, b.id, chats, { all, onAll: (_e, cx) => { this.allChats.add(b.id); cx.notify(); } }),
+        // A chat's own terminal is its chat's (Terminal in its head); what that agent started still shows.
+        ...b.kids.filter((k) => !chats.some((c) => c.terminal === k.address)).map((k) => this.kid(t, k)),
+      ];
+    }
     const threads = b.threads.slice(0, THREADS).map((th) => this.thread(t, th));
     const rest = b.threads.length - THREADS;
     return [
@@ -307,6 +349,12 @@ export default class Bots extends View {
         .hover((s) => s.text_color(t.foreground)).on_click(() => run("mail.open")).child(`${rest} more in Mail`)] : []),
       ...b.kids.map((k) => this.kid(t, k)),
     ];
+  }
+
+  // A bot's line from its chats: unread over them, and the status a folded row shows.
+  chatSummary(chats, b) {
+    const s = summaryOf(chats);
+    return { unread: s.unread, status: s.needsYou ? "blocked" : s.replying ? "working" : b.status };
   }
 
   // The narrow sidebar: an icon and a status per bot.
@@ -410,6 +458,6 @@ export default class Bots extends View {
       .when(this.place === "left", (el) => el.border_b(1).border_color(t.border))
       .child(header)
       .when(bots.length === 0, (el) => el.child(empty))
-      .child(v_flex().id("bots-list").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children(bots.flatMap((b) => this.rows(t, b))));
+      .child(v_flex().id("bots-list").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children([...chatsProblem(t, this), ...bots.flatMap((b) => this.rows(t, b))]));
   }
 }
