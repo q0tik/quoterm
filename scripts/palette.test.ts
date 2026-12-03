@@ -77,7 +77,7 @@ test("palette follows small pixel movements and converted wheel deltas", () => {
 });
 
 test("palette input shows the command key only on macos", () => {
-  for (const [os, icon] of [["macos", "frame/palette/command.svg"], ["windows", "mods/workspace-chrome/search.svg"], ["linux", "mods/workspace-chrome/search.svg"]]) {
+  for (const [os, icon] of [["macos", "frame/palette/command.svg"], ["windows", "icons/ui/search.svg"], ["linux", "icons/ui/search.svg"]]) {
     platform = os; icons.length = 0;
     const view = new Palette();
     view.query = ""; view.at = 0; view.scroll = 0; view.input = {}; view.handle = {};

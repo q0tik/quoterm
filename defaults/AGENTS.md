@@ -100,7 +100,7 @@ variable starts as it is.
 | `mods/<name>/` | panels: small JavaScript programs | live (hot reload) |
 | `AGENTS.local.md` | the person's notes on their setup, for agents | never written by Quoterm |
 | `programs.json` | how programs show (name, icon, tile), on top of the built-in table | live |
-| `icons/` | the shipped program icons | written by Quoterm (put your own elsewhere) |
+| `icons/` | the shipped program icons; `icons/ui/` the interface's (x, plus, check, spinner, ...) | written by Quoterm (put your own elsewhere) |
 | `frame/` | the app's own screens (welcome, ...) | rewritten by Quoterm on every start: don't edit, it won't stick |
 | `view.json` | this screen's selected space/tab/pane, zoom, settled tabs, recent spaces and seen attention | written by Quoterm |
 | `shared.json`, `data/`, `seen.json`, `installed.json`, `window.json`, `windows.json` | mod state, bookkeeping, where the window was (size, maximized), mods' windows (spots, kept ones) | written by Quoterm |
@@ -1111,7 +1111,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   another mod or props starts over. `<mod>.<command>` reaches shown copies only.
 - Images and SVGs are referenced from `~/.config/quoterm`:
   `image("mods/<name>/logo.svg")` (full color), `svg("mods/<name>/icon.svg")`
-  (tinted with the text color). Saving an asset under `mods/` updates every
+  (tinted with the text color). A mod draws with its own files and the
+  shared interface icons, `svg("icons/ui/x.svg")` (`ls ~/.config/quoterm/icons/ui`),
+  never with another mod's: that one may be off or gone. Saving an asset under `mods/` updates every
   mod showing it, including images that were missing or invalid on first load.
   An image is smoothed when drawn bigger than its file (an SVG is rasterized
   at twice its size); pixel art adds `.pixelated()`: hard-edged pixels at any
@@ -1713,7 +1715,7 @@ Rules:
   spinner costs real battery. Use `.frames(["⠋", "⠙", …], 90)` (shows
   each string in turn as the element's text), `svg(arc).spin(900)` (turns
   an icon once every 900 ms: a ring spinner, e.g.
-  `mods/workspace-chrome/spinner.svg`), or `.loop("opacity", { from:
+  `icons/ui/spinner.svg`), or `.loop("opacity", { from:
   0.4, to: 1, period: 1200 })` (also width, height, left, top), and
   `.transition(...)` for changes: they run without your script and stop
   when not shown. A transition adopts its first value at once; give it

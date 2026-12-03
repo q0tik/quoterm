@@ -230,7 +230,7 @@ export default class Bots extends View {
   }
 
   status(t, s, compact = false) {
-    if (s === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+    if (s === "working") return svg("icons/ui/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (s === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (s === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     if (s === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
@@ -289,7 +289,7 @@ export default class Bots extends View {
               cx.stop_propagation();
               this.fold(b.id, cx);
             })
-            .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11))),
+            .child(svg(`icons/ui/chevron-${open ? "down" : "right"}.svg`).size(11))),
       )
       .child(this.face(t, b, 16))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center()
@@ -310,7 +310,7 @@ export default class Bots extends View {
           cx.stop_propagation();
           later(cx, (sleep) => openCard(b.id, "settings", sleep));
         })
-        .child(svg("mods/workspace-chrome/settings.svg").size(12))))
+        .child(svg("icons/ui/settings.svg").size(12))))
       .when(Boolean(b.paused) && !b.address, (el) => el.child(div().id(`bot-paused-${b.id}`).flex_none().px(5).h(16).rounded(4)
         .bg(t.dim + "22").text_size(10).text_color(t.dim).flex().items_center().child("paused")))
       .child(this.status(t, shown));
@@ -444,7 +444,7 @@ export default class Bots extends View {
           .hover((s) => s.text_color(t.foreground))
           .tooltip("New bot")
           .on_click((_e, cx) => later(cx, (sleep) => openNewBot(sleep)))
-          .child(svg("mods/workspace-chrome/plus.svg").size(13)),
+          .child(svg("icons/ui/plus.svg").size(13)),
       )
       .child(
         div()
@@ -454,7 +454,7 @@ export default class Bots extends View {
           .hover((s) => s.text_color(t.foreground))
           .tooltip("Where the bots show: Settings → Bots")
           .on_click(() => run("app.settings", { section: "bots" }))
-          .child(svg("mods/workspace-chrome/settings.svg").size(13)),
+          .child(svg("icons/ui/settings.svg").size(13)),
       );
     // No commands here: the CLI's name is the core's business (conversations/core.js).
     const empty = v_flex()
@@ -481,7 +481,7 @@ export default class Bots extends View {
           .cursor_pointer()
           .hover((s) => s.opacity(0.88))
           .on_click((_e, cx) => later(cx, (sleep) => openNewBot(sleep)))
-          .child(svg("mods/workspace-chrome/plus.svg").size(12).text_color(t.muted))
+          .child(svg("icons/ui/plus.svg").size(12).text_color(t.muted))
           .child("New bot"),
       ));
     return v_flex()

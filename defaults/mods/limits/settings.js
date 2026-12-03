@@ -43,7 +43,7 @@ const TICK_MS = 1000;
 const REDRAW_EVERY_MS = 15 * 1000;
 const BAR_W = 200;
 const FILL_MOTION = { duration: 550, easing: "ease-out", from: 0 };
-const SPINNER = "mods/workspace-chrome/spinner.svg";
+const SPINNER = "icons/ui/spinner.svg";
 const DIMMED = 0.55;
 
 const nowS = () => Math.floor(Date.now() / 1000);

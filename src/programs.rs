@@ -183,12 +183,16 @@ pub fn path() -> std::path::PathBuf {
     crate::mods::app_dir().join("programs.json")
 }
 
-/// Writes the shipped icons into the home folder.
+/// Writes the shipped icons into the home folder: the programs' and, in
+/// `icons/ui/`, the ones every mod and the app's own screens share.
 pub fn install_icons() {
     let dir = crate::mods::app_dir().join("icons");
     let _ = std::fs::create_dir_all(&dir);
     for (name, bytes) in DEFAULT_ICONS {
         let file = dir.join(name);
+        if let Some(parent) = file.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
         if std::fs::read(&file).ok().as_deref() != Some(*bytes) {
             let _ = crate::persist::write_atomic(&file, bytes);
         }

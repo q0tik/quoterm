@@ -130,7 +130,7 @@ export class NewBotScreen {
     return v_flex().id("bots-new").size_full().bg(t.popover ?? t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().flex_none().px(18).pt(16).pb(6).items_center()
         .child(div().flex_1().text_size(16).font_semibold().child("New bot"))
-        .child(iconButton(t, "bots-new-close", "mods/workspace-chrome/x.svg", "Close", () => this.overlay && closeOverlay(this.overlay))))
+        .child(iconButton(t, "bots-new-close", "icons/ui/x.svg", "Close", () => this.overlay && closeOverlay(this.overlay))))
       .child(div().id("bots-new-body").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().px(18).py(6)
         .child(row(t, "Name", "Any characters, as in the list.", field(t, "bots-new-name", st.inputs.name)))
         .child(row(t, "Id", "Made from the name; correct it if you like. a-z 0-9 -, the folder's name; it never changes.", field(t, "bots-new-id", st.inputs.id)))
