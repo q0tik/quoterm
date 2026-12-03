@@ -447,6 +447,18 @@ export async function avatarAsset(id, avatar) {
   const r = await exec("sh", ["-c", AVATAR, "sh", appHome(), rel, avatar.path, id]).catch(() => null);
   return r?.code === 0 ? rel : null;
 }
+/** Brings `cache` (bot id → `{ key, path }`) up to the folders' avatars: a picture new or
+ *  changed since is copied (avatarAsset), the rest kept. The sidebar and the chat window both
+ *  draw the bot's face from it, so they show the same picture. */
+export async function refreshAvatars(cache, folders) {
+  for (const f of folders ?? []) {
+    const key = f.avatar ? `${f.id}:${f.avatar.stamp}` : null;
+    if (key && cache.get(f.id)?.key === key) continue;
+    cache.set(f.id, { key, path: key ? await avatarAsset(f.id, f.avatar) : null });
+  }
+  return cache;
+}
+
 const AVATAR = `cd "$1" || exit 1; mkdir -p .bots/avatars
 [ -e "$2" ] && exit 0
 # Only this bot's earlier pictures (<id>-<mtime>-<size>.png), not a bot whose id starts with it (cto, cto-2).

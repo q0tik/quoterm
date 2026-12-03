@@ -50,7 +50,11 @@ chat's layout (your messages on the right, the agent's on the left, its tool
 calls folded into runs, the working line, the composer with attach, send and
 stop; `src/renderer/src/components/native-chat/`), the run sentences and
 tool categories (`src/shared/native-chat/tools/native-chat-tool-run-sentence.ts`,
-`native-chat-tool-icon.ts`, `native-chat-tool-summary.ts`) and the words
+`native-chat-tool-icon.ts`, `native-chat-tool-summary.ts`), the agent's
+other words folded behind its answer under "Worked for 3s" and that time's
+format (`src/shared/native-chat/transcript/folding/native-chat-turn-fold.ts`,
+`src/shared/native-chat/transcript/turns/native-chat-turn-status.ts`), the
+bot's avatar in its chat (`BotGroupTurn.tsx`, `bot-avatar-image`) and the words
 (`src/renderer/src/i18n/locales/en.json`: `bots.chats.*`,
 `components.native-chat.*`). Quoterm rewrote them as a GPUI mod; no Orca code
 is copied. The chat icons in `defaults/mods/bots/chats/icons/` are
