@@ -25,7 +25,8 @@ export default class Feedback extends View {
     this.message.focus();
   }
 
-  close() { closeOverlay(props()?.overlay); }
+  // Not `close()`: that name is the runtime's last call when this copy goes (View.close).
+  dismiss() { closeOverlay(props()?.overlay); }
 
   /** Takes `{ path }`s up to the limit; the first `{ error }` is shown. */
   add(results) {
@@ -90,7 +91,7 @@ export default class Feedback extends View {
         else this.add(feedbackAttachImages(e.paths.slice(0, MAX_SHOTS - this.shots.length)));
         cx.notify();
       })
-      .on_key_down((e, cx) => { if (e.key === "escape") { this.close(); cx.stop_propagation(); } })
+      .on_key_down((e, cx) => { if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); } })
       // The title drags the window; everything below keeps its presses (selecting text).
       .child(div().flex_none().px(24).py(18).cursor_grab().text_size(19).font_semibold().text_color(t.foreground).child("Send feedback"))
       .when(!preview.available, (el) => el.child(div().flex_none().px(24).pb(12).text_size(13).text_color(t.accent).child("This build was made from source and doesn't send feedback. Use a release build.")))
@@ -108,7 +109,7 @@ export default class Feedback extends View {
             .children(JSON.stringify(body, null, 2).split("\n").map((line) => div().text_size(11).line_height("15px").text_color(t.dim).child(line))))))
       .when(Boolean(this.error), (el) => el.child(div().flex_none().px(24).pt(10).text_size(13).text_color(t.accent).child(this.error)))
       .child(h_flex().flex_none().px(24).py(16).gap(10).justify_end().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(this.button(t, "feedback-cancel", this.sent ? "Done" : "Cancel", () => this.close()))
+        .child(this.button(t, "feedback-cancel", this.sent ? "Done" : "Cancel", () => this.dismiss()))
         .when(!this.sent, (el) => el.child(this.button(t, "feedback-send", this.sending ? "Sending…" : "Send", (_e, cx) => this.send(body, cx), true, disabled))));
   }
 }

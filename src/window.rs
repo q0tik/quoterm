@@ -8426,6 +8426,70 @@ export default class Page extends View { render() { return div().child("page"); 
     }
 
     #[test]
+    fn every_settings_page_opens_from_open_settings() {
+        in_own_process("settings_pages_open_from_open_settings");
+    }
+
+    /// A page in Settings' list, clicked, runs `app.settings {section}`; a
+    /// mod's page (and, from beside one, Settings' own) reopens the dialog
+    /// under the same id. Closing the old copy gives it its final `close()`
+    /// call, which must not close the reopened dialog.
+    #[gpui::test]
+    fn settings_pages_open_from_open_settings(cx: &mut gpui::TestAppContext) {
+        use crate::layout::Content;
+        use serde_json::json;
+        if !running_alone("settings_pages_open_from_open_settings") {
+            return;
+        }
+        // Settings reads its files off the UI thread.
+        cx.executor().allow_parking();
+        let page = r#"import { View, div } from "gpui-kit";
+export default class Page extends View { render() { return div().child("page"); } }
+"#;
+        let (view, cx) = open_window(cx, "helper", page, json!({ "id": "root", "type": "block", "content": { "tab": "active" } }));
+        let mods = crate::mods::app_dir().join("mods");
+        std::fs::write(mods.join("helper/mod.json"), r#"{ "place": "none", "settings": { "title": "Helper" } }"#).unwrap();
+        std::fs::write(mods.join("helper/settings.js"), page).unwrap();
+        cx.update(|window, cx| view.update(cx, |this, cx| this.sync_folders(window, cx)));
+        cx.run_until_parked();
+        // What the Settings dialog shows: a mod's page, or Settings' own and its section.
+        let shown = |cx: &mut gpui::VisualTestContext| {
+            cx.executor().advance_clock(std::time::Duration::from_millis(500));
+            cx.run_until_parked();
+            view.update(cx, |this, _| {
+                let o = this.overlays.iter().find(|o| o.id == "settings")?;
+                let (slot, name) = match &o.layout {
+                    Some(l) => match l.find("ovsettings/page").and_then(|n| n.content()) {
+                        Some(Content::Mod { name, .. }) => ("ovsettings/page".to_owned(), name.clone()),
+                        _ => return Some("no page block".to_owned()),
+                    },
+                    None => (o.slot.clone(), format!("frame-settings:{}", this.copies.get(&o.slot)?.inst.props["section"].as_str().unwrap_or("look"))),
+                };
+                let copy = this.copies.get(&slot)?;
+                Some(match &copy.error {
+                    Some(e) => format!("{name} failed: {e}"),
+                    None if copy.root.is_none() => format!("{name} not loaded"),
+                    None => name,
+                })
+            })
+        };
+        cx.update(|window, cx| view.update(cx, |this, cx| this.run("app.settings", serde_json::Value::Null, window, cx)));
+        assert_eq!(shown(cx).as_deref(), Some("frame-settings:look"));
+        for (section, expected) in [
+            ("mod:helper", "helper:settings"),
+            ("agents", "frame-settings:agents"),
+            ("mod:helper", "helper:settings"),
+            ("updates", "frame-settings:updates"),
+            ("privacy", "frame-settings:privacy"),
+            ("helper", "helper:settings"),
+            ("look", "frame-settings:look"),
+        ] {
+            cx.update(|window, cx| view.update(cx, |this, cx| this.run("app.settings", json!({ "section": section }), window, cx)));
+            assert_eq!(shown(cx).as_deref(), Some(expected), "Settings open, then {section}");
+        }
+    }
+
+    #[test]
     fn a_command_a_mod_lists_reaches_it_with_no_copy_on_screen() {
         in_own_process("unseen_copy_for_a_command");
     }

@@ -268,7 +268,9 @@ export default class Palette extends View {
     });
   }
 
-  close() {
+  // Not `close()`: that name is the runtime's last call when this copy goes
+  // (View.close), and its closeOverlay would hit a palette opened in its place.
+  dismiss() {
     closeOverlay(props().overlay);
   }
 
@@ -276,7 +278,7 @@ export default class Palette extends View {
     if (!e) return;
     this.recent = [e.id, ...this.recent.filter((r) => r !== e.id)].slice(0, 20);
     localStorage.setItem("recent", JSON.stringify(this.recent));
-    this.close();
+    this.dismiss();
     if (e.name === "mod.clone" && !e.args.name) {
       openOverlay({ mod: "prompt", kind: "dialog", width: 380, props: {
         title: "Duplicate mod", hint: "Mod to copy; creates <name>-copy",
@@ -398,7 +400,7 @@ export default class Palette extends View {
       .bg(t.popover)
       .on_key_down((e, cx) => {
         const k = e.key;
-        if (k === "escape") return this.close();
+        if (k === "escape") return this.dismiss();
         // Stops at the ends: wrapping jumps out of sight.
         if (k === "down") this.at = Math.min(this.at + 1, rows.length - 1);
         else if (k === "up") this.at = Math.max(this.at - 1, 0);

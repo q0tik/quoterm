@@ -1716,6 +1716,9 @@ Rules:
   loop stops; other commands may not run. An `exec` already started keeps
   running; don't start new long-lived work in `close`. This is best-effort,
   not a guarantee after a crash or forced termination.
+  A method that closes the copy's own overlay (Esc, a Cancel button) is not
+  `close`: name it `dismiss`. The final call would run it again as the overlay
+  goes, and its `closeOverlay` would close an overlay opened under the same id.
 - Use `theme()` colors so the mod follows the user's theme.
 - **Animate natively, never with a timer.** Every redraw of a mod redraws
   the whole window, so `cx.timer.every(90, () => cx.notify())` for a
