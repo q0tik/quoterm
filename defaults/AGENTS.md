@@ -1077,10 +1077,12 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
 
 - `"commands"` in `mod.json` lists the `<mod>.<command>`s that must work with
   no copy of the mod on screen: `"commands": ["card-*", "new"]` (a trailing `*`
-  takes any command starting so). A listed one that no shown copy takes starts a
-  copy that isn't drawn, with `props().command` set to it; run it there and
-  close the copy with `closeOverlay(props().overlay)` (one left open goes after
-  a minute and meanwhile gets the mod's commands). Other mods then just
+  takes any command starting so). A listed one always starts a copy that isn't
+  drawn, with `props().command` set to it, whatever copies are on screen (a
+  window of the mod reading `nextCommand()` for its own commands never gets
+  it); run it there and close the copy with `closeOverlay(props().overlay)`
+  (one left open goes after a minute and meanwhile gets the mod's other
+  commands). Commands it doesn't list go to the copies on screen. Other mods then just
   `run("<mod>.<command>")`: Bots lists its `card-*`, `open-*`, `new` and
   `import*`, so `run("bots.card-cto")` opens a card wherever the bots are.
 

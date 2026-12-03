@@ -3180,14 +3180,16 @@ impl AppWindow {
             return self.run_as(n, args, person, window, cx);
         }
         let Some(command) = crate::commands::find(name) else {
-            // `<mod>.<command>` goes to that mod's nextCommand(); with no copy
-            // on screen, to one started for it when its mod.json lists it.
+            // `<mod>.<command>`: one its mod.json lists goes to a copy started
+            // for it (a copy on screen, such as a window of the mod, may read
+            // nextCommand() for its own commands and drop this one); any other
+            // to the nextCommand() of the mod's copies on screen.
             if let Some((m, c)) = name.split_once('.') {
-                if mods::send_command(m, c) {
-                    return json!({ "ok": true });
-                }
                 if self.folders.get(m).is_some_and(|f| f.hint.takes_command(c)) {
                     self.start_for_command(m, c, window, cx);
+                    return json!({ "ok": true });
+                }
+                if mods::send_command(m, c) {
                     return json!({ "ok": true });
                 }
             }
@@ -4233,11 +4235,11 @@ impl AppWindow {
         cx.notify();
     }
 
-    /// `<mod>.<command>` for a mod with no copy on screen whose mod.json lists
-    /// the command (`"commands"`): a copy of it that isn't drawn, given
+    /// `<mod>.<command>` whose mod.json lists the command (`"commands"`),
+    /// whatever copies are on screen: a copy of it that isn't drawn, given
     /// `props.command`. It runs the command and closes itself
     /// (`closeOverlay(props().overlay)`); one that doesn't goes after
-    /// [`UNSEEN_FOR`]. Until then the mod's commands go to it.
+    /// [`UNSEEN_FOR`]. Until then the mod's other commands reach it too.
     fn start_for_command(&mut self, m: &str, c: &str, window: &mut Window, cx: &mut Context<Self>) {
         let id = mods::new_overlay_id();
         self.open_overlay(id.clone(), json!({ "mod": m, "kind": "window", "frame": "none", "props": { "command": c } }), window, cx);
@@ -8425,6 +8427,9 @@ import { closeOverlay, nextCommand, props, setShared } from "herdr";
 export default class Probe extends View {
   init(_, cx) {
     const p = props() ?? {};
+    // A window of the mod reading nextCommand() for its own commands (as the
+    // bots' card, new-bot and chat windows do): it drops the rest.
+    if (p.window) { cx.spawn(async () => { for (;;) setShared("probe.window", await nextCommand()); }); return; }
     if (!p.command) return;
     cx.spawn(async (next) => {
       setShared("probe.ran", [...(globalThis.ran ??= []), p.command]);
@@ -8469,6 +8474,20 @@ export default class Probe extends View {
         cx.update(|window, cx| view.update(cx, |this, cx| this.poll(window, cx)));
         cx.run_until_parked();
         assert_eq!(unseen(cx), 0, "gone after UNSEEN_FOR");
+
+        // A window of the mod on screen reads nextCommand() and drops what isn't
+        // its own: a listed command still goes to a copy started for it.
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("probe-window".into(), json!({ "mod": "probe", "kind": "window", "props": { "window": true } }), window, cx)));
+        cx.run_until_parked();
+        let _ = drawn(cx);
+        cx.run_until_parked();
+        assert!(crate::mods::send_command("probe", "its-own"), "the window is on screen, reading nextCommand()");
+        cx.run_until_parked();
+        assert_eq!(crate::mods::shared("probe.window"), Some(json!("its-own")));
+        assert_eq!(run(cx, "probe.go-card"), json!({ "ok": true }));
+        assert_eq!(crate::mods::shared("probe.ran"), Some(json!(["go-home", "stay", "go-card"])), "the listed command ran in a copy started for it");
+        assert_eq!(crate::mods::shared("probe.window"), Some(json!("its-own")), "the window didn't get it");
+        assert_eq!(unseen(cx), 0, "it closed itself");
     }
 
     #[test]
