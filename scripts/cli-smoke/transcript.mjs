@@ -8,14 +8,27 @@
 // `uuid`; `timestamp` (ISO); `isSidechain`; `message.content` an array of
 // blocks: `tool_use` { id, name, input } in the agent's lines, `tool_result`
 // { tool_use_id, is_error? } in the next user line, `text` { text }. The chat
-// finds the transcript by the letter's tag as typed in (`mail="m4"`, quotes
-// escaped inside the JSON string) and leaves the bot's `qc mail reply` out of
-// its steps (the letter shows it).
+// finds the transcript by its conversation's tag, which a fresh agent hears
+// first (`conversation="bot:cto#th2"`), or by its letters' tags as typed in
+// (`mail="m4"`), quotes escaped inside the JSON string (model.js
+// transcriptNeedles). A letter the agent answers before the core types it in
+// (found with `qc mail ls`) is never typed: the conversation's tag finds it
+// then. The chat leaves the bot's `qc mail reply` out of its steps (the letter
+// shows it).
 
-/** The transcript among `files` ({ path, text }) that holds the letter `id`, or null. */
-export function transcriptOf(files, id, model) {
-  const [needle] = model.transcriptNeedles("bot:x", [{ id, to: "bot:x" }]).slice(1);
-  return files.find((f) => f.text.includes(needle)) ?? null;
+/**
+ * The transcript among `files` ({ path, text }) of the chat `{ address, letters }`
+ * (its conversation's address and letters, as the chat passes them to
+ * findTranscripts), found as the chat finds it: `{ path, text, by }` (`by`: the
+ * tags it holds), or null.
+ */
+export function transcriptOf(files, chat, model) {
+  const needles = model.transcriptNeedles(chat?.address, chat?.letters ?? []);
+  for (const f of files) {
+    const by = needles.filter((n) => f.text.includes(n)).map((n) => n.replaceAll('\\"', '"'));
+    if (by.length) return { ...f, by };
+  }
+  return null;
 }
 
 /**

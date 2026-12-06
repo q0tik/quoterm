@@ -18,12 +18,14 @@ const LINES = [
   { ...base("user", "u2", 4), message: { role: "user", content: [{ tool_use_id: "toolu_1", type: "tool_result", content: "m5", is_error: false }] } },
 ];
 const jsonl = (lines) => `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`;
+// The chat of the letter m4: its address and letters, as the window passes them to findTranscripts.
+const CHAT = { address: "bot:smoke#th2", letters: [{ id: "m4", to: "bot:smoke#th2", from: "owner", thread: "th2" }] };
 
 test("today's transcript format: the chat finds it by the letter and reads its steps; nothing to say", () => {
   const text = jsonl(LINES);
   const files = [{ path: "/p/other.jsonl", text: jsonl([LINES[0]]) }, { path: "/p/s1.jsonl", text }];
-  assert.equal(transcriptOf(files, "m4", model)?.path, "/p/s1.jsonl");
-  assert.equal(transcriptOf(files, "m9", model), null);
+  assert.equal(transcriptOf(files, CHAT, model)?.path, "/p/s1.jsonl");
+  assert.equal(transcriptOf(files, { address: "bot:smoke#th9", letters: [{ id: "m9", to: "bot:smoke#th9" }] }, model), null);
   assert.deepEqual(transcriptProblems(text, "m4", model), []);
 });
 
@@ -39,4 +41,29 @@ test("a changed format fails the check, naming what the chat can't read", () => 
   for (const want of ["uuid", "timestamp", "isSidechain"]) assert.ok(p3.some((p) => p.includes(want)), `${want}: ${p3.join("; ")}`);
   const unanswered = transcriptProblems(jsonl(LINES.slice(0, 4)), "m4", model);
   assert.ok(unanswered.some((p) => p.includes("never finished") || p.includes("tool_result")), unanswered.join("; "));
+});
+
+// A fresh bot hears its introduction first (the conversation's tag; Claude Code 2.1.335+ shows
+// it pasted), looks at its mail with `qc mail ls` and answers m1 before the core types it in: the
+// core (quoterm-core 591bd54, "don't type mail its recipient answered") then never types it, so
+// no line has `mail="m1"`. The chat still finds the transcript by the tag, and so does the check.
+test("a letter answered before it was typed in: found by the conversation's tag, as the chat finds it", () => {
+  const intro = '<qc conversation="bot:smoke#th1" kind="direct" history="qc mail ls --thread th1">You lead this conversation. Its mail is typed in here; answer each message with qc mail reply.</qc>';
+  const lines = [
+    { ...base("user", "u1", 0), message: { role: "user", content: `\n\n<pasted_content id="20d2">\nYou are the bot Smoke.\n\n${intro}\n</pasted_content>` } },
+    { ...base("assistant", "a1", 2), message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "qc mail ls --thread th1" } }] } },
+    { ...base("user", "u2", 3), message: { role: "user", content: [{ tool_use_id: "toolu_1", type: "tool_result", content: '{"messages":[{"id":"m1","state":"delivering"}]}', is_error: false }] } },
+    { ...base("assistant", "a2", 4), message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_2", name: "Bash", input: { command: "qc mail reply m1 PONG-1" } }] } },
+    { ...base("user", "u3", 5), message: { role: "user", content: [{ tool_use_id: "toolu_2", type: "tool_result", content: "m2", is_error: false }] } },
+  ];
+  const text = jsonl(lines);
+  const chat = { address: "bot:smoke#th1", letters: [{ id: "m1", to: "bot:smoke#th1", from: "owner", thread: "th1" }] };
+  // Another conversation's transcript in the same folder is not this chat's.
+  const other = jsonl([{ ...lines[0], message: { role: "user", content: intro.replace("th1", "th2") } }]);
+  const files = [{ path: "/p/th2.jsonl", text: other }, { path: "/p/s1.jsonl", text }];
+  // What the chat greps for (core.js findTranscripts) finds the same file.
+  const needles = model.transcriptNeedles(chat.address, chat.letters);
+  assert.deepEqual(files.filter((f) => needles.some((n) => f.text.includes(n))).map((f) => f.path), ["/p/s1.jsonl"]);
+  assert.equal(transcriptOf(files, chat, model)?.path, "/p/s1.jsonl");
+  assert.deepEqual(transcriptProblems(text, "m1", model), []);
 });
