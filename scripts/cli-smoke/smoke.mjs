@@ -405,8 +405,9 @@ async function checkBot(core, mods) {
   let mine = null;
   let answer = null;
   let thread = null;
+  let all = null;
   while (Date.now() - t0 < 150_000) {
-    const all = (await core.call(["mail", "ls", "--all"])).json;
+    all = (await core.call(["mail", "ls", "--all"])).json;
     mine = all?.messages?.find((m) => m.id === id) ?? null;
     thread = all?.threads?.find((th) => th.id === mine?.thread) ?? null;
     answer = all?.messages?.find((m) => m.in_reply_to === id) ?? null;
@@ -424,8 +425,13 @@ async function checkBot(core, mods) {
   if (mine && answer && mine.state !== "answered") problems.push(`the letter is ${mine.state}, not answered`);
   // The bot chats read the agent's steps from this session's Claude Code transcript: its format still as they expect.
   if (answer) {
-    const t = await checkTranscript(dir, id, mods.chats);
+    // The chat as the window has it: the conversation `qc bots` lists for the thread, its letters.
+    const listedNow = (await core.call(["bots"])).json?.bots?.find((b) => b.id === "smoke");
+    const chat = mods.chats.chatsOf(listedNow).find((c) => c.thread === mine?.thread);
+    const letters = chat ? mods.chats.lettersOf(all, chat.address, chat.thread) : [];
+    const t = chat ? await checkTranscript(dir, { address: chat.address, letters }, id, mods.chats) : { file: null, by: null, problems: [`qc bots lists no conversation of smoke for ${mine?.thread}`] };
     out.transcript = t.file;
+    out.transcriptBy = t.by;
     problems.push(...t.problems.map((p) => `transcript (the bot chats' steps): ${p}`));
   }
   if (problems.length && thread?.terminal) out.screen = (await run(core.qc, ["read", thread.terminal], { env: core.env, cwd: "/" })).stdout.split("\n").filter((l) => l.trim()).slice(-15);
@@ -434,13 +440,16 @@ async function checkBot(core, mods) {
 
 /**
  * The bot's Claude Code transcript (in its folder's project, as Claude Code names it)
- * that holds letter `id`, checked for what the bot chats read: `{ file, problems }`.
- * The reply's result lands a moment after the core sees the answer: tried for 30 s.
+ * of `chat` ({ address, letters }), found as the bot chat finds it, checked for what
+ * the chat reads, with the reply to letter `id`: `{ file, by, problems }` (`by`: the
+ * tags it was found by). The reply's result lands a moment after the core sees the
+ * answer: tried for 30 s.
  */
-async function checkTranscript(dir, id, model) {
+async function checkTranscript(dir, chat, id, model) {
   const names = new Set([dir, realpathSync(dir)].map((d) => model.projectDir(d)));
   const t0 = Date.now();
-  let last = { file: null, problems: [`no transcript under ~/.claude/projects/{${[...names].join(",")}} holds the letter ${id}`] };
+  const tags = model.transcriptNeedles(chat.address, chat.letters).map((n) => n.replaceAll('\\"', '"'));
+  let last = { file: null, by: null, problems: [`no transcript under ~/.claude/projects/{${[...names].join(",")}} holds the chat's tags (${tags.join(" or ")})`] };
   while (Date.now() - t0 < 30_000) {
     const files = [];
     for (const n of names) {
@@ -448,8 +457,8 @@ async function checkTranscript(dir, id, model) {
       if (!existsSync(p)) continue;
       for (const f of readdirSync(p).filter((x) => x.endsWith(".jsonl"))) files.push({ path: join(p, f), text: readFileSync(join(p, f), "utf8") });
     }
-    const found = transcriptOf(files, id, model);
-    if (found) last = { file: found.path, problems: transcriptProblems(found.text, id, model) };
+    const found = transcriptOf(files, chat, model);
+    if (found) last = { file: found.path, by: found.by, problems: transcriptProblems(found.text, id, model) };
     if (found && !last.problems.length) break;
     await sleep(2000);
   }
